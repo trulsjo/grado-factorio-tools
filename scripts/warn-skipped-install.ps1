@@ -162,9 +162,12 @@ if ($SelfTest) {
     New-Item -ItemType Directory -Path $temp | Out-Null
     # The fixtures' git reads no global and no system config (#536): a machine's own
     # core.hooksPath would reach each clone that sets none, and its hooks would run on each fixture
-    # commit. Set in the environment, so the processes the self-test starts read none either.
+    # commit. Set in the environment, so the processes the self-test starts read none either, and
+    # put back as they were in the finally below, for a self-test run in the caller's process (PR
+    # #548's review, finding D); an unset one is unset again.
     $globalConfig = Join-Path $temp 'global.gitconfig'
     New-Item -ItemType File -Path $globalConfig | Out-Null
+    $callerGlobal = $env:GIT_CONFIG_GLOBAL; $callerNoSystem = $env:GIT_CONFIG_NOSYSTEM
     $env:GIT_CONFIG_GLOBAL = $globalConfig; $env:GIT_CONFIG_NOSYSTEM = '1'
     $failures = 0; $n = 0
     $check = {
@@ -325,7 +328,10 @@ if ($SelfTest) {
         }
     }
     catch { & $check 'the fixture was built' $false $_.Exception.Message }
-    finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
+    finally {
+        $env:GIT_CONFIG_GLOBAL = $callerGlobal; $env:GIT_CONFIG_NOSYSTEM = $callerNoSystem
+        Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+    }
     Write-Host ''
     if ($failures) { Write-Host "FAILED - self-test: $failures of $n case(s) did not hold."; exit 1 }
     Write-Host "OK - self-test passed: all $n cases."
