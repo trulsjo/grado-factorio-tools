@@ -1141,7 +1141,8 @@ if ($SelfTest) {
                 if (-not $IsWindows) { return @($lines | Where-Object { $_ -match '-- ok \([\d.]+s, processes not counted off Windows\)$' }).Count -eq 2 }
                 $count = { param($name) $l = @($lines | Where-Object { $_ -match "^check: $name -SelfTest -- ok \([\d.]+s, (\d+) process\(es\)\)$" }); if ($l.Count -eq 1) { [int] ($l[0] -replace '^.*, (\d+) process\(es\)\)$', '$1') } else { -1 } }
                 $none = & $count 'none\.ps1'; $two = & $count 'two\.ps1'
-                $none -ge 1 -and $two -ge $none + 2 }
+                # Its own pwsh alone, then that and two git runs, each of which may start one more.
+                $none -eq 1 -and $two -ge 3 -and $two -le 5 }
             'two runs that each sleep finish in less time than their own times summed' = {
                 $folder = Join-Path $outside 'overlap'; New-Item -ItemType Directory -Path $folder | Out-Null
                 foreach ($name in 'a.ps1', 'b.ps1') {
@@ -1181,7 +1182,7 @@ if ($SelfTest) {
                 $line = "$(Invoke-ToolStep -Root $repo -Folder $folder -Step @{ Script = 'two-x.ps1'; Args = @(); Failure = 'two-x failed' } -Took $took 6>&1)"
                 Write-Host "    $line"
                 if (-not $IsWindows) { return $line -match '^check: two-x\.ps1 +-- ok \([\d.]+s, processes not counted off Windows\)$' }
-                $line -match '^check: two-x\.ps1 +-- ok \([\d.]+s, (\d+) process\(es\)\)$' -and [int] $Matches[1] -ge 3 }
+                $line -match '^check: two-x\.ps1 +-- ok \([\d.]+s, (\d+) process\(es\)\)$' -and [int] $Matches[1] -ge 3 -and [int] $Matches[1] -le 5 }
             'the glossary step runs glossary-check.ps1 over origin/main...HEAD with glossary-left.txt, fails a branch adding an unmarked avoided word, naming the check, passes a word the file leaves, and is in every plan, where tokens alone or the index alone changed, and alone in a skipped run''s (#443)' = {
                 $glossaryStep = @($TOOL_STEPS | Where-Object { $_.Script -eq 'glossary-check.ps1' })
                 $g = Join-Path $temp 'glossary-repo'; New-Item -ItemType Directory -Path $g | Out-Null
