@@ -20,11 +20,14 @@
     own settings is not ruled (#357).
 
     WHAT IT WARNS OF, in the repository -Root names:
-    - core.hooksPath, read with `git config --type=path --get`, that does not name the
+    - core.hooksPath, read with `git config --show-scope --type=path --get`, that does not name the
       root's .githooks directory, where the root holds one. The path is resolved against the root
       before it is compared (#462), so `./.githooks/` and the directory's full path name it as
       `.githooks` does; on Windows the two are compared in any case. A repository with no such
-      directory has no hooks to skip, and is not warned of.
+      directory has no hooks to skip, and is not warned of. The warning names the scope git read
+      the path from, in git's word for it, as "(from the global config)", for every scope, local
+      included (#547); a path not set names none. A path from the global or system scope is a step
+      found skipped too: the clone's own value would override it.
     - each submodule `git submodule status` marks `-`, not initialised, named by its whole path,
       spaces included (#462).
     Each of those is a step found skipped, and the warning opens them with "this clone skipped an
@@ -37,8 +40,11 @@
     executable off Windows, where git skips it. A submodule initialised at a commit other than the
     pin, which `git submodule status` marks `+` and follow-pin.ps1 is for. A hooks path set in the
     environment, or for one command, and one reaching .githooks through a link, which is compared as
-    the path it spells. A submodule path git prints quoted. Whether the session shows the warning:
-    what the client does with a SessionStart hook's output is not measured here.
+    the path it spells. What a global or system hooks folder hands on: one may run some of the
+    repository's own hooks, as through a config key its hooks read; the script does not look into
+    it, and the warning says git runs none of them all the same (#547). A submodule path git prints
+    quoted. Whether the session shows the warning: what the client does with a SessionStart hook's
+    output is not measured here.
 
 .PARAMETER Root
     The repository to read. The wiring gives "$CLAUDE_PROJECT_DIR". Defaults to the current
@@ -46,23 +52,24 @@
 
 .PARAMETER SelfTest
     Build scratch repositories and prove: a clone with core.hooksPath unset, one with it set
-    elsewhere, and one with it set to another repository's .githooks in full, are warned of; one
-    with a submodule not initialised is warned of, naming its path, a path with a space whole; one
-    that needs neither prints nothing, with the hooks path written ./.githooks/ or in full; the
+    elsewhere, and one with it set to another repository's .githooks in full, are warned of, a path
+    set naming its scope; one with it set in the global config only is warned of, naming that scope;
+    one with a submodule not initialised is warned of, naming its path, a path with a space whole;
+    one that needs neither prints nothing, with the hooks path written ./.githooks/ or in full; the
     full path in capitals is warned of nothing on Windows and warned of elsewhere; a path written
     from ~ is warned of by git's expansion of it; a repository with no .githooks directory is not
-    warned of its hooks path; a directory outside any repository is said to be not checked, and
-    the script run there says a check could not be made and not that a step was skipped; a skip
-    found and a check not made are each opened in their own words. Then the first example's command,
-    run through sh, where the project holds no script exits 0 and prints JSON naming the missing
-    path, and for this repository runs the script. A settings file's command naming this script,
-    found by its name among the SessionStart entries, is run with this repository's scripts: it must
-    warn the clone that skipped a step and say nothing for the one that did not, a command that
-    never runs the script fails that, and a file with no SessionStart entry wires none. With
-    -Settings, that file's command is held to the same. Its git, and each process it starts, reads
-    no global and no system config (#536), so a value either sets on the machine it runs on is not
-    seen by it; the script's own run reads both. Needs git, and sh: the one on the path, or the one
-    Git for Windows ships.
+    warned of its hooks path; a directory outside any repository is said to be not checked, and the
+    script run there says a check could not be made and not that a step was skipped; a skip found
+    and a check not made are each opened in their own words. Then the first example's command, run
+    through sh, where the project holds no script exits 0 and prints JSON naming the missing path,
+    and for this repository runs the script. A settings file's command naming this script, found by
+    its name among the SessionStart entries, is run with this repository's scripts: it must warn the
+    clone that skipped a step and say nothing for the one that did not, a command that never runs
+    the script fails that, and a file with no SessionStart entry wires none. With -Settings, that
+    file's command is held to the same. Its git, and each process it starts, reads no system config
+    and a global config of its own, empty but where a case writes to it (#536), so a value either
+    sets on the machine it runs on is not seen by it; the script's own run reads both. Needs git,
+    and sh: the one on the path, or the one Git for Windows ships.
 
 .PARAMETER Settings
     With -SelfTest: a consumer's .claude/settings.json, whose SessionStart command naming this
@@ -94,30 +101,32 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 function New-Finding {
-    <#  One finding: a step found skipped ($Kind 'skipped') or a check that could not be made
-        ('not checked'), and the sentence that says it.  #>
+    <#  One finding: a step found skipped ($Kind 'skipped') or a check that could not be made ('not
+        checked'), and the sentence that says it.  #>
     param([Parameter(Mandatory)] [ValidateSet('skipped', 'not checked')] [string] $Kind, [Parameter(Mandatory)] [string] $Text)
     [pscustomobject] @{ Kind = $Kind; Text = $Text }
 }
 
 function Get-SkippedInstall {
     <#  What the repository at $Dir was found to skip, as findings (New-Finding): each install step
-        it skipped, as a sentence that names the command that takes it, and each check git could
-        not make, as a sentence saying so.  #>
+        it skipped, as a sentence that names the command that takes it, and each check git could not
+        make, as a sentence saying so.  #>
     param([Parameter(Mandatory)] [string] $Dir)
     $top = git -C $Dir rev-parse --show-toplevel 2>$null
     if ($LASTEXITCODE -or -not $top) { return New-Finding 'not checked' "git could not read $Dir as a repository, so it was NOT checked for skipped install steps." }
     $hooksDir = Join-Path $top '.githooks'
     if (Test-Path -LiteralPath $hooksDir -PathType Container) {
         # In a string, so an unset path is '' and not $null: [string] of no output is $null.
-        # --type=path expands a leading ~ as git does where it reads the hooks.
-        $path = "$(git -C $top config --type=path --get core.hooksPath 2>$null)"
+        # --type=path expands a leading ~ as git does where it reads the hooks; --show-scope puts
+        # the scope git read it from, and a tab, before it (#547).
+        $read = "$(git -C $top config --show-scope --type=path --get core.hooksPath 2>$null)"
+        $scope, $path = if ($read) { $read -split "`t", 2 } else { '', '' }
         # Resolved against the top, where git runs the hooks from, so that ./.githooks/ and the
         # directory's full path name it as .githooks does. Windows's paths are compared in any case.
         $full = { param([string] $p) [IO.Path]::GetFullPath($p, $top).TrimEnd('\', '/') }
         $same = $path.Trim() -and $(if ($IsWindows) { (& $full $path.Trim()) -ieq (& $full $hooksDir) } else { (& $full $path.Trim()) -ceq (& $full $hooksDir) })
         if (-not $same) {
-            $was = if ($path) { "is $path" } else { 'is not set' }
+            $was = if ($path) { "is $path (from the $scope config)" } else { 'is not set' }
             New-Finding 'skipped' "core.hooksPath $was, so git runs none of this repository's hooks: git config core.hooksPath .githooks"
         }
     }
@@ -190,7 +199,7 @@ if ($SelfTest) {
         & $check 'a submodule not initialised whose path holds a space is named by its whole path' ([bool] ($both -cmatch '^the submodule vendor/tool kit is not initialised: ')) ($both -join ' | ')
         & $git $clone config core.hooksPath hooks
         $elsewhere = @(& $said $clone)
-        & $check 'a hooks path set elsewhere is warned of, naming it' ([bool] ($elsewhere -match 'core\.hooksPath is hooks,')) ($elsewhere -join ' | ')
+        & $check 'a hooks path set elsewhere is warned of, naming it and its scope' ([bool] ($elsewhere -match 'core\.hooksPath is hooks \(from the local config\), so git runs none')) ($elsewhere -join ' | ')
         & $git $clone config core.hooksPath ./.githooks/
         & $git $clone submodule update --init --quiet
         $fixed = @(& $said $clone)
@@ -200,12 +209,12 @@ if ($SelfTest) {
         & $check 'a hooks path naming the clone''s .githooks by its full path is warned of nothing' (-not $inFull) ($inFull -join ' | ')
         & $git $clone config core.hooksPath (Join-Path $whole '.githooks')
         $another = @(& $said $clone)
-        & $check 'a full hooks path naming another repository''s .githooks is warned of, naming it' ([bool] ($another -match 'core\.hooksPath is .*whole.*\.githooks, so git runs none')) ($another -join ' | ')
+        & $check 'a full hooks path naming another repository''s .githooks is warned of, naming it' ([bool] ($another -match 'core\.hooksPath is .*whole.*\.githooks \(from the local config\), so git runs none')) ($another -join ' | ')
         # The clone's full path in capitals: the same directory on Windows, another elsewhere.
         & $git $clone config core.hooksPath (Join-Path $clone '.githooks').ToUpperInvariant()
         $inCapitals = @(& $said $clone)
         if ($IsWindows) { & $check 'on Windows, a full hooks path naming the clone''s .githooks in other case is warned of nothing' (-not $inCapitals) ($inCapitals -join ' | ') }
-        else { & $check 'off Windows, a full hooks path naming the clone''s .githooks in other case is warned of, naming it' ([bool] ($inCapitals -match 'core\.hooksPath is .*CLONE.*\.GITHOOKS, so git runs none')) ($inCapitals -join ' | ') }
+        else { & $check 'off Windows, a full hooks path naming the clone''s .githooks in other case is warned of, naming it' ([bool] ($inCapitals -match 'core\.hooksPath is .*CLONE.*\.GITHOOKS \(from the local config\), so git runs none')) ($inCapitals -join ' | ') }
         # A leading ~, read as git expands it to the home directory, where no .githooks of this
         # clone is: the warning names the expanded path. Written into the config file, not through
         # git config: PowerShell 7.6 expands a leading ~ in a native command's argument itself, so
@@ -214,8 +223,15 @@ if ($SelfTest) {
         Add-Content -LiteralPath (Join-Path $clone '.git/config') -Value "[core]`n`thooksPath = ~/no-such-clone/.githooks"
         $tilde = @(& $said $clone)
         & $git $clone config --unset core.hooksPath
+        # A hooks path the clone does not set, read from the self-test's own global config (#547):
+        # warned of naming that scope. The file is emptied again for the cases after it.
+        $globalHooks = Join-Path $temp 'global-hooks'
+        & $git $temp config --file $globalConfig core.hooksPath $globalHooks
+        $fromGlobal = @(& $said $clone)
+        Set-Content -LiteralPath $globalConfig -Value ''
         & $git $clone config core.hooksPath .githooks
-        & $check 'a hooks path written from ~ is read as git expands it, and warned of by that path' ([bool] ($tilde -match '^core\.hooksPath is [^~]\S*no-such-clone/\.githooks, so git runs none')) ($tilde -join ' | ')
+        & $check 'a hooks path written from ~ is read as git expands it, and warned of by that path' ([bool] ($tilde -match '^core\.hooksPath is [^~]\S*no-such-clone/\.githooks \(from the local config\), so git runs none')) ($tilde -join ' | ')
+        & $check 'a hooks path the clone does not set, read from the global config, is warned of, naming that scope' ([bool] ($fromGlobal -cmatch "^core\.hooksPath is $([regex]::Escape($globalHooks)) \(from the global config\), so git runs none")) ($fromGlobal -join ' | ')
         $bare = Join-Path $temp 'bare'
         New-Item -ItemType Directory -Path $bare | Out-Null; & $git $bare init --quiet
         $noHooks = @(& $said $bare)
