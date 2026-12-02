@@ -330,6 +330,9 @@ function Format-Took {
     else { "(${t}s, processes not counted$($Run.NotCounted))" }
 }
 $took = { param($Run) Format-Took -Seconds $clock.Elapsed.TotalSeconds -Run $Run }
+# What Format-Took writes where Windows made no job, would not put the step in it or would not read
+# it, with the error Windows gave: the counted self-test cases pass on it, and say so.
+$REFUSED_JOB = 'processes not counted: Windows (made no job or would not put the step in it|would not read the job) \(error [1-9]\d*\)'
 
 # Starts a step's pwsh and, on Windows, puts it in a job object of its own straight after, so the
 # job's accounting counts each process the step starts: its own pwsh and every descendant, ended or
@@ -1142,7 +1145,7 @@ if ($SelfTest) {
                     "if (-not `$NoGame) { exit 5 }", "'OK - self-test passed: all 1 cases.'"
                 $only = @(Invoke-SelfTestRun -Folder $folder -NoGameCases 'n.ps1' 6>&1 | ForEach-Object { "$_" })
                 $none = @(Invoke-SelfTestRun -Folder $folder 6>&1)
-                ($only -join '|') -match '^check: n\.ps1 -SelfTest -NoGame -- ok \([\d.]+s, (\d+ process\(es\)|processes not counted off Windows)\)$' -and $none.Count -eq 0 }
+                ($only -join '|') -match "^check: n\.ps1 -SelfTest -NoGame -- ok \([\d.]+s, (\d+ process\(es\)|processes not counted off Windows|$REFUSED_JOB)\)$" -and $none.Count -eq 0 }
             'each self-test''s line names how many processes it started, its own pwsh among them, on Windows, and says the count was not read elsewhere (#538)' = {
                 $folder = Join-Path $outside 'counted'; New-Item -ItemType Directory -Path $folder | Out-Null
                 Set-Content -LiteralPath (Join-Path $folder 'none.ps1') -Value 'param([switch] $SelfTest)', "'OK - self-test passed: all 1 cases.'"
@@ -1151,10 +1154,19 @@ if ($SelfTest) {
                 $lines = @(Invoke-SelfTestRun -Folder $folder -SelfTests 'none.ps1', 'two.ps1' 6>&1 | ForEach-Object { "$_" })
                 $lines | ForEach-Object { Write-Host "    $_" }
                 if (-not $IsWindows) { return @($lines | Where-Object { $_ -match '-- ok \([\d.]+s, processes not counted off Windows\)$' }).Count -eq 2 }
+                if (@($lines | Where-Object { $_ -match "-- ok \([\d.]+s, $REFUSED_JOB\)$" }).Count -eq 2) { Write-Host '    Windows refused the job: no count to hold.'; return $true }
                 $count = { param($name) $l = @($lines | Where-Object { $_ -match "^check: $name -SelfTest -- ok \([\d.]+s, (\d+) process\(es\)\)$" }); if ($l.Count -eq 1) { [int] ($l[0] -replace '^.*, (\d+) process\(es\)\)$', '$1') } else { -1 } }
                 $none = & $count 'none\.ps1'; $two = & $count 'two\.ps1'
                 # Its own pwsh alone, then that and two git runs, each of which may start one more.
                 $none -eq 1 -and $two -ge 3 -and $two -le 5 }
+            'the counted cases take as not counted the line Windows'' refusal of the job writes, each refusal, and not a counted line or one with no error (review of #546)' = {
+                $line = { param($Run) "check: x.ps1 -SelfTest -- ok $(Format-Took -Seconds 1 -Run $Run)" }
+                $taken = { param($Run) (& $line $Run) -match "^check: x\.ps1 -SelfTest -- ok \([\d.]+s, $REFUSED_JOB\)$" }
+                (& $taken @{ Processes = -1; NotCounted = ': Windows made no job or would not put the step in it (error 5)' }) -and
+                    (& $taken @{ Processes = -1; NotCounted = ': Windows would not read the job (error 87)' }) -and
+                    -not (& $taken @{ Processes = 3; NotCounted = '' }) -and
+                    -not (& $taken @{ Processes = -1; NotCounted = ': Windows would not read the job (error 0)' }) -and
+                    -not (& $taken @{ Processes = -1; NotCounted = ' off Windows' }) }
             'two runs that each sleep finish in less time than their own times summed' = {
                 $folder = Join-Path $outside 'overlap'; New-Item -ItemType Directory -Path $folder | Out-Null
                 foreach ($name in 'a.ps1', 'b.ps1') {
@@ -1194,6 +1206,7 @@ if ($SelfTest) {
                 $line = "$(Invoke-ToolStep -Root $repo -Folder $folder -Step @{ Script = 'two-x.ps1'; Args = @(); Failure = 'two-x failed' } -Took $took 6>&1)"
                 Write-Host "    $line"
                 if (-not $IsWindows) { return $line -match '^check: two-x\.ps1 +-- ok \([\d.]+s, processes not counted off Windows\)$' }
+                if ($line -match "^check: two-x\.ps1 +-- ok \([\d.]+s, $REFUSED_JOB\)$") { Write-Host '    Windows refused the job: no count to hold.'; return $true }
                 $line -match '^check: two-x\.ps1 +-- ok \([\d.]+s, (\d+) process\(es\)\)$' -and [int] $Matches[1] -ge 3 -and [int] $Matches[1] -le 5 }
             'a tool step that fails prints what it said as `2>&1 | Out-String` read it: its error as plain text, no colour escape, each line ending as Out-String ended it (#538)' = {
                 $folder = Join-Path $outside 'tool-said'; New-Item -ItemType Directory -Path $folder | Out-Null
