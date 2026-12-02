@@ -59,8 +59,10 @@
     found by its name among the SessionStart entries, is run with this repository's scripts: it must
     warn the clone that skipped a step and say nothing for the one that did not, a command that
     never runs the script fails that, and a file with no SessionStart entry wires none. With
-    -Settings, that file's command is held to the same. Needs git, and sh: the one on the path, or
-    the one Git for Windows ships.
+    -Settings, that file's command is held to the same. Its git, and each process it starts, reads
+    no global and no system config (#536), so a value either sets on the machine it runs on is not
+    seen by it; the script's own run reads both. Needs git, and sh: the one on the path, or the one
+    Git for Windows ships.
 
 .PARAMETER Settings
     With -SelfTest: a consumer's .claude/settings.json, whose SessionStart command naming this
@@ -147,6 +149,12 @@ function Format-Warning {
 if ($SelfTest) {
     $temp = Join-Path ([IO.Path]::GetTempPath()) "warn-skipped-install-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     New-Item -ItemType Directory -Path $temp | Out-Null
+    # The fixtures' git reads no global and no system config (#536): a machine's own
+    # core.hooksPath would reach each clone that sets none, and its hooks would run on each fixture
+    # commit. Set in the environment, so the processes the self-test starts read none either.
+    $globalConfig = Join-Path $temp 'global.gitconfig'
+    New-Item -ItemType File -Path $globalConfig | Out-Null
+    $env:GIT_CONFIG_GLOBAL = $globalConfig; $env:GIT_CONFIG_NOSYSTEM = '1'
     $failures = 0; $n = 0
     $check = {
         param([string] $Name, [bool] $Ok, [string] $Said)
@@ -223,7 +231,7 @@ if ($SelfTest) {
         $quiet = pwsh -NoProfile -File $PSCommandPath -Root $whole 2>&1 | Out-String; $quietCode = $LASTEXITCODE
         $told = try { $warned | ConvertFrom-Json } catch { $null }
         $ok = $warnedCode -eq 0 -and $told -and $told.hookSpecificOutput.hookEventName -ceq 'SessionStart' -and
-            $told.hookSpecificOutput.additionalContext -match 'core\.hooksPath' -and $told.systemMessage -ceq $told.hookSpecificOutput.additionalContext -and
+            $told.hookSpecificOutput.additionalContext -match 'core\.hooksPath is not set' -and $told.systemMessage -ceq $told.hookSpecificOutput.additionalContext -and
             $quietCode -eq 0 -and -not $quiet.Trim()
         & $check 'run on a clone that skipped a step it exits 0 and prints SessionStart JSON; on one that did not, exits 0 and prints nothing' $ok "warned: $warnedCode $warned | quiet: $quietCode $quiet"
         # Outside a repository nothing was checked, and the warning says that, not that a step
