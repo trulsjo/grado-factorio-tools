@@ -231,7 +231,11 @@
     daemon already running; and the git calls this script makes itself, to read the tree and the
     record, which are no step's. Off Windows the line says the count was not read, as it does, with
     the error, where Windows makes no job or will not put the step in one. A count is of that step
-    alone: what ran beside it changes its time, not its count.
+    alone: what ran beside it changes its time, not its count. It is of the git config the run
+    reads, though: a self-test that commits in a fixture repository, which has no hooks folder of
+    its own, runs the hooks a global core.hooksPath names, and each is counted. One `git init`,
+    `add` and `commit` in a pwsh counted 24 processes with such a config read and 5 with
+    GIT_CONFIG_GLOBAL=/dev/null, three runs each on 2026-12-02 (review of grado-factorio-tools#546).
 
 .PARAMETER SkipIfPassed
     Run only the steps marked Commits, the glossary step, when the record says this tree passed;
