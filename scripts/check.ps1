@@ -1212,14 +1212,19 @@ if ($SelfTest) {
                 if (-not $IsWindows) { return $line -match '^check: two-x\.ps1 +-- ok \([\d.]+s, processes not counted off Windows\)$' }
                 if ($line -match "^check: two-x\.ps1 +-- ok \([\d.]+s, $REFUSED_JOB\)$") { Write-Host '    Windows refused the job: no count to hold.'; return $true }
                 $line -match '^check: two-x\.ps1 +-- ok \([\d.]+s, (\d+) process\(es\)\)$' -and [int] $Matches[1] -ge 3 -and [int] $Matches[1] -le 5 }
-            'a tool step that fails prints what it said as `2>&1 | Out-String` read it: its error as plain text, no colour escape, each line ending as Out-String ended it (#538)' = {
+            'a tool step that fails prints what it said as `2>&1 | Out-String` read it: its error as plain text, no colour escape, each line ending as Out-String ended it, whichever of output and error arrives first (#538)' = {
                 $folder = Join-Path $outside 'tool-said'; New-Item -ItemType Directory -Path $folder | Out-Null
                 Set-Content -LiteralPath (Join-Path $folder 'err-x.ps1') -Value "'one'", "Write-Error 'boom'", 'exit 1'
                 $lines = @(Invoke-ToolStep -Root $repo -Folder $folder -Step @{ Script = 'err-x.ps1'; Args = @(); Failure = 'err-x failed' } 6>&1 | ForEach-Object { "$_" })
                 $lines | ForEach-Object { Write-Host "    $($_ -replace "`e", '<ESC>' -replace "`r", '<CR>')" }
                 $end = if ([Environment]::NewLine -ceq "`r`n") { "`r" } else { '' }
-                # The last line said has its end trimmed, as Invoke-ToolStep trims the text.
-                $lines -ccontains "    one$end" -and $lines -ccontains '    Write-Error: boom' -and -not ($lines -match "`e") -and $lines[-1] -ceq 'err-x failed' }
+                # The two lines said, between the step's line and its failure, in either order: the
+                # first ends as Out-String ended a line, the last has its end trimmed, as
+                # Invoke-ToolStep trims the text.
+                $said = @($lines | Select-Object -Skip 1 | Select-Object -SkipLast 1)
+                $plain = @($said | ForEach-Object { $_ -replace "`r$", '' })
+                $said.Count -eq 2 -and $plain -ccontains '    one' -and $plain -ccontains '    Write-Error: boom' -and
+                    $said[0] -ceq "$($plain[0])$end" -and $said[1] -ceq $plain[1] -and -not ($lines -match "`e") -and $lines[-1] -ceq 'err-x failed' }
             'the glossary step runs glossary-check.ps1 over origin/main...HEAD with glossary-left.txt, fails a branch adding an unmarked avoided word, naming the check, passes a word the file leaves, and is in every plan, where tokens alone or the index alone changed, and alone in a skipped run''s (#443)' = {
                 $glossaryStep = @($TOOL_STEPS | Where-Object { $_.Script -eq 'glossary-check.ps1' })
                 $g = Join-Path $temp 'glossary-repo'; New-Item -ItemType Directory -Path $g | Out-Null
