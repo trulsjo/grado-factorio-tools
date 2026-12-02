@@ -611,7 +611,7 @@ function Get-SelfTestSubset {
     foreach ($p in $Paths) {
         if ($p -ceq 'scripts/check.ps1' -or ($p -cnotmatch '^scripts/[^/]+\.ps1$' -and $p -notmatch '\.md$')) { return @{ All = $true; Names = @() } }
     }
-    # Ordered by name, so the first file found that names a script is the same in every run.
+    # Ordered by name, so the first chosen file found that a script names is the same in every run.
     $code = [ordered]@{}
     foreach ($s in @(if (Test-Path -LiteralPath $Folder -PathType Container) { Get-ChildItem -LiteralPath $Folder -Filter *.ps1 -File | Sort-Object Name })) {
         $tokens = $null
