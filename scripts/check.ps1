@@ -183,7 +183,10 @@
     name, then of each whose code names one of those, and so on; it names each changed path, the
     self-tests it runs, each with what chose it, `changed` or `names <file>`, the first chosen file
     found that its code names, the scripts read in name order (grado-factorio-tools#538), and those
-    it does not, and runs every other part of the check as a whole run does. A pass is recorded for
+    it does not, and runs every other part of the check as a whole run does. A chosen file can be
+    one the notice lists nowhere: a script with no self-test, or one whose self-test needs the game,
+    as load-harness.ps1, is chosen as any other, and a self-test that names it is run, `names
+    load-harness.ps1`, though no line says what chose load-harness.ps1. A pass is recorded for
     this tree, so the next push is compared with it. Naming a file in code, as a dot-source, a run
     or a string the script reads, is how a self-test says it depends on that file: one that depends
     on a file it does not name names it there, as a string. No self-test was found that depends on a
