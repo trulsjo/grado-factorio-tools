@@ -49,6 +49,11 @@
     block as front matter. The rewrap's command is named for the other long lines alone, and only
     for a body whose name ends in .md (PR #522's panel review).
 
+    A PAGE IN $NO_LINE_LIMIT IS HELD TO NO LINE LIMIT, ruled by Truls on 2026-12-02:
+    docs/agents/comment-standards.md, which the comment-hygiene plugin writes as its rubric,
+    verbatim and unwrapped, and rewrites on each new version, so a rewrap here would not last. Every
+    other rule reads it, in every mode.
+
     WHAT IT READS AS WHAT. A paragraph ends at a blank line, a heading, a list item, a table or a
     fenced or indented code block; nothing inside either is read, no emphasis and no link
     (grado-factorio-tools#261), and a fence never closed is reported. A number ends a paragraph only
@@ -153,7 +158,7 @@
     fragment after one; what GitHub makes of a body's own forms, an @name, a #number or a task list;
     a link in raw HTML other than an `<a href>` on one line, as an `<img src>`; and whether the file
     is the body that is posted. A body given inline, as gh's --body, or on standard input, is not
-    read.
+    read. A long line in a page in $NO_LINE_LIMIT.
 
 .PARAMETER Range
     Check the Markdown files changed in a commit range, as they are at its end: -Range
@@ -228,6 +233,9 @@ $ErrorActionPreference = 'Stop'
 
 . "$PSScriptRoot/markdown-lib.ps1"
 
+# Pages held to no line limit, by their path from the root. Their text is another tool's.
+$NO_LINE_LIMIT = @('docs/agents/comment-standards.md')
+
 function Invoke-Check {
     <#  Check the Markdown files git names, read at $Revision ('' is the index); with -FromDisk, the
         files the caller names, read from disk, which count as there for a link whether git tracks
@@ -299,7 +307,8 @@ function Invoke-Check {
     try {
         foreach ($f in $Files | Where-Object { $_ -match '\.md$' }) {
             $lines = & $readLines $f
-            foreach ($finding in Test-Markdown -Lines $lines -Path $f -Exists $exists -Anchors $anchors -MaxLineLength $MaxLineLength | Sort-Object { $_.Line }) {
+            $limit = if ($f -cin $NO_LINE_LIMIT) { 0 } else { $MaxLineLength }
+            foreach ($finding in Test-Markdown -Lines $lines -Path $f -Exists $exists -Anchors $anchors -MaxLineLength $limit | Sort-Object { $_.Line }) {
                 Write-Host "${f}:$($finding.Line): $($finding.Message)"
                 $count++
                 if (Test-LongLineFinding $finding) { $long++ }
@@ -732,6 +741,26 @@ a glob like `2.0.*` and a note: *Until 2026-10-01 this said two: it missed an* A
             ($all, $staged, $range, $both) | ForEach-Object { Write-Host ($_.Text.TrimEnd() -replace '(?m)^', '    ') }
             $all.Code -eq 1 -and $all.Text -match '(?m)^FAILED - markdown-check: -All found no Markdown file' -and
                 @($staged, $range, $both | Where-Object { $_.Code -eq 0 -and $_.Text -match '(?m)^OK - markdown-check: 0 Markdown file' }).Count -eq 3 } }
+        @{ Name = 'a page in $NO_LINE_LIMIT is held to every rule but the line limit, staged, by -All, -Range and -Path; another page keeps the limit'; Test = {
+            $own = Join-Path $temp 'nolimit'
+            New-Item -ItemType Directory -Path (Join-Path $own 'docs/agents') -Force | Out-Null
+            git -C $own init --quiet
+            $commit = { git -C $own -c user.name=self-test -c user.email=self-test@example.invalid -c commit.gpgsign=false commit --quiet --allow-empty -m $args[0] 2>&1 | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw "git could not commit '$($args[0])' in the fixture repository." } }
+            & $commit 'empty'
+            $page = "$('x ' * 80)`n`n[gone](nowhere.md)`n`n*open"
+            Set-Content -LiteralPath (Join-Path $own 'docs/agents/comment-standards.md') -Value $page
+            Set-Content -LiteralPath (Join-Path $own 'other.md') -Value ('x ' * 80)
+            git -C $own add docs other.md
+            $staged = & $run $own @('-MaxLineLength', '100')
+            & $commit 'pages'
+            $runs = @($staged, (& $run $own @('-All', '-MaxLineLength', '100')), (& $run $own @('-Range', 'HEAD~1..HEAD', '-MaxLineLength', '100')),
+                (& $run $own @('-Path', 'docs/agents/comment-standards.md,other.md', '-MaxLineLength', '100')))
+            $runs | ForEach-Object { Write-Host ($_.Text.TrimEnd() -replace '(?m)^', '    ') }
+            @($runs | Where-Object { $_.Code -eq 1 -and $_.Text -match '(?m)^docs/agents/comment-standards\.md:3: the link to nowhere\.md' -and
+                    $_.Text -match '(?m)^docs/agents/comment-standards\.md:5: emphasis opened' -and
+                    $_.Text -notmatch '(?m)^docs/agents/comment-standards\.md:1:' -and
+                    $_.Text -match '(?m)^other\.md:1: the line is 159 characters' -and $_.Text -match '3 finding\(s\) in 2 Markdown file' }).Count -eq 4 } }
         @{ Name = '-Path reads named files from disk, staged or not, tracked or not: a comma list names each, a named file counts as there, its anchors are its own on disk'; Test = {
             $own = Join-Path $temp 'paths'
             New-Item -ItemType Directory -Path (Join-Path $own 'sub') -Force | Out-Null
