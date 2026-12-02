@@ -1164,8 +1164,9 @@ if ($SelfTest) {
                 # its bounds, or Windows' refusal of its job, each job its own.
                 $holds = {
                     param([string[]] $Said, [string] $Name, [int] $Low, [int] $High)
-                    $l = @($Said | Where-Object { $_ -match "^check: $([regex]::Escape($Name)) -SelfTest -- " })
-                    if ($l.Count -ne 1 -or $l[0] -notmatch "-- ok \([\d.]+s, (\d+ process\(es\)|$REFUSED_JOB)\)$") { return $false }
+                    $at = "^check: $([regex]::Escape($Name)) -SelfTest -- "
+                    $l = @($Said | Where-Object { $_ -match $at })
+                    if ($l.Count -ne 1 -or $l[0] -notmatch "${at}ok \([\d.]+s, (\d+ process\(es\)|$REFUSED_JOB)\)$") { return $false }
                     if ($l[0] -match $REFUSED_JOB) { return $true }
                     $n = [int] ($l[0] -replace '^.*, (\d+) process\(es\)\)$', '$1')
                     $n -ge $Low -and $n -le $High
@@ -1176,9 +1177,10 @@ if ($SelfTest) {
                 $mixed = "check: none.ps1 -SelfTest -- ok (1.0s, 1 process(es))", "check: two.ps1 -SelfTest -- ok (1.0s, $refused)"
                 $twice = "check: none.ps1 -SelfTest -- ok (1.0s, $refused)", "check: none.ps1 -SelfTest -- ok (1.0s, $refused)"
                 $torn = $mixed + "check: two.ps1 -SelfTest -- FAILED (1.0s, 3 process(es))"
+                $garbled = "check: none.ps1 -SelfTest -- ok (1.0s, 1 process(es))", "check: two.ps1 -SelfTest -- FAILED -- ok (1.0s, 3 process(es))"
                 # The made-up lines are judged on every machine; the run's own off Windows say why
                 # they hold no count.
-                $made = (& $judge $mixed) -and -not (& $judge $twice) -and -not (& $judge $torn)
+                $made = (& $judge $mixed) -and -not (& $judge $twice) -and -not (& $judge $torn) -and -not (& $judge $garbled)
                 if (-not $IsWindows) { return $made -and @($lines | Where-Object { $_ -match '-- ok \([\d.]+s, processes not counted off Windows\)$' }).Count -eq 2 }
                 if ($lines -match $REFUSED_JOB) { Write-Host '    Windows refused a job here: its script has no count to hold.' }
                 $made -and (& $judge $lines) }
