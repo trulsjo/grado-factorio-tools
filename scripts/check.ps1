@@ -1161,11 +1161,23 @@ if ($SelfTest) {
                 $lines = @(Invoke-SelfTestRun -Folder $folder -SelfTests 'none.ps1', 'two.ps1' 6>&1 | ForEach-Object { "$_" })
                 $lines | ForEach-Object { Write-Host "    $_" }
                 if (-not $IsWindows) { return @($lines | Where-Object { $_ -match '-- ok \([\d.]+s, processes not counted off Windows\)$' }).Count -eq 2 }
-                if (@($lines | Where-Object { $_ -match "-- ok \([\d.]+s, $REFUSED_JOB\)$" }).Count -eq 2) { Write-Host '    Windows refused the job: no count to hold.'; return $true }
-                $count = { param($name) $l = @($lines | Where-Object { $_ -match "^check: $name -SelfTest -- ok \([\d.]+s, (\d+) process\(es\)\)$" }); if ($l.Count -eq 1) { [int] ($l[0] -replace '^.*, (\d+) process\(es\)\)$', '$1') } else { -1 } }
-                $none = & $count 'none\.ps1'; $two = & $count 'two\.ps1'
+                # Each script by its own line, one a script: a count in its bounds, or Windows'
+                # refusal of its job, each job its own.
+                $holds = {
+                    param([string[]] $Said, [string] $Name, [int] $Low, [int] $High)
+                    $l = @($Said | Where-Object { $_ -match "^check: $([regex]::Escape($Name)) -SelfTest -- ok \([\d.]+s, (\d+ process\(es\)|$REFUSED_JOB)\)$" })
+                    if ($l.Count -ne 1) { return $false }
+                    if ($l[0] -match $REFUSED_JOB) { return $true }
+                    $n = [int] ($l[0] -replace '^.*, (\d+) process\(es\)\)$', '$1')
+                    $n -ge $Low -and $n -le $High
+                }
                 # Its own pwsh alone, then that and two git runs, each of which may start one more.
-                $none -eq 1 -and $two -ge 3 -and $two -le 5 }
+                $judge = { param([string[]] $Said) (& $holds $Said 'none.ps1' 1 1) -and (& $holds $Said 'two.ps1' 3 5) }
+                $refused = 'processes not counted: Windows made no job or would not put the step in it (error 5)'
+                $mixed = "check: none.ps1 -SelfTest -- ok (1.0s, 1 process(es))", "check: two.ps1 -SelfTest -- ok (1.0s, $refused)"
+                $twice = "check: none.ps1 -SelfTest -- ok (1.0s, $refused)", "check: none.ps1 -SelfTest -- ok (1.0s, $refused)"
+                if ($lines -match $REFUSED_JOB) { Write-Host '    Windows refused a job here: its script has no count to hold.' }
+                (& $judge $lines) -and (& $judge $mixed) -and -not (& $judge $twice) }
             'the counted cases take as not counted the line Windows'' refusal of the job writes, access denied, error 5, of each kind, and not a counted line, the off-Windows one, or another error, as a fault of this script''s own gives (review of #546)' = {
                 $line = { param($Run) "check: x.ps1 -SelfTest -- ok $(Format-Took -Seconds 1 -Run $Run)" }
                 $taken = { param($Run) (& $line $Run) -match "^check: x\.ps1 -SelfTest -- ok \([\d.]+s, $REFUSED_JOB\)$" }
