@@ -221,8 +221,11 @@
     its count is the job's TotalProcesses: its own pwsh and every process started under it, ended or
     still running. The parse, README's reading and the page limits run in this script's process and
     start none, so their lines name no count. The job's type is made once a run with Add-Type, 312
-    to 722 ms over three runs there. The step's output and errors are read into one text in the
-    order they arrive, as `2>&1` read them before. What the count cannot see: a process the step
+    to 722 ms over three runs there. The step's output and errors are read into one text as
+    `2>&1 | Out-String` read them before: as plain text, NO_COLOR set for the step and each process
+    it starts, so pwsh writes no colour escape; each line ending in the platform's newline; in the
+    order the lines arrive, which, across output and errors, need not be the order the step wrote
+    them, as it need not be with `2>&1`. What the count cannot see: a process the step
     started before Windows put it in the job, in the instant after it starts, before pwsh has read
     the script; one started outside the job on the step's behalf, as by a service it asks or a
     daemon already running; and the git calls this script makes itself, to read the tree and the
@@ -327,8 +330,10 @@ $took = { param($Run) Format-Took -Seconds $clock.Elapsed.TotalSeconds -Run $Run
 # Starts a step's pwsh and, on Windows, puts it in a job object of its own straight after, so the
 # job's accounting counts each process the step starts: its own pwsh and every descendant, ended or
 # still running, in the job's TotalProcesses (#538). Its output and its errors are read into one
-# text, in the order they arrive, as `2>&1` reads them. Off Windows, or where Windows makes no job
-# or will not put the step in one, NotCounted says why and Processes is -1.
+# text as `2>&1 | Out-String` read them: plain, with NO_COLOR set for the step and what it starts,
+# and each line ending in the platform's newline; in the order the lines arrive, which, across
+# the two streams, need not be the order the step wrote them, as with `2>&1`. Off Windows, or where
+# Windows makes no job or will not put the step in one, NotCounted says why and Processes is -1.
 $COUNTED_RUN = @'
 using System;
 using System.Diagnostics;
@@ -361,6 +366,8 @@ public sealed class CheckCountedRun {
             UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = directory,
             StandardOutputEncoding = Console.OutputEncoding, StandardErrorEncoding = Console.OutputEncoding };
         foreach (var a in arguments) start.ArgumentList.Add(a);
+        // pwsh writes its errors in colour to a pipe; `2>&1 | Out-String` read them plain.
+        start.Environment["NO_COLOR"] = "1";
         var said = new StringBuilder();
         var gate = new object();
         var run = new CheckCountedRun();
@@ -369,7 +376,7 @@ public sealed class CheckCountedRun {
         int jobError = windows && job == IntPtr.Zero ? Marshal.GetLastWin32Error() : 0;
         try {
             using (var process = new Process { StartInfo = start }) {
-                DataReceivedEventHandler take = (sender, e) => { if (e.Data != null) lock (gate) said.Append(e.Data).Append('\n'); };
+                DataReceivedEventHandler take = (sender, e) => { if (e.Data != null) lock (gate) said.Append(e.Data).Append(Environment.NewLine); };
                 process.OutputDataReceived += take;
                 process.ErrorDataReceived += take;
                 process.Start();
@@ -1184,6 +1191,14 @@ if ($SelfTest) {
                 Write-Host "    $line"
                 if (-not $IsWindows) { return $line -match '^check: two-x\.ps1 +-- ok \([\d.]+s, processes not counted off Windows\)$' }
                 $line -match '^check: two-x\.ps1 +-- ok \([\d.]+s, (\d+) process\(es\)\)$' -and [int] $Matches[1] -ge 3 -and [int] $Matches[1] -le 5 }
+            'a tool step that fails prints what it said as `2>&1 | Out-String` read it: its error as plain text, no colour escape, each line ending as Out-String ended it (#538)' = {
+                $folder = Join-Path $outside 'tool-said'; New-Item -ItemType Directory -Path $folder | Out-Null
+                Set-Content -LiteralPath (Join-Path $folder 'err-x.ps1') -Value "'one'", "Write-Error 'boom'", 'exit 1'
+                $lines = @(Invoke-ToolStep -Root $repo -Folder $folder -Step @{ Script = 'err-x.ps1'; Args = @(); Failure = 'err-x failed' } 6>&1 | ForEach-Object { "$_" })
+                $lines | ForEach-Object { Write-Host "    $($_ -replace "`e", '<ESC>' -replace "`r", '<CR>')" }
+                $end = if ([Environment]::NewLine -ceq "`r`n") { "`r" } else { '' }
+                # The last line said has its end trimmed, as Invoke-ToolStep trims the text.
+                $lines -ccontains "    one$end" -and $lines -ccontains '    Write-Error: boom' -and -not ($lines -match "`e") -and $lines[-1] -ceq 'err-x failed' }
             'the glossary step runs glossary-check.ps1 over origin/main...HEAD with glossary-left.txt, fails a branch adding an unmarked avoided word, naming the check, passes a word the file leaves, and is in every plan, where tokens alone or the index alone changed, and alone in a skipped run''s (#443)' = {
                 $glossaryStep = @($TOOL_STEPS | Where-Object { $_.Script -eq 'glossary-check.ps1' })
                 $g = Join-Path $temp 'glossary-repo'; New-Item -ItemType Directory -Path $g | Out-Null
