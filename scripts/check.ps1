@@ -582,7 +582,8 @@ function Get-ChangedPath {
 # The scripts whose self-tests a change of $Paths needs (#427), read from $Folder, the scripts'
 # folder on disk, as Names: each changed script, and each script whose code, its comments left
 # out, names a changed file by its file name, then each whose code names one of those, and so on;
-# Why, for each name, `changed` or `names <file>`, the first file found that chose it (#538).
+# Why, for each name, `changed` or `names <file>`, the first file found that chose it, the scripts
+# read in name order (#538).
 # Naming a file in code is how a self-test says it depends on it: a dot-source, a run, a read. All,
 # where a path is neither a .ps1 directly in scripts/ nor Markdown, or is scripts/check.ps1, whose
 # lists and plan decide what runs: then every self-test runs.
@@ -591,8 +592,9 @@ function Get-SelfTestSubset {
     foreach ($p in $Paths) {
         if ($p -ceq 'scripts/check.ps1' -or ($p -cnotmatch '^scripts/[^/]+\.ps1$' -and $p -notmatch '\.md$')) { return @{ All = $true; Names = @() } }
     }
-    $code = @{}
-    foreach ($s in @(if (Test-Path -LiteralPath $Folder -PathType Container) { Get-ChildItem -LiteralPath $Folder -Filter *.ps1 -File })) {
+    # Ordered by name, so the first file found that names a script is the same in every run.
+    $code = [ordered]@{}
+    foreach ($s in @(if (Test-Path -LiteralPath $Folder -PathType Container) { Get-ChildItem -LiteralPath $Folder -Filter *.ps1 -File | Sort-Object Name })) {
         $tokens = $null
         [void] [Management.Automation.Language.Parser]::ParseFile($s.FullName, [ref] $tokens, [ref] $null)
         $code[$s.Name] = @($tokens | Where-Object { $_.Kind -ne 'Comment' } | ForEach-Object { $_.Text }) -join "`n"
@@ -1362,6 +1364,17 @@ if ($SelfTest) {
                     $lone.Pass -clike 'OK - check passed, with 0 of 5 self-tests run:*' -and
                     $every.Notice -clike "*$told lib.ps1 (changed), mention.ps1 (changed), outer.ps1 (names user.ps1), user.ps1 (names lib.ps1), outer.ps1 -NoGame (names user.ps1). Not run: none. The rest runs." -and
                     $null -eq $other.Subset -and ($other.Plan.SelfTests -join '|') -ceq $all -and $null -eq $self.Subset -and ($self.Plan.SelfTests -join '|') -ceq $all }
+            'a script that names several chosen files is chosen by the first of them by name, whatever order the scripts were found in; twelve tied, so an unordered map picks the first one time in twelve (#538)' = {
+                $dir = Join-Path $repo 'tie'; New-Item -ItemType Directory -Path $dir | Out-Null
+                try {
+                    [IO.File]::WriteAllText((Join-Path $dir 'lib.ps1'), "function f { 1 }`n")
+                    $tied = @(1..12 | ForEach-Object { 'a{0:d2}.ps1' -f $_ })
+                    foreach ($t in ($tied | Sort-Object -Descending)) { [IO.File]::WriteAllText((Join-Path $dir $t), ". `"`$PSScriptRoot/lib.ps1`"`n") }
+                    [IO.File]::WriteAllText((Join-Path $dir 'z.ps1'), (@($tied | Sort-Object -Descending | ForEach-Object { ". `"`$PSScriptRoot/$_`"" }) -join "`n"))
+                    $subset = Get-SelfTestSubset -Folder $dir -Paths @('scripts/lib.ps1')
+                }
+                finally { Remove-Item -LiteralPath $dir -Recurse -Force }
+                @($subset.Names).Count -eq 14 -and $subset.Why['z.ps1'] -ceq 'names a01.ps1' -and $subset.Why['a07.ps1'] -ceq 'names lib.ps1' -and $subset.Why['lib.ps1'] -ceq 'changed' }
             'a record whose trees git does not hold, as after a prune, cannot be diffed, and its run is whole, with every self-test, saying nothing of a skip (#427)' = {
                 $now = Get-CheckedTree -Root $repo
                 $gone = "$('1' * 40) $('1' * 40)"
