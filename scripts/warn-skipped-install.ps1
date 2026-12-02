@@ -27,7 +27,10 @@
       directory has no hooks to skip, and is not warned of. The warning names the scope git read
       the path from, in git's word for it, as "(from the global config)", for every scope, local
       included (#547); a path not set names none. A path from the global or system scope is a step
-      found skipped too: the clone's own value would override it.
+      found skipped too: the clone's own value would override it. A path set in the environment the
+      script itself runs in, through GIT_CONFIG_COUNT or GIT_CONFIG_PARAMETERS, as `git -c` passes
+      it on, is read as well, and named "(from the command config)": the command the warning names
+      does not override that one (PR #548's review, finding C).
     - each submodule `git submodule status` marks `-`, not initialised, named by its whole path,
       spaces included (#462).
     Each of those is a step found skipped, and the warning opens them with "this clone skipped an
@@ -39,13 +42,14 @@
 
     WHAT IT CANNOT SEE. A hooks directory that is not .githooks, or a hook file that is not
     executable off Windows, where git skips it. A submodule initialised at a commit other than the
-    pin, which `git submodule status` marks `+` and follow-pin.ps1 is for. A hooks path set in the
-    environment, or for one command, and one reaching .githooks through a link, which is compared as
-    the path it spells. What a global or system hooks folder hands on: one may run some of the
-    repository's own hooks, as through a config key its hooks read; the script does not look into
-    it, and the warning says git runs none of them all the same (#547). A submodule path git prints
-    quoted. Whether the session shows the warning: what the client does with a SessionStart hook's
-    output is not measured here.
+    pin, which `git submodule status` marks `+` and follow-pin.ps1 is for. A hooks path given to
+    another process, in its environment or for one command, as `git -c core.hooksPath=... commit`
+    run in a terminal; and one reaching .githooks through a link, which is compared as the path it
+    spells. What a global or system hooks folder hands on: one may run some of the repository's own
+    hooks, as through a config key its hooks read; the script does not look into it, and the warning
+    says git runs none of them all the same (#547). A submodule path git prints quoted. Whether the
+    session shows the warning: what the client does with a SessionStart hook's output is not
+    measured here.
 
 .PARAMETER Root
     The repository to read. The wiring gives "$CLAUDE_PROJECT_DIR". Defaults to the current
@@ -72,7 +76,9 @@
     that, and a file with no SessionStart entry wires none. With -Settings, that file's command is
     held to the same. Its git, and each process it starts, reads no system config and a global
     config of its own, empty but where a case writes to it (#536), so a value either sets on the
-    machine it runs on is not seen by it; the script's own run reads both. Needs git, and sh: the
+    machine it runs on is not seen by it; the script's own run reads both. A hooks path set in the
+    environment it runs in, through GIT_CONFIG_COUNT or GIT_CONFIG_PARAMETERS, still reaches its
+    git, over each fixture's own value: run so, it fails most of its cases. Needs git, and sh: the
     one on the path, or the one Git for Windows ships.
 
 .PARAMETER Settings
