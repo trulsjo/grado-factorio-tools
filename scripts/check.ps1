@@ -334,9 +334,12 @@ function Format-Took {
     else { "(${t}s, processes not counted$($Run.NotCounted))" }
 }
 $took = { param($Run) Format-Took -Seconds $clock.Elapsed.TotalSeconds -Run $Run }
-# What Format-Took writes where Windows made no job, would not put the step in it or would not read
-# it, with the error Windows gave: the counted self-test cases pass on it, and say so.
-$REFUSED_JOB = 'processes not counted: Windows (made no job or would not put the step in it|would not read the job) \(error [1-9]\d*\)'
+# What Format-Took writes where Windows refused the job, made no job, would not put the step in it
+# or would not read it, with access denied, error 5, the error Windows gives a process it will not
+# put in a job: the counted self-test cases pass on it, and say so. Another error, as 6 for a bad
+# handle or 87 for a bad argument, is more likely this script's fault than Windows' refusal, and
+# fails them.
+$REFUSED_JOB = 'processes not counted: Windows (made no job or would not put the step in it|would not read the job) \(error 5\)'
 
 # Starts a step's pwsh and, on Windows, puts it in a job object of its own straight after, so the
 # job's accounting counts each process the step starts: its own pwsh and every descendant, ended or
@@ -1163,11 +1166,14 @@ if ($SelfTest) {
                 $none = & $count 'none\.ps1'; $two = & $count 'two\.ps1'
                 # Its own pwsh alone, then that and two git runs, each of which may start one more.
                 $none -eq 1 -and $two -ge 3 -and $two -le 5 }
-            'the counted cases take as not counted the line Windows'' refusal of the job writes, each refusal, and not a counted line or one with no error (review of #546)' = {
+            'the counted cases take as not counted the line Windows'' refusal of the job writes, access denied, error 5, of each kind, and not a counted line, the off-Windows one, or another error, as a fault of this script''s own gives (review of #546)' = {
                 $line = { param($Run) "check: x.ps1 -SelfTest -- ok $(Format-Took -Seconds 1 -Run $Run)" }
                 $taken = { param($Run) (& $line $Run) -match "^check: x\.ps1 -SelfTest -- ok \([\d.]+s, $REFUSED_JOB\)$" }
                 (& $taken @{ Processes = -1; NotCounted = ': Windows made no job or would not put the step in it (error 5)' }) -and
-                    (& $taken @{ Processes = -1; NotCounted = ': Windows would not read the job (error 87)' }) -and
+                    (& $taken @{ Processes = -1; NotCounted = ': Windows would not read the job (error 5)' }) -and
+                    -not (& $taken @{ Processes = -1; NotCounted = ': Windows made no job or would not put the step in it (error 6)' }) -and
+                    -not (& $taken @{ Processes = -1; NotCounted = ': Windows would not read the job (error 87)' }) -and
+                    -not (& $taken @{ Processes = -1; NotCounted = ': Windows would not read the job (error 50)' }) -and
                     -not (& $taken @{ Processes = 3; NotCounted = '' }) -and
                     -not (& $taken @{ Processes = -1; NotCounted = ': Windows would not read the job (error 0)' }) -and
                     -not (& $taken @{ Processes = -1; NotCounted = ' off Windows' }) }
