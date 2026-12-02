@@ -54,26 +54,26 @@
 .PARAMETER SelfTest
     Build scratch repositories and prove: a clone with core.hooksPath unset, one with it set
     elsewhere, and one with it set to another repository's .githooks in full, are warned of, a path
-    set naming its scope; one with it set in the global config only is warned of, naming that scope;
-    one with a submodule not initialised is warned of, naming its path, a path with a space whole;
-    one that needs neither prints nothing, with the hooks path written ./.githooks/ or in full; the
-    full path in capitals is warned of nothing on Windows and warned of elsewhere; a path written
-    from ~ is warned of by git's expansion of it; a repository with no .githooks directory is not
-    warned of its hooks path; a git that refuses --show-scope leaves the hooks path not checked, not
-    unset; the script run on a clone with a path set in its own config, and on one with it set in
-    the global config only, prints the scope of each; a directory outside any repository is said to
-    be not checked, and the script run there says a check could not be made and not that a step was
-    skipped; a skip found and a check not made are each opened in their own words. Then the first
-    example's command, run through sh, where the project holds no script exits 0 and prints JSON
-    naming the missing path, and for this repository runs the script. A settings file's command
-    naming this script, found by its name among the SessionStart entries, is run with this
-    repository's scripts: it must warn the clone that skipped a step and say nothing for the one
-    that did not, a command that never runs the script fails that, and a file with no SessionStart
-    entry wires none. With -Settings, that file's command is held to the same. Its git, and each
-    process it starts, reads no system config and a global config of its own, empty but where a case
-    writes to it (#536), so a value either sets on the machine it runs on is not seen by it; the
-    script's own run reads both. Needs git, and sh: the one on the path, or the one Git for Windows
-    ships.
+    set naming its scope, a path holding a tab whole; one with it set in the global config only is
+    warned of, naming that scope; one with a submodule not initialised is warned of, naming its
+    path, a path with a space whole; one that needs neither prints nothing, with the hooks path
+    written ./.githooks/ or in full; the full path in capitals is warned of nothing on Windows and
+    warned of elsewhere; a path written from ~ is warned of by git's expansion of it; a repository
+    with no .githooks directory is not warned of its hooks path; a git that refuses --show-scope
+    leaves the hooks path not checked, not unset; the script run on a clone with a path set in its
+    own config, and on one with it set in the global config only, prints the scope of each; a
+    directory outside any repository is said to be not checked, and the script run there says a
+    check could not be made and not that a step was skipped; a skip found and a check not made are
+    each opened in their own words. Then the first example's command, run through sh, where the
+    project holds no script exits 0 and prints JSON naming the missing path, and for this repository
+    runs the script. A settings file's command naming this script, found by its name among the
+    SessionStart entries, is run with this repository's scripts: it must warn the clone that skipped
+    a step and say nothing for the one that did not, a command that never runs the script fails
+    that, and a file with no SessionStart entry wires none. With -Settings, that file's command is
+    held to the same. Its git, and each process it starts, reads no system config and a global
+    config of its own, empty but where a case writes to it (#536), so a value either sets on the
+    machine it runs on is not seen by it; the script's own run reads both. Needs git, and sh: the
+    one on the path, or the one Git for Windows ships.
 
 .PARAMETER Settings
     With -SelfTest: a consumer's .claude/settings.json, whose SessionStart command naming this
@@ -216,6 +216,11 @@ if ($SelfTest) {
         & $git $clone config core.hooksPath hooks
         $elsewhere = @(& $said $clone)
         & $check 'a hooks path set elsewhere is warned of, naming it and its scope' ([bool] ($elsewhere -match 'core\.hooksPath is hooks \(from the local config\), so git runs none')) ($elsewhere -join ' | ')
+        # A path holding a tab: --show-scope puts a tab between the scope and the path, so the
+        # read splits at the first alone (PR #548's review, finding H).
+        & $git $clone config core.hooksPath "a`tb/hooks"
+        $tabbed = @(& $said $clone)
+        & $check 'a hooks path holding a tab is warned of whole, naming its scope' ([bool] ($tabbed -cmatch "^core\.hooksPath is a`tb/hooks \(from the local config\), so git runs none")) ($tabbed -join ' | ')
         & $git $clone config core.hooksPath ./.githooks/
         & $git $clone submodule update --init --quiet
         $fixed = @(& $said $clone)
