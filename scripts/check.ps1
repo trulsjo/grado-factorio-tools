@@ -1161,12 +1161,12 @@ if ($SelfTest) {
                 $lines = @(Invoke-SelfTestRun -Folder $folder -SelfTests 'none.ps1', 'two.ps1' 6>&1 | ForEach-Object { "$_" })
                 $lines | ForEach-Object { Write-Host "    $_" }
                 if (-not $IsWindows) { return @($lines | Where-Object { $_ -match '-- ok \([\d.]+s, processes not counted off Windows\)$' }).Count -eq 2 }
-                # Each script by its own line, one a script: a count in its bounds, or Windows'
-                # refusal of its job, each job its own.
+                # Each script by its own line, one a script, whatever it says: ok, and a count in
+                # its bounds, or Windows' refusal of its job, each job its own.
                 $holds = {
                     param([string[]] $Said, [string] $Name, [int] $Low, [int] $High)
-                    $l = @($Said | Where-Object { $_ -match "^check: $([regex]::Escape($Name)) -SelfTest -- ok \([\d.]+s, (\d+ process\(es\)|$REFUSED_JOB)\)$" })
-                    if ($l.Count -ne 1) { return $false }
+                    $l = @($Said | Where-Object { $_ -match "^check: $([regex]::Escape($Name)) -SelfTest -- " })
+                    if ($l.Count -ne 1 -or $l[0] -notmatch "-- ok \([\d.]+s, (\d+ process\(es\)|$REFUSED_JOB)\)$") { return $false }
                     if ($l[0] -match $REFUSED_JOB) { return $true }
                     $n = [int] ($l[0] -replace '^.*, (\d+) process\(es\)\)$', '$1')
                     $n -ge $Low -and $n -le $High
@@ -1176,8 +1176,9 @@ if ($SelfTest) {
                 $refused = 'processes not counted: Windows made no job or would not put the step in it (error 5)'
                 $mixed = "check: none.ps1 -SelfTest -- ok (1.0s, 1 process(es))", "check: two.ps1 -SelfTest -- ok (1.0s, $refused)"
                 $twice = "check: none.ps1 -SelfTest -- ok (1.0s, $refused)", "check: none.ps1 -SelfTest -- ok (1.0s, $refused)"
+                $torn = $mixed + "check: two.ps1 -SelfTest -- FAILED (1.0s, 3 process(es))"
                 if ($lines -match $REFUSED_JOB) { Write-Host '    Windows refused a job here: its script has no count to hold.' }
-                (& $judge $lines) -and (& $judge $mixed) -and -not (& $judge $twice) }
+                (& $judge $lines) -and (& $judge $mixed) -and -not (& $judge $twice) -and -not (& $judge $torn) }
             'the counted cases take as not counted the line Windows'' refusal of the job writes, access denied, error 5, of each kind, and not a counted line, the off-Windows one, or another error, as a fault of this script''s own gives (review of #546)' = {
                 $line = { param($Run) "check: x.ps1 -SelfTest -- ok $(Format-Took -Seconds 1 -Run $Run)" }
                 $taken = { param($Run) (& $line $Run) -match "^check: x\.ps1 -SelfTest -- ok \([\d.]+s, $REFUSED_JOB\)$" }
