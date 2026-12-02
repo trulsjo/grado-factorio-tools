@@ -75,3 +75,7 @@ submodule, [ADR 0001](docs/adr/0001-siblings-consume-this-repo-as-a-submodule.md
 - **Code review**: **load `docs/agents/code-review.md` before running a review.** One review, on
   the pull request; the prose is reviewed as carefully as the code.
 - **Domain docs**: `GLOSSARY.md` and `docs/adr/`. `docs/agents/domain.md`.
+
+## Coding standards
+
+- Comments: follow [docs/agents/comment-standards.md](docs/agents/comment-standards.md), the coding standard for code comments.
