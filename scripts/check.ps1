@@ -223,14 +223,15 @@
     step, each self-test and the Markdown check, is started in a Windows job object of its own, and
     its count is the job's TotalProcesses: its own pwsh and every process started under it, ended or
     still running. The parse, README's reading and the page limits run in this script's process and
-    start none, so their lines name no count. The job's type is made once a run with Add-Type, 312
-    to 722 ms over three runs there. The step's output and errors are read into one text as
-    `2>&1 | Out-String` read them before: as plain text, NO_COLOR set for the step and each process
-    it starts, so pwsh writes no colour escape; each line ending in the platform's newline; in the
-    order the lines arrive, which, across output and errors, need not be the order the step wrote
-    them, as it need not be with `2>&1`. What the count cannot see: a process the step
-    started before Windows put it in the job, in the instant after it starts, before pwsh has read
-    the script; one started outside the job on the step's behalf, as by a service it asks or a
+    start none, so their lines name no count. The job's type is made once a run with Add-Type, 673
+    to 1370 ms there, five fresh pwsh on 2026-12-02, each timing Add-Type of $COUNTED_RUN as this
+    script holds it (review of grado-factorio-tools#546). The step's output and errors are read into
+    one text as `2>&1 | Out-String` read them before: as plain text, NO_COLOR set for the step and
+    each process it starts, so pwsh writes no colour escape; each line ending in the platform's
+    newline; in the order the lines arrive, which, across output and errors, need not be the order
+    the step wrote them, as it need not be with `2>&1`. What the count cannot see: a process the
+    step started before Windows put it in the job, in the instant after it starts, before pwsh has
+    read the script; one started outside the job on the step's behalf, as by a service it asks or a
     daemon already running; and the git calls this script makes itself, to read the tree and the
     record, which are no step's. Off Windows the line says the count was not read, as it does, with
     the error, where Windows makes no job or will not put the step in one. A count is of that step
@@ -412,8 +413,8 @@ public sealed class CheckCountedRun {
 }
 '@
 
-# Makes CheckCountedRun once a process, on the first step that needs it: Add-Type took 312 to
-# 722 ms on the development machine, three runs (#538).
+# Makes CheckCountedRun once a process, on the first step that needs it: Add-Type took 673 to
+# 1370 ms on the development machine, five fresh processes (#538; the header says how).
 function Initialize-CountedRun { if (-not ('CheckCountedRun' -as [type])) { Add-Type -TypeDefinition $COUNTED_RUN } }
 
 # The pwsh a step runs in: the first on PATH, as `& pwsh` finds it.
