@@ -181,21 +181,22 @@
     Markdown file, and none is scripts/check.ps1, the run runs the self-tests only of each changed
     script and of each script whose code, its comments left out, names a changed file by its file
     name, then of each whose code names one of those, and so on; it names each changed path, the
-    self-tests it runs, each with what chose it, `changed` or `names <file>`, the first file found
-    that names it (grado-factorio-tools#538), and those it does not, and runs every other part of
-    the check as a whole run does. A pass is recorded for this tree, so the next push is compared
-    with it. Naming a file in code, as a dot-source, a run or a string the script reads, is how a
-    self-test says it depends on that file: one that depends on a file it does not name names it
-    there, as a string. No self-test was found that depends on a script or a page it does not name
-    in its code, searched on 2026-11-12 for a script name or path built at run time (`$x.ps1`,
-    `-File $x`, Join-Path or a string on $PSScriptRoot with a variable) and for Get-ChildItem over
-    $PSScriptRoot; the files self-tests read that are neither, as .claude/settings.json,
-    commit-scopes.txt and the fixtures beside the scripts, make a run whole. Because this script's
-    lists name every script with a -SelfTest, its own self-test runs on every change of one; a
-    library with none, as markdown-lib.ps1, reaches it only through a listed script whose code names
-    the library, in turn. It cannot see a dependency in no file's text, as a name built at run time,
-    or a self-test that depends on a script by a name it holds in a comment only, which Truls ruled
-    is no load (#427); such a self-test passing at the last full run then stands for this tree too.
+    self-tests it runs, each with what chose it, `changed` or `names <file>`, the first chosen file
+    found that its code names, the scripts read in name order (grado-factorio-tools#538), and those
+    it does not, and runs every other part of the check as a whole run does. A pass is recorded for
+    this tree, so the next push is compared with it. Naming a file in code, as a dot-source, a run
+    or a string the script reads, is how a self-test says it depends on that file: one that depends
+    on a file it does not name names it there, as a string. No self-test was found that depends on a
+    script or a page it does not name in its code, searched on 2026-11-12 for a script name or path
+    built at run time (`$x.ps1`, `-File $x`, Join-Path or a string on $PSScriptRoot with a variable)
+    and for Get-ChildItem over $PSScriptRoot; the files self-tests read that are neither, as
+    .claude/settings.json, commit-scopes.txt and the fixtures beside the scripts, make a run whole.
+    Because this script's lists name every script with a -SelfTest, its own self-test runs on every
+    change of one; a library with none, as markdown-lib.ps1, reaches it only through a listed script
+    whose code names the library, in turn. It cannot see a dependency in no file's text, as a name
+    built at run time, or a self-test that depends on a script by a name it holds in a comment only,
+    which Truls ruled is no load (#427); such a self-test passing at the last full run then stands
+    for this tree too.
 
     -SelfTest holds the record and its reading, Get-TokenOnlyChange, Get-RunPlan, Get-ChangedPath,
     Get-SelfTestSubset, and Get-RunStart and Invoke-RunPlan, which decide the skip and follow the
