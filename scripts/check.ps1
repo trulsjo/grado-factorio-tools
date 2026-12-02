@@ -181,20 +181,21 @@
     Markdown file, and none is scripts/check.ps1, the run runs the self-tests only of each changed
     script and of each script whose code, its comments left out, names a changed file by its file
     name, then of each whose code names one of those, and so on; it names each changed path, the
-    self-tests it runs and those it does not, and runs every other part of the check as a whole run
-    does. A pass is recorded for this tree, so the next push is compared with it. Naming a file in
-    code, as a dot-source, a run or a string the script reads, is how a self-test says it depends on
-    that file: one that depends on a file it does not name names it there, as a string. No self-test
-    was found that depends on a script or a page it does not name in its code, searched on
-    2026-11-12 for a script name or path built at run time (`$x.ps1`, `-File $x`, Join-Path or a
-    string on $PSScriptRoot with a variable) and for Get-ChildItem over $PSScriptRoot; the files
-    self-tests read that are neither, as .claude/settings.json, commit-scopes.txt and the fixtures
-    beside the scripts, make a run whole. Because this script's lists name every script with a
-    -SelfTest, its own self-test runs on every change of one; a library with none, as
-    markdown-lib.ps1, reaches it only through a listed script whose code names the library, in turn.
-    It cannot see a dependency in no file's text, as a name built at run time, or a self-test that
-    depends on a script by a name it holds in a comment only, which Truls ruled is no load (#427);
-    such a self-test passing at the last full run then stands for this tree too.
+    self-tests it runs, each with what chose it, `changed` or `names <file>`, the first file found
+    that names it (grado-factorio-tools#538), and those it does not, and runs every other part of
+    the check as a whole run does. A pass is recorded for this tree, so the next push is compared
+    with it. Naming a file in code, as a dot-source, a run or a string the script reads, is how a
+    self-test says it depends on that file: one that depends on a file it does not name names it
+    there, as a string. No self-test was found that depends on a script or a page it does not name
+    in its code, searched on 2026-11-12 for a script name or path built at run time (`$x.ps1`,
+    `-File $x`, Join-Path or a string on $PSScriptRoot with a variable) and for Get-ChildItem over
+    $PSScriptRoot; the files self-tests read that are neither, as .claude/settings.json,
+    commit-scopes.txt and the fixtures beside the scripts, make a run whole. Because this script's
+    lists name every script with a -SelfTest, its own self-test runs on every change of one; a
+    library with none, as markdown-lib.ps1, reaches it only through a listed script whose code names
+    the library, in turn. It cannot see a dependency in no file's text, as a name built at run time,
+    or a self-test that depends on a script by a name it holds in a comment only, which Truls ruled
+    is no load (#427); such a self-test passing at the last full run then stands for this tree too.
 
     -SelfTest holds the record and its reading, Get-TokenOnlyChange, Get-RunPlan, Get-ChangedPath,
     Get-SelfTestSubset, and Get-RunStart and Invoke-RunPlan, which decide the skip and follow the
@@ -211,6 +212,22 @@
     the run ends no sooner than it does (grado-factorio-tools#296). On 2026-11-09 it took 152 to 181
     s alone, three runs, and 93 to 94 s once its setup stopped running `git submodule update`
     (grado-factorio-tools#406).
+
+    WHAT A STEP COSTS IN PROCESSES (grado-factorio-tools#538). On the development machine a process
+    start took a median 655 ms for git and 683 ms for pwsh on 2026-12-02, so a step's line names,
+    beside its seconds, how many processes it started. Each step run in a pwsh of its own, each tool
+    step, each self-test and the Markdown check, is started in a Windows job object of its own, and
+    its count is the job's TotalProcesses: its own pwsh and every process started under it, ended or
+    still running. The parse, README's reading and the page limits run in this script's process and
+    start none, so their lines name no count. The job's type is made once a run with Add-Type, 312
+    to 722 ms over three runs there. The step's output and errors are read into one text in the
+    order they arrive, as `2>&1` read them before. What the count cannot see: a process the step
+    started before Windows put it in the job, in the instant after it starts, before pwsh has read
+    the script; one started outside the job on the step's behalf, as by a service it asks or a
+    daemon already running; and the git calls this script makes itself, to read the tree and the
+    record, which are no step's. Off Windows the line says the count was not read, as it does, with
+    the error, where Windows makes no job or will not put the step in one. A count is of that step
+    alone: what ran beside it changes its time, not its count.
 
 .PARAMETER SkipIfPassed
     Run only the steps marked Commits, the glossary step, when the record says this tree passed;
@@ -294,8 +311,103 @@ $INDEX_SELF_TESTS = @('refuse-hanging-bash.ps1')
 $root = Split-Path $PSScriptRoot -Parent
 $failed = [System.Collections.Generic.List[string]]::new()
 $clock = [Diagnostics.Stopwatch]::new()
-# What a step took, for the end of its line. Invariant, so a log reads the same on every machine.
-$took = { '({0}s)' -f $clock.Elapsed.TotalSeconds.ToString('0.0', [cultureinfo]::InvariantCulture) }
+# What a step took, for the end of its line: its seconds, and for a step run in a pwsh of its own,
+# $Run, how many processes it started or why they were not counted (#538). Invariant, so a log
+# reads the same on every machine.
+function Format-Took {
+    param([double] $Seconds, $Run)
+    $t = $Seconds.ToString('0.0', [cultureinfo]::InvariantCulture)
+    if (-not $Run) { "(${t}s)" }
+    elseif ($Run.Processes -ge 0) { "(${t}s, $($Run.Processes) process(es))" }
+    else { "(${t}s, processes not counted$($Run.NotCounted))" }
+}
+$took = { param($Run) Format-Took -Seconds $clock.Elapsed.TotalSeconds -Run $Run }
+
+# Starts a step's pwsh and, on Windows, puts it in a job object of its own straight after, so the
+# job's accounting counts each process the step starts: its own pwsh and every descendant, ended or
+# still running, in the job's TotalProcesses (#538). Its output and its errors are read into one
+# text, in the order they arrive, as `2>&1` reads them. Off Windows, or where Windows makes no job
+# or will not put the step in one, NotCounted says why and Processes is -1.
+$COUNTED_RUN = @'
+using System;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public sealed class CheckCountedRun {
+    public int Code;
+    public string Said = "";
+    public long Processes = -1;
+    public string NotCounted = "";
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Accounting {
+        public long TotalUserTime, TotalKernelTime, ThisPeriodTotalUserTime, ThisPeriodTotalKernelTime;
+        public uint TotalPageFaultCount, TotalProcesses, ActiveProcesses, TotalTerminatedProcesses;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern IntPtr CreateJobObject(IntPtr attributes, string name);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool QueryInformationJobObject(IntPtr job, int infoClass, out Accounting info, int length, IntPtr returned);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool CloseHandle(IntPtr handle);
+
+    public static CheckCountedRun Start(string file, string[] arguments, string directory) {
+        var start = new ProcessStartInfo(file) {
+            UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = directory,
+            StandardOutputEncoding = Console.OutputEncoding, StandardErrorEncoding = Console.OutputEncoding };
+        foreach (var a in arguments) start.ArgumentList.Add(a);
+        var said = new StringBuilder();
+        var gate = new object();
+        var run = new CheckCountedRun();
+        bool windows = OperatingSystem.IsWindows();
+        IntPtr job = windows ? CreateJobObject(IntPtr.Zero, null) : IntPtr.Zero;
+        int jobError = windows && job == IntPtr.Zero ? Marshal.GetLastWin32Error() : 0;
+        try {
+            using (var process = new Process { StartInfo = start }) {
+                DataReceivedEventHandler take = (sender, e) => { if (e.Data != null) lock (gate) said.Append(e.Data).Append('\n'); };
+                process.OutputDataReceived += take;
+                process.ErrorDataReceived += take;
+                process.Start();
+                bool inJob = job != IntPtr.Zero && AssignProcessToJobObject(job, process.Handle);
+                if (job != IntPtr.Zero && !inJob) jobError = Marshal.GetLastWin32Error();
+                process.BeginOutputReadLine();
+                process.BeginErrorReadLine();
+                process.WaitForExit();
+                run.Code = process.ExitCode;
+                lock (gate) run.Said = said.ToString();
+                if (!windows) run.NotCounted = " off Windows";
+                else if (!inJob) run.NotCounted = ": Windows made no job or would not put the step in it (error " + jobError + ")";
+                else {
+                    Accounting a;
+                    if (QueryInformationJobObject(job, 1, out a, Marshal.SizeOf(typeof(Accounting)), IntPtr.Zero)) run.Processes = a.TotalProcesses;
+                    else run.NotCounted = ": Windows would not read the job (error " + Marshal.GetLastWin32Error() + ")";
+                }
+            }
+        }
+        finally { if (job != IntPtr.Zero) CloseHandle(job); }
+        return run;
+    }
+}
+'@
+
+# Makes CheckCountedRun once a process, on the first step that needs it: Add-Type took 312 to
+# 722 ms on the development machine, three runs (#538).
+function Initialize-CountedRun { if (-not ('CheckCountedRun' -as [type])) { Add-Type -TypeDefinition $COUNTED_RUN } }
+
+# The pwsh a step runs in: the first on PATH, as `& pwsh` finds it.
+function Get-PwshPath { (Get-Command pwsh -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source }
+
+# pwsh -NoProfile with $Arguments, run in $Directory by CheckCountedRun: Code, Said, Processes and
+# NotCounted.
+function Start-CountedPwsh {
+    param([string] $Directory, [string[]] $Arguments)
+    Initialize-CountedRun
+    [CheckCountedRun]::Start((Get-PwshPath), [string[]] (@('-NoProfile') + $Arguments), $Directory)
+}
 
 # The tree as this check reads it: the working tree's tracked and unignored files, written as a
 # tree from a copy of the index, then the index itself, which the Markdown is read from. Empty
@@ -469,7 +581,8 @@ function Get-ChangedPath {
 
 # The scripts whose self-tests a change of $Paths needs (#427), read from $Folder, the scripts'
 # folder on disk, as Names: each changed script, and each script whose code, its comments left
-# out, names a changed file by its file name, then each whose code names one of those, and so on.
+# out, names a changed file by its file name, then each whose code names one of those, and so on;
+# Why, for each name, `changed` or `names <file>`, the first file found that chose it (#538).
 # Naming a file in code is how a self-test says it depends on it: a dot-source, a run, a read. All,
 # where a path is neither a .ps1 directly in scripts/ nor Markdown, or is scripts/check.ps1, whose
 # lists and plan decide what runs: then every self-test runs.
@@ -485,21 +598,22 @@ function Get-SelfTestSubset {
         $code[$s.Name] = @($tokens | Where-Object { $_.Kind -ne 'Comment' } | ForEach-Object { $_.Text }) -join "`n"
     }
     $needed = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $why = [System.Collections.Generic.Dictionary[string, string]]::new([StringComparer]::OrdinalIgnoreCase)
     $todo = [System.Collections.Generic.Queue[string]]::new()
     foreach ($p in $Paths) {
         $leaf = Split-Path -Leaf $p
         $todo.Enqueue($leaf)
-        if ($p -match '\.ps1$') { [void] $needed.Add($leaf) }
+        if ($p -match '\.ps1$' -and $needed.Add($leaf)) { $why[$leaf] = 'changed' }
     }
     while ($todo.Count) {
         $name = $todo.Dequeue()
         # The name whole: check.ps1 is not named by pr-body-check.ps1.
         $named = '(?<![\w.-])' + [regex]::Escape($name) + '(?![\w-])'
         foreach ($s in $code.Keys) {
-            if ($s -ne $name -and $code[$s] -match $named -and $needed.Add($s)) { $todo.Enqueue($s) }
+            if ($s -ne $name -and $code[$s] -match $named -and $needed.Add($s)) { $why[$s] = "names $name"; $todo.Enqueue($s) }
         }
     }
-    @{ All = $false; Names = @($needed) }
+    @{ All = $false; Names = @($needed); Why = $why }
 }
 
 # What a run does, from $Passed, the record -SkipIfPassed read or nothing, and $Tree, this tree:
@@ -548,9 +662,10 @@ function Get-RunStart {
     $start.Subset = @($run) + @($runNoGame | ForEach-Object { "$_ -NoGame" })
     $start.Skipped = @($SelfTests | Where-Object { $_ -notin $subset.Names }) + @($NoGameCases | Where-Object { $_ -notin $subset.Names } | ForEach-Object { "$_ -NoGame" })
     $start.Plan = Get-RunPlan -Steps $Steps -SelfTests $run -NoGameCases $runNoGame
+    $chosen = @($run | ForEach-Object { "$_ ($($subset.Why[$_]))" }) + @($runNoGame | ForEach-Object { "$_ -NoGame ($($subset.Why[$_]))" })
     $start.Notice = "check: since the tree that passed at $($Passed.At) (working $($Passed.Working), index $($Passed.Index)), only scripts and Markdown " +
         "changed: $($change.Paths -join ', '). The self-tests run are those of each changed script and of each script whose code names a changed " +
-        "file, in turn: $(if ($start.Subset) { $start.Subset -join ', ' } else { 'none' }). Not run: $(if ($start.Skipped) { $start.Skipped -join ', ' } else { 'none' }). The rest runs."
+        "file, in turn, each with the file that chose it: $(if ($chosen) { $chosen -join ', ' } else { 'none' }). Not run: $(if ($start.Skipped) { $start.Skipped -join ', ' } else { 'none' }). The rest runs."
     $total = @($SelfTests).Count + @($NoGameCases).Count
     $start.Pass = "OK - check passed, with $(@($start.Subset).Count) of $total self-tests run: only scripts and Markdown changed since the tree that passed at " +
         "$($Passed.At), and CI runs every one. Never run here, because each needs the game: -SelfTest of $($NEEDS_GAME -join ', ')."
@@ -576,10 +691,10 @@ function Invoke-RunPlan {
 function Invoke-ToolStep {
     param([string] $Root, [string] $Folder, [hashtable] $Step, [scriptblock] $Took = { '' })
     $name = [IO.Path]::GetFileNameWithoutExtension($Step.Script)
-    Push-Location $Root
-    try { $said = & pwsh -NoProfile -File (Join-Path $Folder $Step.Script) @($Step.Args) 2>&1 | Out-String; $code = $LASTEXITCODE } finally { Pop-Location }
-    $bad = $code -or $said -notmatch "(?m)^OK - $([regex]::Escape($name)): "
-    Write-Host "check: $($Step.Script) $($Step.Args -join ' ') -- $($bad ? 'FAILED' : 'ok') $(& $Took)"
+    $run = Start-CountedPwsh -Directory $Root -Arguments (@('-File', (Join-Path $Folder $Step.Script)) + @($Step.Args | ForEach-Object { "$_" }))
+    $said = $run.Said
+    $bad = $run.Code -or $said -notmatch "(?m)^OK - $([regex]::Escape($name)): "
+    Write-Host "check: $($Step.Script) $($Step.Args -join ' ') -- $($bad ? 'FAILED' : 'ok') $(& $Took $run)"
     if ($bad) {
         $said.TrimEnd() -split "`n" | ForEach-Object { Write-Host "    $_" }
         $Step.Failure
@@ -672,18 +787,21 @@ function Invoke-SelfTestRun {
     $runs = @(@($SelfTests | Where-Object { $_ } | ForEach-Object { , @($_, '-SelfTest') }) +
               @($NoGameCases | Where-Object { $_ } | ForEach-Object { , @($_, '-SelfTest', '-NoGame') }))
     if (-not $runs) { return }
+    # A runspace of the loop has no function of this script, so it takes the type and the paths.
+    Initialize-CountedRun
+    $pwsh = Get-PwshPath; $here = (Get-Location).ProviderPath
     $done = @(0..($runs.Count - 1) | ForEach-Object -ThrottleLimit $ThrottleLimit -Parallel {
         $name = ($using:runs)[$_][0]; $switches = @(($using:runs)[$_] | Select-Object -Skip 1)
         $clock = [Diagnostics.Stopwatch]::StartNew()
-        $said = & pwsh -NoProfile -File (Join-Path $using:Folder $name) @switches 2>&1 | Out-String
-        @{ Index = $_; Run = "$name $switches"; Code = $LASTEXITCODE; Said = $said; Seconds = $clock.Elapsed.TotalSeconds }
+        $run = [CheckCountedRun]::Start($using:pwsh, [string[]] (@('-NoProfile', '-File', (Join-Path $using:Folder $name)) + $switches), $using:here)
+        @{ Index = $_; Run = "$name $switches"; Code = $run.Code; Said = $run.Said; Seconds = $clock.Elapsed.TotalSeconds; Counted = $run }
     }) | Sort-Object { $_.Index }
     foreach ($run in $done) {
         # Exit 0 having run no case is not a pass: mod-info.ps1 has no param block, so it would
         # take a -SelfTest it no longer answers in silence, and a broken -NoGame passed with all 0
         # cases.
         $problem = Get-RunProblem -Run $run.Run -ExitCode $run.Code -Said $run.Said
-        $time = '({0}s)' -f $run.Seconds.ToString('0.0', [cultureinfo]::InvariantCulture)
+        $time = Format-Took -Seconds $run.Seconds -Run $run.Counted
         Write-Host "check: $($run.Run) -- $($problem ? 'FAILED' : 'ok') $time"
         if ($problem) {
             $run.Said.TrimEnd() -split "`n" | ForEach-Object { Write-Host "    $_" }
@@ -741,10 +859,10 @@ $runBlocks = @{
     # to read.
     Markdown = {
         $clock.Restart()
-        Push-Location $root
-        try { $said = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'markdown-check.ps1') -All -MaxLineLength $MARKDOWN_LINE_LIMIT 2>&1 | Out-String } finally { Pop-Location }
-        $bad = $LASTEXITCODE -or $said -notmatch 'markdown-check: [1-9]\d* Markdown file'
-        Write-Host "check: markdown-check.ps1 -All -MaxLineLength $MARKDOWN_LINE_LIMIT -- $($bad ? 'FAILED' : 'ok') $(& $took)"
+        $run = Start-CountedPwsh -Directory $root -Arguments '-File', (Join-Path $PSScriptRoot 'markdown-check.ps1'), '-All', '-MaxLineLength', "$MARKDOWN_LINE_LIMIT"
+        $said = $run.Said
+        $bad = $run.Code -or $said -notmatch 'markdown-check: [1-9]\d* Markdown file'
+        Write-Host "check: markdown-check.ps1 -All -MaxLineLength $MARKDOWN_LINE_LIMIT -- $($bad ? 'FAILED' : 'ok') $(& $took $run)"
         if ($bad) {
             $said.TrimEnd() -split "`n" | ForEach-Object { Write-Host "    $_" }
             "markdown-check.ps1 -All -MaxLineLength $MARKDOWN_LINE_LIMIT found something, or read no file"
@@ -1010,7 +1128,18 @@ if ($SelfTest) {
                     "if (-not `$NoGame) { exit 5 }", "'OK - self-test passed: all 1 cases.'"
                 $only = @(Invoke-SelfTestRun -Folder $folder -NoGameCases 'n.ps1' 6>&1 | ForEach-Object { "$_" })
                 $none = @(Invoke-SelfTestRun -Folder $folder 6>&1)
-                ($only -join '|') -match '^check: n\.ps1 -SelfTest -NoGame -- ok \([\d.]+s\)$' -and $none.Count -eq 0 }
+                ($only -join '|') -match '^check: n\.ps1 -SelfTest -NoGame -- ok \([\d.]+s, (\d+ process\(es\)|processes not counted off Windows)\)$' -and $none.Count -eq 0 }
+            'each self-test''s line names how many processes it started, its own pwsh among them, on Windows, and says the count was not read elsewhere (#538)' = {
+                $folder = Join-Path $outside 'counted'; New-Item -ItemType Directory -Path $folder | Out-Null
+                Set-Content -LiteralPath (Join-Path $folder 'none.ps1') -Value 'param([switch] $SelfTest)', "'OK - self-test passed: all 1 cases.'"
+                Set-Content -LiteralPath (Join-Path $folder 'two.ps1') -Value 'param([switch] $SelfTest)', 'git --version | Out-Null', 'git --version | Out-Null',
+                    "'OK - self-test passed: all 1 cases.'"
+                $lines = @(Invoke-SelfTestRun -Folder $folder -SelfTests 'none.ps1', 'two.ps1' 6>&1 | ForEach-Object { "$_" })
+                $lines | ForEach-Object { Write-Host "    $_" }
+                if (-not $IsWindows) { return @($lines | Where-Object { $_ -match '-- ok \([\d.]+s, processes not counted off Windows\)$' }).Count -eq 2 }
+                $count = { param($name) $l = @($lines | Where-Object { $_ -match "^check: $name -SelfTest -- ok \([\d.]+s, (\d+) process\(es\)\)$" }); if ($l.Count -eq 1) { [int] ($l[0] -replace '^.*, (\d+) process\(es\)\)$', '$1') } else { -1 } }
+                $none = & $count 'none\.ps1'; $two = & $count 'two\.ps1'
+                $none -ge 1 -and $two -ge $none + 2 }
             'two runs that each sleep finish in less time than their own times summed' = {
                 $folder = Join-Path $outside 'overlap'; New-Item -ItemType Directory -Path $folder | Out-Null
                 foreach ($name in 'a.ps1', 'b.ps1') {
@@ -1020,8 +1149,8 @@ if ($SelfTest) {
                 $wall = [Diagnostics.Stopwatch]::StartNew()
                 $lines = @(Invoke-SelfTestRun -Folder $folder -SelfTests 'a.ps1', 'b.ps1' 6>&1 | ForEach-Object { "$_" })
                 $wall.Stop()
-                $own = ($lines | Where-Object { $_ -match '^check: .* -- ok \(([\d.]+)s\)$' } | ForEach-Object {
-                    [double] ($_ -replace '^.*\(([\d.]+)s\)$', '$1') } | Measure-Object -Sum)
+                $own = ($lines | Where-Object { $_ -match '^check: .* -- ok \(([\d.]+)s, ' } | ForEach-Object {
+                    [double] ($_ -replace '^.*\(([\d.]+)s, .*$', '$1') } | Measure-Object -Sum)
                 $own.Count -eq 2 -and $wall.Elapsed.TotalSeconds -lt $own.Sum }
             'a script parameter README never names as -Name is named; one it names, and a function''s, are not; no README fails' = {
                 $folder = Join-Path $outside 'readme'; New-Item -ItemType Directory -Path $folder | Out-Null
@@ -1043,6 +1172,14 @@ if ($SelfTest) {
                 $cite.Count -eq 1 -and ($cite[0].Args -join ' ') -ceq '-MinCitations 50 -MinContinuations 4' -and
                     @($full.Steps | Where-Object { $_.Script -eq 'line-cite-check.ps1' }).Count -eq 1 -and @($skip.Steps | Where-Object { $_.Script -eq 'line-cite-check.ps1' }).Count -eq 1 -and
                     ($got -join '|') -ceq 'bad-x.ps1 failed|mute-x.ps1 failed' }
+            'a tool step''s line names how many processes it started on Windows, and says the count was not read elsewhere (#538)' = {
+                $folder = Join-Path $outside 'tool-count'; New-Item -ItemType Directory -Path $folder | Out-Null
+                Set-Content -LiteralPath (Join-Path $folder 'two-x.ps1') -Value 'git --version | Out-Null', 'git --version | Out-Null', "'OK - two-x: fine.'"
+                $clock = [Diagnostics.Stopwatch]::StartNew()
+                $line = "$(Invoke-ToolStep -Root $repo -Folder $folder -Step @{ Script = 'two-x.ps1'; Args = @(); Failure = 'two-x failed' } -Took $took 6>&1)"
+                Write-Host "    $line"
+                if (-not $IsWindows) { return $line -match '^check: two-x\.ps1 +-- ok \([\d.]+s, processes not counted off Windows\)$' }
+                $line -match '^check: two-x\.ps1 +-- ok \([\d.]+s, (\d+) process\(es\)\)$' -and [int] $Matches[1] -ge 3 }
             'the glossary step runs glossary-check.ps1 over origin/main...HEAD with glossary-left.txt, fails a branch adding an unmarked avoided word, naming the check, passes a word the file leaves, and is in every plan, where tokens alone or the index alone changed, and alone in a skipped run''s (#443)' = {
                 $glossaryStep = @($TOOL_STEPS | Where-Object { $_.Script -eq 'glossary-check.ps1' })
                 $g = Join-Path $temp 'glossary-repo'; New-Item -ItemType Directory -Path $g | Out-Null
@@ -1176,7 +1313,7 @@ if ($SelfTest) {
                     $index.Notice -clike "check: the working tree (working $($is[0])) is the one that passed at 2026-11-12T00:00:00Z, and only the index changed, from $($was[1]) to $($is[1]). *" -and
                     $index.Pass -clike 'OK - check passed, running only what reads the index:*' -and
                     ($failed -join '|') -ceq 'line-cite-check.ps1|glossary-check.ps1|self-tests refuse-hanging-bash.ps1|markdown' -and -not $edited.Index -and $edited.Plan.Scripts }
-            'a change of scripts and Markdown alone runs the self-tests of each changed script and of each whose code names a changed file, in turn, and names those not run, or none; a comment naming one is no dependency; a page no script names runs none, and says so; another file, or check.ps1, runs them all (#427)' = {
+            'a change of scripts and Markdown alone runs the self-tests of each changed script and of each whose code names a changed file, in turn, naming why each runs (#538), and names those not run, or none; a comment naming one is no dependency; a page no script names runs none, and says so; another file, or check.ps1, runs them all (#427)' = {
                 $dir = Join-Path $repo 'scripts'; New-Item -ItemType Directory -Path $dir | Out-Null
                 $put = { param($name, $text) [IO.File]::WriteAllText((Join-Path $dir $name), $text) }
                 & $put 'lib.ps1' "function f { 1 }`n"
@@ -1211,18 +1348,19 @@ if ($SelfTest) {
                     Remove-Item -LiteralPath $dir, (Join-Path $repo 'guide.md'), (Join-Path $repo 'lone.md') -Recurse -Force
                 }
                 $all = 'lib.ps1|mention.ps1|outer.ps1|user.ps1'
-                $told = 'The self-tests run are those of each changed script and of each script whose code names a changed file, in turn:'
+                $told = 'The self-tests run are those of each changed script and of each script whose code names a changed file, in turn, each with the file that chose it:'
                 ($lib.Subset -join '|') -ceq 'lib.ps1|outer.ps1|user.ps1|outer.ps1 -NoGame' -and ($lib.Skipped -join '|') -ceq 'mention.ps1' -and
                     ($lib.Plan.SelfTests -join '|') -ceq 'lib.ps1|outer.ps1|user.ps1' -and ($lib.Plan.NoGameCases -join '|') -ceq 'outer.ps1' -and
                     $lib.Plan.Scripts -and $lib.Plan.Readme -and $lib.Plan.Pages -and $lib.Plan.Markdown -and @($lib.Plan.Steps).Count -eq $TOOL_STEPS.Count -and
-                    $lib.Notice -clike '*only scripts and Markdown changed: scripts/lib.ps1. *Not run: mention.ps1. The rest runs.' -and
+                    $lib.Notice -clike "*only scripts and Markdown changed: scripts/lib.ps1. $told lib.ps1 (changed), outer.ps1 (names user.ps1), user.ps1 (names lib.ps1), outer.ps1 -NoGame (names user.ps1). Not run: mention.ps1. The rest runs." -and
                     $lib.Pass -ceq ('OK - check passed, with 4 of 5 self-tests run: only scripts and Markdown changed since the tree that passed at 2026-11-12T00:00:00Z, ' +
                         "and CI runs every one. Never run here, because each needs the game: -SelfTest of $($NEEDS_GAME -join ', ').") -and
                     ($guide.Subset -join '|') -ceq 'outer.ps1|user.ps1|outer.ps1 -NoGame' -and
+                    $guide.Notice -clike "*$told outer.ps1 (names user.ps1), user.ps1 (names guide.md), outer.ps1 -NoGame (names user.ps1). Not run:*" -and
                     $null -ne $lone.Subset -and @($lone.Subset).Count -eq 0 -and @($lone.Plan.SelfTests).Count -eq 0 -and @($lone.Plan.NoGameCases).Count -eq 0 -and
                     $lone.Notice -clike "*only scripts and Markdown changed: lone.md. $told none. Not run: lib.ps1, mention.ps1, outer.ps1, user.ps1, outer.ps1 -NoGame. The rest runs." -and
                     $lone.Pass -clike 'OK - check passed, with 0 of 5 self-tests run:*' -and
-                    $every.Notice -clike "*$told lib.ps1, mention.ps1, outer.ps1, user.ps1, outer.ps1 -NoGame. Not run: none. The rest runs." -and
+                    $every.Notice -clike "*$told lib.ps1 (changed), mention.ps1 (changed), outer.ps1 (names user.ps1), user.ps1 (names lib.ps1), outer.ps1 -NoGame (names user.ps1). Not run: none. The rest runs." -and
                     $null -eq $other.Subset -and ($other.Plan.SelfTests -join '|') -ceq $all -and $null -eq $self.Subset -and ($self.Plan.SelfTests -join '|') -ceq $all }
             'a record whose trees git does not hold, as after a prune, cannot be diffed, and its run is whole, with every self-test, saying nothing of a skip (#427)' = {
                 $now = Get-CheckedTree -Root $repo
