@@ -58,18 +58,20 @@
     one that needs neither prints nothing, with the hooks path written ./.githooks/ or in full; the
     full path in capitals is warned of nothing on Windows and warned of elsewhere; a path written
     from ~ is warned of by git's expansion of it; a repository with no .githooks directory is not
-    warned of its hooks path; a directory outside any repository is said to be not checked, and the
-    script run there says a check could not be made and not that a step was skipped; a skip found
-    and a check not made are each opened in their own words. Then the first example's command, run
-    through sh, where the project holds no script exits 0 and prints JSON naming the missing path,
-    and for this repository runs the script. A settings file's command naming this script, found by
-    its name among the SessionStart entries, is run with this repository's scripts: it must warn the
-    clone that skipped a step and say nothing for the one that did not, a command that never runs
-    the script fails that, and a file with no SessionStart entry wires none. With -Settings, that
-    file's command is held to the same. Its git, and each process it starts, reads no system config
-    and a global config of its own, empty but where a case writes to it (#536), so a value either
-    sets on the machine it runs on is not seen by it; the script's own run reads both. Needs git,
-    and sh: the one on the path, or the one Git for Windows ships.
+    warned of its hooks path; the script run on a clone with a path set in its own config, and on
+    one with it set in the global config only, prints the scope of each; a directory outside any
+    repository is said to be not checked, and the script run there says a check could not be made
+    and not that a step was skipped; a skip found and a check not made are each opened in their own
+    words. Then the first example's command, run through sh, where the project holds no script exits
+    0 and prints JSON naming the missing path, and for this repository runs the script. A settings
+    file's command naming this script, found by its name among the SessionStart entries, is run with
+    this repository's scripts: it must warn the clone that skipped a step and say nothing for the
+    one that did not, a command that never runs the script fails that, and a file with no
+    SessionStart entry wires none. With -Settings, that file's command is held to the same. Its git,
+    and each process it starts, reads no system config and a global config of its own, empty but
+    where a case writes to it (#536), so a value either sets on the machine it runs on is not seen
+    by it; the script's own run reads both. Needs git, and sh: the one on the path, or the one Git
+    for Windows ships.
 
 .PARAMETER Settings
     With -SelfTest: a consumer's .claude/settings.json, whose SessionStart command naming this
@@ -250,6 +252,16 @@ if ($SelfTest) {
             $told.hookSpecificOutput.additionalContext -match 'core\.hooksPath is not set' -and $told.systemMessage -ceq $told.hookSpecificOutput.additionalContext -and
             $quietCode -eq 0 -and -not $quiet.Trim()
         & $check 'run on a clone that skipped a step it exits 0 and prints SessionStart JSON; on one that did not, exits 0 and prints nothing' $ok "warned: $warnedCode $warned | quiet: $quietCode $quiet"
+        # The scope, as the script prints it (#547, PR #548's review finding B): a path the clone
+        # sets, and one only the global config sets. Unset and emptied again for the cases after.
+        $toldOf = { (pwsh -NoProfile -File $PSCommandPath -Root $clone 2>&1 | Out-String | ConvertFrom-Json).hookSpecificOutput.additionalContext }
+        & $git $clone config core.hooksPath hooks
+        $localRun = try { & $toldOf } catch { "unreadable: $($_.Exception.Message)" }
+        & $git $clone config --unset core.hooksPath
+        & $git $temp config --file $globalConfig core.hooksPath $globalHooks
+        $globalRun = try { & $toldOf } catch { "unreadable: $($_.Exception.Message)" }
+        Set-Content -LiteralPath $globalConfig -Value ''
+        & $check 'run on a clone with a hooks path set elsewhere, it names the scope it read the path from, local or global' ([bool] ($localRun -match 'core\.hooksPath is hooks \(from the local config\), so git runs none' -and $globalRun -cmatch "core\.hooksPath is $([regex]::Escape($globalHooks)) \(from the global config\), so git runs none")) "local: $localRun | global: $globalRun"
         # Outside a repository nothing was checked, and the warning says that, not that a step
         # was skipped.
         $unread = pwsh -NoProfile -File $PSCommandPath -Root $outside 2>&1 | Out-String; $unreadCode = $LASTEXITCODE
