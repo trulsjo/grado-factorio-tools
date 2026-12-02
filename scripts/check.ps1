@@ -1402,7 +1402,7 @@ if ($SelfTest) {
                     $lone.Pass -clike 'OK - check passed, with 0 of 5 self-tests run:*' -and
                     $every.Notice -clike "*$told lib.ps1 (changed), mention.ps1 (changed), outer.ps1 (names user.ps1), user.ps1 (names lib.ps1), outer.ps1 -NoGame (names user.ps1). Not run: none. The rest runs." -and
                     $null -eq $other.Subset -and ($other.Plan.SelfTests -join '|') -ceq $all -and $null -eq $self.Subset -and ($self.Plan.SelfTests -join '|') -ceq $all }
-            'a script that names several chosen files is chosen by the first of them by name, whatever order the scripts were found in; twelve tied, so an unordered map picks the first one time in twelve (#538)' = {
+            'a script that names several chosen files is given the first of them the run found, the scripts read in name order, whatever order the folder lists them in: of twelve chosen by lib.ps1 alone, the first by name, which an unordered map picks one time in twelve (#538)' = {
                 $dir = Join-Path $repo 'tie'; New-Item -ItemType Directory -Path $dir | Out-Null
                 try {
                     [IO.File]::WriteAllText((Join-Path $dir 'lib.ps1'), "function f { 1 }`n")
