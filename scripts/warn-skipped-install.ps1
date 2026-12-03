@@ -134,7 +134,7 @@ function Get-SkippedInstall {
         # 2.26 refusing --show-scope with 129, is a check not made, not a path unset (PR #548's
         # review, finding E).
         if ($readCode -and $readCode -ne 1) {
-            New-Finding 'not checked' "git could not read core.hooksPath of $top (exit $readCode; --show-scope needs git 2.26 or later), so the hooks path was NOT checked."
+            New-Finding 'not checked' "git could not read core.hooksPath of $top (exit $readCode, as a git before 2.26 does, which has no --show-scope), so the hooks path was NOT checked."
         }
         else {
             $scope, $path = if ($read) { $read -split "`t", 2 } else { '', '' }
