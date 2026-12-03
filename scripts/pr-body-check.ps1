@@ -286,7 +286,9 @@
 .PARAMETER SelfTest
     Run the cases that hold the check to what this header says, naming each as it runs. Needs git,
     for fixture repositories in a temp directory. Their commits carry a fixed date, so the same
-    script makes the same hashes and prints the same output on every run.
+    script makes the same hashes and prints the same output on every run. Its git, and each process
+    it starts, reads a global config of its own, empty (#544), so a value the machine's global
+    config sets, as a core.hooksPath, is not seen by it.
 
 .EXAMPLE
     pwsh -File scripts/pr-body-check.ps1 ../scratch/body.md
@@ -613,8 +615,15 @@ function Invoke-SelfTest {
     $repo = Join-Path $temp 'repo'
     $shallow = Join-Path $temp 'shallow'
     New-Item -ItemType Directory -Path $repo -Force | Out-Null
+    # The fixtures' git, and each process it starts, reads a global config of its own, empty, put
+    # back in the finally below: a global core.hooksPath would run the machine's own hooks on each
+    # fixture commit, about 20 processes a commit on the development machine (#544, as #536 for
+    # warn-skipped-install.ps1).
+    $callerGlobal = $env:GIT_CONFIG_GLOBAL
+    $env:GIT_CONFIG_GLOBAL = Join-Path $temp 'global.gitconfig'
+    New-Item -ItemType File -Path $env:GIT_CONFIG_GLOBAL | Out-Null
     git -C $repo init --quiet
-    if ($LASTEXITCODE -ne 0) { throw 'git init failed; the self-test needs git.' }
+    if ($LASTEXITCODE -ne 0) { $env:GIT_CONFIG_GLOBAL = $callerGlobal; throw 'git init failed; the self-test needs git.' }
     # A fixed author and committer date, so each run makes the same commits and prints the same
     # hashes (#288); the three differ by message and parent all the same.
     $commit = {
@@ -1134,7 +1143,7 @@ function Invoke-SelfTest {
             if (-not $ok) { $failures++ }
         }
     }
-    finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
+    finally { $env:GIT_CONFIG_GLOBAL = $callerGlobal; Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
     Write-Host ''
     if ($failures) { Write-Host "FAILED - self-test: $failures of $($cases.Count) case(s) did not hold."; exit 1 }
     Write-Host "OK - self-test passed: all $($cases.Count) cases."
