@@ -11,8 +11,9 @@
     recorded that this same tree passed it; that only what reads the index, and the commits, ran,
     because only the index differs from a tree that passed; that the self-tests ran none, because
     the tree differs from one that passed only in whitespace between a script's tokens; or that only
-    some self-tests ran, because only scripts and Markdown changed since a pass. The run then says
-    so. CI runs without the switch, and so runs all of it.
+    the changed scripts' own self-tests ran, because only scripts and Markdown changed since a pass,
+    or, with no pass recorded, since origin/main. The run then says so. CI runs without the switch,
+    and so runs all of it.
 
 .DESCRIPTION
     THE ONE COMMAND BEFORE A PUSH (grado-factorio-tools#60). The only gate here was commit-msg,
@@ -173,33 +174,43 @@
     that reads the index otherwise, or one written after that search, which then runs on a tree that
     passed on another index.
 
-    A RUN OF ONLY SOME SELF-TESTS, WHERE ONLY SCRIPTS AND MARKDOWN CHANGED
-    (grado-factorio-tools#427; Truls ruled for it in triage, 2026-11-12, with CI running all). PR
-    #425's push changed one script and three pages, and ran every self-test for ten minutes, the
-    three longest of scripts it did not touch. With -SkipIfPassed, where every path that differs
-    between the record's trees and this tree, in either pair, is a .ps1 directly in scripts/ or a
-    Markdown file, and none is scripts/check.ps1, the run runs the self-tests only of each changed
-    script and of each script whose code, its comments left out, names a changed file by its file
-    name, then of each whose code names one of those, and so on; it names each changed path, the
-    self-tests it runs, each with what chose it, `changed` or `names <file>`, the first chosen file
-    found that its code names, the scripts read in name order (grado-factorio-tools#538), and those
-    it does not, and runs every other part of the check as a whole run does. A chosen file can be
-    one the notice lists nowhere: a script with no self-test, or one whose self-test needs the game,
-    as load-harness.ps1, is chosen as any other, and a self-test that names it is run, `names
-    load-harness.ps1`, though no line says what chose load-harness.ps1. A pass is recorded for
-    this tree, so the next push is compared with it. Naming a file in code, as a dot-source, a run
-    or a string the script reads, is how a self-test says it depends on that file: one that depends
-    on a file it does not name names it there, as a string. No self-test was found that depends on a
-    script or a page it does not name in its code, searched on 2026-11-12 for a script name or path
-    built at run time (`$x.ps1`, `-File $x`, Join-Path or a string on $PSScriptRoot with a variable)
-    and for Get-ChildItem over $PSScriptRoot; the files self-tests read that are neither, as
+    A RUN OF THE CHANGED SCRIPTS' OWN SELF-TESTS, WHERE ONLY SCRIPTS AND MARKDOWN CHANGED
+    (grado-factorio-tools#427, #539; Truls ruled for each in triage, 2026-11-12 and 2026-12-03, with
+    CI running all). PR #425's push changed one script and three pages, and ran every self-test for
+    ten minutes, the three longest of scripts it did not touch; on 2026-12-02 a change to one script
+    still ran eleven, 4 min 43 s, as the scripts that name it, in turn, ran too (#538). With
+    -SkipIfPassed, where every path that differs between the record's trees and this tree, in either
+    pair, is a .ps1 directly in scripts/ or a Markdown file, this script among them, the run runs
+    the self-tests of the changed scripts alone, this script's only where it changed. A PASSING PUSH
+    WAS NOT CHECKED FOR A SCRIPT THAT THE CHANGE BREAKS THROUGH ANOTHER: the self-tests of each
+    script whose code, its comments left out, names a changed file by its file name, then of each
+    whose code names one of those, and so on, are left to CI, and the run names each, with what
+    would have chosen it, `names <file>`, the first chosen file found that its code names, the
+    scripts read in name order (grado-factorio-tools#538). A changed library with no self-test, as
+    markdown-lib.ps1, runs none: the scripts that load it are left to CI, and named. The run names
+    each changed path, the self-tests it runs, those it leaves to CI and the rest it does not run,
+    and runs every other part of the check as a whole run does. A pass is recorded for this tree, so
+    the next push is compared with it. Naming a file in code, as a dot-source, a run or a string the
+    script reads, is how a self-test says it depends on that file: one that depends on a file it
+    does not name names it there, as a string. No self-test was found that depends on a script or a
+    page it does not name in its code, searched on 2026-11-12 for a script name or path built at run
+    time (`$x.ps1`, `-File $x`, Join-Path or a string on $PSScriptRoot with a variable) and for
+    Get-ChildItem over $PSScriptRoot; the files self-tests read that are neither, as
     .claude/settings.json, commit-scopes.txt and the fixtures beside the scripts, make a run whole.
-    Because this script's lists name every script with a -SelfTest, its own self-test runs on every
-    change of one; a library with none, as markdown-lib.ps1, reaches it only through a listed script
-    whose code names the library, in turn. It cannot see a dependency in no file's text, as a name
-    built at run time, or a self-test that depends on a script by a name it holds in a comment only,
-    which Truls ruled is no load (#427); such a self-test passing at the last full run then stands
-    for this tree too.
+    It cannot see a dependency in no file's text, as a name built at run time, or a self-test that
+    depends on a script by a name it holds in a comment only, which Truls ruled is no load (#427);
+    such a self-test passing at the last full run then stands for this tree too.
+
+    WITH NO PASS RECORDED, THE TREE IS COMPARED WITH origin/main (grado-factorio-tools#539; Truls,
+    2026-12-03). With -SkipIfPassed and no record, as on a new clone or after a failed run, which
+    deletes it, the run compares the working tree and the index with origin/main's tree, as last
+    fetched, and chooses as it does against a record: the changed scripts' own self-tests where only
+    scripts and Markdown differ, none where nothing does, and the whole check where any other path
+    differs, or git cannot diff the two. Its notice names origin/main and its commit. Where the
+    repository has no origin/main, as a clone with no remote, the whole check runs, and the run says
+    it had neither to compare with. It makes no fetch, so a stale origin/main widens the change past
+    the branch's own, as the glossary step's range does; a commit on main that the branch has not
+    taken shows as a change too. It never compares with a commit when it has a record.
 
     -SelfTest holds the record and its reading, Get-TokenOnlyChange, Get-RunPlan, Get-ChangedPath,
     Get-SelfTestSubset, and Get-RunStart and Invoke-RunPlan, which decide the skip and follow the
@@ -244,8 +255,9 @@
 .PARAMETER SkipIfPassed
     Run only the steps marked Commits, the glossary step, when the record says this tree passed;
     less than all of it when the tree differs from the one that passed only in its index, in
-    whitespace between a script's tokens, or in scripts and Markdown; as above. The glossary step,
-    which reads commits and not the tree, runs whatever the record says.
+    whitespace between a script's tokens, or in scripts and Markdown; with no record, compare the
+    tree with origin/main instead; as above. The glossary step, which reads commits and not the
+    tree, runs whatever the record says.
 
 .PARAMETER SelfTest
     Run the cases that hold the record and its reading, in a scratch repository, and those that hold
@@ -256,25 +268,27 @@
     $TOOL_STEPS's line-cite-check.ps1 step and Invoke-ToolStep over fixture scripts, and its
     glossary step over a scratch repository with an origin/main of its own (#443), and
     Get-TokenOnlyChange, Get-RunPlan, Get-ChangedPath, Get-RunStart and, through it,
-    Get-SelfTestSubset in the scratch repository, Get-RunStart also called with the lists the run
-    leaves to its defaults, and Invoke-RunPlan with blocks of its own; the run's own SelfTests block
-    in $runBlocks, through Invoke-RunPlan with Invoke-SelfTestRun stood in, for a plan naming a
-    subset, which it must hand on with this folder (#432); its Pages block, through Invoke-RunPlan,
-    over pages in a scratch folder and a $PAGE_LIMITS each case gives it (#451); Complete-Run on a
-    folder with no .git, and .githooks/pre-push run by sh in one (#445); and those that hold this
-    runner's own verdict on a case, $judgeCase, and the loop's line, by a case giving two values
-    that the loop must fail (#419); and nothing else. Of the Pages block, no case holds the figures
-    in $PAGE_LIMITS themselves, which a read of the diff or the run's printed line holds. The run's
-    other blocks, Scripts, Step, Readme and Markdown, with their call of each loop and of
-    Get-ReadmeProblem with this folder, this README and this script's lists, are not run, nor its
-    run of param-check.ps1, variable-case-check.ps1, help-check.ps1 and strict-list-check.ps1 over
-    this folder: a run that stopped making a call, or passed it a list less, would still pass. Nor
-    is the main block's handing of $runBlocks to Invoke-RunPlan, its reading of the record for
-    -SkipIfPassed, its exit where Get-RunStart says skip, its call of Complete-Run, or its exit with
-    the code that returns: the cases hold the record, the skip and the code, not that the run reads
-    the one or exits with the others. Needs git, and sh, as Git for Windows has it, and no game. Two
-    cases read beside scripts/, the glossary step's glossary-left.txt and the hook: run from a copy
-    of scripts/ alone, as a pin's, they fail.
+    Get-SelfTestSubset and Set-SubsetStart in the scratch repository, Get-BaseTree and Get-RunStart
+    given its result in another with an origin/main of its own (#539), Get-RunStart also called with
+    the lists the run leaves to its defaults, and Invoke-RunPlan with blocks of its own; the run's
+    own SelfTests block in $runBlocks, through Invoke-RunPlan with Invoke-SelfTestRun stood in, for
+    a plan naming a subset, which it must hand on with this folder (#432); its Pages block, through
+    Invoke-RunPlan, over pages in a scratch folder and a $PAGE_LIMITS each case gives it (#451);
+    Complete-Run on a folder with no .git, and .githooks/pre-push run by sh in one (#445); and those
+    that hold this runner's own verdict on a case, $judgeCase, and the loop's line, by a case giving
+    two values that the loop must fail (#419); and nothing else. Of the Pages block, no case holds
+    the figures in $PAGE_LIMITS themselves, which a read of the diff or the run's printed line
+    holds. The run's other blocks, Scripts, Step, Readme and Markdown, with their call of each loop
+    and of Get-ReadmeProblem with this folder, this README and this script's lists, are not run, nor
+    its run of param-check.ps1, variable-case-check.ps1, help-check.ps1 and strict-list-check.ps1
+    over this folder: a run that stopped making a call, or passed it a list less, would still pass.
+    Nor is the main block's handing of $runBlocks to Invoke-RunPlan, its reading of the record for
+    -SkipIfPassed, its call of Get-BaseTree with no record and with that switch alone, its exit
+    where Get-RunStart says skip, its call of Complete-Run, or its exit with the code that returns:
+    the cases hold the record, the skip and the code, not that the run reads the one or exits with
+    the others. Needs git, and sh, as Git for Windows has it, and no game. Two cases read beside
+    scripts/, the glossary step's glossary-left.txt and the hook: run from a copy of scripts/ alone,
+    as a pin's, they fail.
 
 .EXAMPLE
     pwsh -File scripts/check.ps1
@@ -601,18 +615,17 @@ function Get-ChangedPath {
     @{ Read = $true; Paths = @($paths | Sort-Object { $_ }) }
 }
 
-# The scripts whose self-tests a change of $Paths needs (#427), read from $Folder, the scripts'
-# folder on disk, as Names: each changed script, and each script whose code, its comments left
-# out, names a changed file by its file name, then each whose code names one of those, and so on;
-# Why, for each name, `changed` or `names <file>`, the first file found that chose it, the scripts
-# read in name order (#538).
+# The scripts whose self-tests a change of $Paths runs (#427, #539), read from $Folder, the
+# scripts' folder on disk, as Names: each changed script. Dependents: each script whose code, its
+# comments left out, names a changed file by its file name, then each whose code names one of
+# those, and so on, which CI runs and this run leaves to it. Why, for each of either, `changed` or
+# `names <file>`, the first file found that chose it, the scripts read in name order (#538).
 # Naming a file in code is how a self-test says it depends on it: a dot-source, a run, a read. All,
-# where a path is neither a .ps1 directly in scripts/ nor Markdown, or is scripts/check.ps1, whose
-# lists and plan decide what runs: then every self-test runs.
+# where a path is neither a .ps1 directly in scripts/ nor Markdown: then every self-test runs.
 function Get-SelfTestSubset {
     param([string] $Folder, [string[]] $Paths)
     foreach ($p in $Paths) {
-        if ($p -ceq 'scripts/check.ps1' -or ($p -cnotmatch '^scripts/[^/]+\.ps1$' -and $p -notmatch '\.md$')) { return @{ All = $true; Names = @() } }
+        if ($p -cnotmatch '^scripts/[^/]+\.ps1$' -and $p -notmatch '\.md$') { return @{ All = $true; Names = @(); Dependents = @() } }
     }
     # Ordered by name, so the first chosen file found that a script names is the same in every run.
     $code = [ordered]@{}
@@ -622,12 +635,13 @@ function Get-SelfTestSubset {
         $code[$s.Name] = @($tokens | Where-Object { $_.Kind -ne 'Comment' } | ForEach-Object { $_.Text }) -join "`n"
     }
     $needed = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $changed = [System.Collections.Generic.List[string]]::new()
     $why = [System.Collections.Generic.Dictionary[string, string]]::new([StringComparer]::OrdinalIgnoreCase)
     $todo = [System.Collections.Generic.Queue[string]]::new()
     foreach ($p in $Paths) {
         $leaf = Split-Path -Leaf $p
         $todo.Enqueue($leaf)
-        if ($p -match '\.ps1$' -and $needed.Add($leaf)) { $why[$leaf] = 'changed' }
+        if ($p -match '\.ps1$' -and $needed.Add($leaf)) { $why[$leaf] = 'changed'; $changed.Add($leaf) }
     }
     while ($todo.Count) {
         $name = $todo.Dequeue()
@@ -637,19 +651,34 @@ function Get-SelfTestSubset {
             if ($s -ne $name -and $code[$s] -match $named -and $needed.Add($s)) { $why[$s] = "names $name"; $todo.Enqueue($s) }
         }
     }
-    @{ All = $false; Names = @($needed); Why = $why }
+    @{ All = $false; Names = @($changed); Dependents = @($needed | Where-Object { $_ -notin $changed }); Why = $why }
+}
+
+# What a run with no pass record compares this tree with (#539): origin/main as last fetched, its
+# commit as Commit and its tree, twice, as Tree, the shape of a record's; Commit '' where the
+# repository has no origin/main, or git could not read it.
+function Get-BaseTree {
+    param([Parameter(Mandatory)] [string] $Root)
+    $commit = git -C $Root rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}' 2>$null
+    if ($LASTEXITCODE -or -not $commit) { return @{ Commit = ''; Tree = '' } }
+    $tree = git -C $Root rev-parse --verify --quiet "$commit^{tree}" 2>$null
+    if ($LASTEXITCODE -or -not $tree) { return @{ Commit = ''; Tree = '' } }
+    @{ Commit = "$commit"; Tree = "$tree $tree" }
 }
 
 # What a run does, from $Passed, the record -SkipIfPassed read or nothing, and $Tree, this tree:
 # Skip, the line of a run that runs nothing, where the tree is the one that passed. Else Index,
 # where the working tree is the one that passed and only the index differs (#426); Files, the
 # .ps1 files whose only change since the pass is whitespace between tokens (#405); Subset, the
-# self-tests run where only scripts and Markdown changed (#427), and Skipped, those not run;
+# self-tests run where only scripts and Markdown changed, the changed scripts' own (#427, #539),
+# LeftToCi, those of the scripts that name a changed file, in turn, and Skipped, the rest not run;
 # Notice, the line saying which, Plan, by Get-RunPlan, and Pass, the line a pass ends with.
-# $SelfTests and $NoGameCases are the lists a whole run runs.
+# $SelfTests and $NoGameCases are the lists a whole run runs. $Base, by Get-BaseTree, is what a
+# run with no record compares this tree with, as -SkipIfPassed gives it (#539); with none, as a
+# run without the switch, no record runs the whole check and says nothing.
 function Get-RunStart {
     param([string] $Root, [hashtable] $Passed, [string] $Tree, [object[]] $Steps, [string[]] $SelfTests = $SELF_TESTS,
-          [string[]] $NoGameCases = $NO_GAME_CASES)
+          [string[]] $NoGameCases = $NO_GAME_CASES, [hashtable] $Base)
     # No record reads as no tree: $null.Tree is $null, never equal to a tree.
     if ($Passed.Tree -eq $Tree) {
         $plan = Get-RunPlan -Steps $Steps -CommitsOnly
@@ -658,8 +687,24 @@ function Get-RunStart {
     }
     $lists = @{ SelfTests = $SelfTests; NoGameCases = $NoGameCases }
     $game = "Not run, because each needs the game: -SelfTest of $($NEEDS_GAME -join ', '); of $($NO_GAME_CASES -join ', '), only the cases that need no game ran."
-    $start = @{ Skip = $null; Index = $false; Files = @(); Subset = $null; Skipped = @(); Notice = $null; Plan = Get-RunPlan -Steps $Steps @lists; Pass = "OK - check passed. $game" }
-    if (-not $Passed) { return $start }
+    $start = @{ Skip = $null; Index = $false; Files = @(); Subset = $null; LeftToCi = @(); Skipped = @(); Notice = $null; Plan = Get-RunPlan -Steps $Steps @lists
+                Pass = "OK - check passed. $game" }
+    if (-not $Passed) {
+        if ($null -eq $Base) { return $start }
+        if (-not $Base.Commit) {
+            $start.Notice = 'check: no pass is recorded, and there is no origin/main to compare this tree with, so the whole check runs.'
+            return $start
+        }
+        $change = Get-ChangedPath -Root $Root -From $Base.Tree -To $Tree
+        $subset = if ($change.Read) { Get-SelfTestSubset -Folder (Join-Path $Root 'scripts') -Paths $change.Paths }
+        if (-not $subset -or $subset.All) {
+            $what = if ($change.Read) { 'a path other than a script or Markdown differs from it' } else { 'git could not diff the two' }
+            $start.Notice = "check: no pass is recorded, so this tree was compared with origin/main ($($Base.Commit)), and $what, so the whole check runs."
+            return $start
+        }
+        return Set-SubsetStart -Start $start -Subset $subset -Paths $change.Paths -Steps $Steps @lists -Since "origin/main ($($Base.Commit)), as no pass is recorded," `
+            -SincePass "origin/main ($($Base.Commit.Substring(0, 7)))"
+    }
     $is = $Tree.Split(' ')
     if ($Passed.Working -eq $is[0]) {
         $plan = Get-RunPlan -Steps $Steps -IndexOnly @lists
@@ -682,18 +727,32 @@ function Get-RunStart {
     $change = Get-ChangedPath -Root $Root -From $Passed.Tree -To $Tree
     $subset = if ($change.Read) { Get-SelfTestSubset -Folder (Join-Path $Root 'scripts') -Paths $change.Paths }
     if (-not $subset -or $subset.All) { return $start }
-    $run = @($SelfTests | Where-Object { $_ -in $subset.Names }); $runNoGame = @($NoGameCases | Where-Object { $_ -in $subset.Names })
-    $start.Subset = @($run) + @($runNoGame | ForEach-Object { "$_ -NoGame" })
-    $start.Skipped = @($SelfTests | Where-Object { $_ -notin $subset.Names }) + @($NoGameCases | Where-Object { $_ -notin $subset.Names } | ForEach-Object { "$_ -NoGame" })
-    $start.Plan = Get-RunPlan -Steps $Steps -SelfTests $run -NoGameCases $runNoGame
-    $chosen = @($run | ForEach-Object { "$_ ($($subset.Why[$_]))" }) + @($runNoGame | ForEach-Object { "$_ -NoGame ($($subset.Why[$_]))" })
-    $start.Notice = "check: since the tree that passed at $($Passed.At) (working $($Passed.Working), index $($Passed.Index)), only scripts and Markdown " +
-        "changed: $($change.Paths -join ', '). The self-tests run are those of each changed script and of each script whose code names a changed " +
-        "file, in turn, each with the file that chose it: $(if ($chosen) { $chosen -join ', ' } else { 'none' }). Not run: $(if ($start.Skipped) { $start.Skipped -join ', ' } else { 'none' }). The rest runs."
+    Set-SubsetStart -Start $start -Subset $subset -Paths $change.Paths -Steps $Steps @lists -SincePass "the tree that passed at $($Passed.At)" `
+        -Since "the tree that passed at $($Passed.At) (working $($Passed.Working), index $($Passed.Index)),"
+}
+
+# $Start, Get-RunStart's, made the start of a run of the changed scripts' own self-tests, by
+# $Subset, Get-SelfTestSubset's of $Paths: Subset, those run; LeftToCi, the dependents' (#539);
+# Skipped, the rest; Plan; Notice, which opens "since $Since"; and Pass, which names $SincePass.
+function Set-SubsetStart {
+    param([hashtable] $Start, [hashtable] $Subset, [string[]] $Paths, [object[]] $Steps, [string[]] $SelfTests, [string[]] $NoGameCases,
+          [string] $Since, [string] $SincePass)
+    $run = @($SelfTests | Where-Object { $_ -in $Subset.Names }); $runNoGame = @($NoGameCases | Where-Object { $_ -in $Subset.Names })
+    $left = @($SelfTests | Where-Object { $_ -in $Subset.Dependents }); $leftNoGame = @($NoGameCases | Where-Object { $_ -in $Subset.Dependents })
+    $reached = @($Subset.Names) + @($Subset.Dependents)
+    $Start.Subset = @($run) + @($runNoGame | ForEach-Object { "$_ -NoGame" })
+    $Start.LeftToCi = @($left) + @($leftNoGame | ForEach-Object { "$_ -NoGame" })
+    $Start.Skipped = @($SelfTests | Where-Object { $_ -notin $reached }) + @($NoGameCases | Where-Object { $_ -notin $reached } | ForEach-Object { "$_ -NoGame" })
+    $Start.Plan = Get-RunPlan -Steps $Steps -SelfTests $run -NoGameCases $runNoGame
+    $with = { param([string[]] $names, [string[]] $noGame) @($names | ForEach-Object { "$_ ($($Subset.Why[$_]))" }) + @($noGame | ForEach-Object { "$_ -NoGame ($($Subset.Why[$_]))" }) }
+    $list = { param([object[]] $items) if (@($items | Where-Object { $_ }).Count) { $items -join ', ' } else { 'none' } }
+    $Start.Notice = "check: since $Since only scripts and Markdown changed: $(& $list $Paths). The self-tests run are each changed script's own: " +
+        "$(& $list (& $with $run $runNoGame)). Left to CI, each naming a changed file, in turn: $(& $list (& $with $left $leftNoGame)). " +
+        "Not run, as no changed file reaches it: $(& $list $Start.Skipped). The rest runs."
     $total = @($SelfTests).Count + @($NoGameCases).Count
-    $start.Pass = "OK - check passed, with $(@($start.Subset).Count) of $total self-tests run: only scripts and Markdown changed since the tree that passed at " +
-        "$($Passed.At), and CI runs every one. Never run here, because each needs the game: -SelfTest of $($NEEDS_GAME -join ', ')."
-    $start
+    $Start.Pass = "OK - check passed, with $(@($Start.Subset).Count) of $total self-tests run, the changed scripts' own: only scripts and Markdown changed since " +
+        "$SincePass, and CI runs every one. Never run here, because each needs the game: -SelfTest of $($NEEDS_GAME -join ', ')."
+    $Start
 }
 
 # Runs what $Plan names, in a run's order, each part by its block in $Do: Scripts, the parse and
@@ -1382,7 +1441,7 @@ if ($SelfTest) {
                     $index.Notice -clike "check: the working tree (working $($is[0])) is the one that passed at 2026-11-12T00:00:00Z, and only the index changed, from $($was[1]) to $($is[1]). *" -and
                     $index.Pass -clike 'OK - check passed, running only what reads the index:*' -and
                     ($failed -join '|') -ceq 'line-cite-check.ps1|glossary-check.ps1|self-tests refuse-hanging-bash.ps1|markdown' -and -not $edited.Index -and $edited.Plan.Scripts }
-            'a change of scripts and Markdown alone runs the self-tests of each changed script and of each whose code names a changed file, in turn, naming why each runs (#538), and names those not run, or none; a comment naming one is no dependency; a page no script names runs none, and says so; another file, or check.ps1, runs them all (#427)' = {
+            'a change of scripts and Markdown alone runs the self-tests of each changed script alone, and names as left to CI each whose code names a changed file, in turn, with what would have chosen it (#539, #538), and those not run, or none; a comment naming one is no dependency; a page no script names runs none, and says so; another file runs them all (#427)' = {
                 $dir = Join-Path $repo 'scripts'; New-Item -ItemType Directory -Path $dir | Out-Null
                 $put = { param($name, $text) [IO.File]::WriteAllText((Join-Path $dir $name), $text) }
                 & $put 'lib.ps1' "function f { 1 }`n"
@@ -1417,20 +1476,73 @@ if ($SelfTest) {
                     Remove-Item -LiteralPath $dir, (Join-Path $repo 'guide.md'), (Join-Path $repo 'lone.md') -Recurse -Force
                 }
                 $all = 'lib.ps1|mention.ps1|outer.ps1|user.ps1'
-                $told = 'The self-tests run are those of each changed script and of each script whose code names a changed file, in turn, each with the file that chose it:'
-                ($lib.Subset -join '|') -ceq 'lib.ps1|outer.ps1|user.ps1|outer.ps1 -NoGame' -and ($lib.Skipped -join '|') -ceq 'mention.ps1' -and
-                    ($lib.Plan.SelfTests -join '|') -ceq 'lib.ps1|outer.ps1|user.ps1' -and ($lib.Plan.NoGameCases -join '|') -ceq 'outer.ps1' -and
+                $told = 'The self-tests run are each changed script''s own:'
+                $left = 'Left to CI, each naming a changed file, in turn:'
+                ($lib.Subset -join '|') -ceq 'lib.ps1' -and ($lib.LeftToCi -join '|') -ceq 'outer.ps1|user.ps1|outer.ps1 -NoGame' -and ($lib.Skipped -join '|') -ceq 'mention.ps1' -and
+                    ($lib.Plan.SelfTests -join '|') -ceq 'lib.ps1' -and @($lib.Plan.NoGameCases).Count -eq 0 -and
                     $lib.Plan.Scripts -and $lib.Plan.Readme -and $lib.Plan.Pages -and $lib.Plan.Markdown -and @($lib.Plan.Steps).Count -eq $TOOL_STEPS.Count -and
-                    $lib.Notice -clike "*only scripts and Markdown changed: scripts/lib.ps1. $told lib.ps1 (changed), outer.ps1 (names user.ps1), user.ps1 (names lib.ps1), outer.ps1 -NoGame (names user.ps1). Not run: mention.ps1. The rest runs." -and
-                    $lib.Pass -ceq ('OK - check passed, with 4 of 5 self-tests run: only scripts and Markdown changed since the tree that passed at 2026-11-12T00:00:00Z, ' +
+                    $lib.Notice -clike "*only scripts and Markdown changed: scripts/lib.ps1. $told lib.ps1 (changed). $left outer.ps1 (names user.ps1), user.ps1 (names lib.ps1), outer.ps1 -NoGame (names user.ps1). Not run, as no changed file reaches it: mention.ps1. The rest runs." -and
+                    $lib.Pass -ceq ('OK - check passed, with 1 of 5 self-tests run, the changed scripts'' own: only scripts and Markdown changed since the tree that passed at 2026-11-12T00:00:00Z, ' +
                         "and CI runs every one. Never run here, because each needs the game: -SelfTest of $($NEEDS_GAME -join ', ').") -and
-                    ($guide.Subset -join '|') -ceq 'outer.ps1|user.ps1|outer.ps1 -NoGame' -and
-                    $guide.Notice -clike "*$told outer.ps1 (names user.ps1), user.ps1 (names guide.md), outer.ps1 -NoGame (names user.ps1). Not run:*" -and
+                    @($guide.Subset).Count -eq 0 -and ($guide.LeftToCi -join '|') -ceq 'outer.ps1|user.ps1|outer.ps1 -NoGame' -and
+                    $guide.Notice -clike "*$told none. $left outer.ps1 (names user.ps1), user.ps1 (names guide.md), outer.ps1 -NoGame (names user.ps1). Not run,*" -and
                     $null -ne $lone.Subset -and @($lone.Subset).Count -eq 0 -and @($lone.Plan.SelfTests).Count -eq 0 -and @($lone.Plan.NoGameCases).Count -eq 0 -and
-                    $lone.Notice -clike "*only scripts and Markdown changed: lone.md. $told none. Not run: lib.ps1, mention.ps1, outer.ps1, user.ps1, outer.ps1 -NoGame. The rest runs." -and
-                    $lone.Pass -clike 'OK - check passed, with 0 of 5 self-tests run:*' -and
-                    $every.Notice -clike "*$told lib.ps1 (changed), mention.ps1 (changed), outer.ps1 (names user.ps1), user.ps1 (names lib.ps1), outer.ps1 -NoGame (names user.ps1). Not run: none. The rest runs." -and
-                    $null -eq $other.Subset -and ($other.Plan.SelfTests -join '|') -ceq $all -and $null -eq $self.Subset -and ($self.Plan.SelfTests -join '|') -ceq $all }
+                    $lone.Notice -clike "*only scripts and Markdown changed: lone.md. $told none. $left none. Not run, as no changed file reaches it: lib.ps1, mention.ps1, outer.ps1, user.ps1, outer.ps1 -NoGame. The rest runs." -and
+                    $lone.Pass -clike 'OK - check passed, with 0 of 5 self-tests run,*' -and
+                    $every.Notice -clike "*$told lib.ps1 (changed), mention.ps1 (changed). $left outer.ps1 (names user.ps1), user.ps1 (names lib.ps1), outer.ps1 -NoGame (names user.ps1). Not run, as no changed file reaches it: none. The rest runs." -and
+                    $null -eq $other.Subset -and ($other.Plan.SelfTests -join '|') -ceq $all -and $null -ne $self.Subset -and @($self.Plan.SelfTests).Count -eq 0 }
+            'a change of check.ps1 takes the tier and runs check.ps1''s own self-test; a change of a script it names leaves check.ps1''s to CI, naming it (#539)' = {
+                $dir = Join-Path $repo 'scripts'; New-Item -ItemType Directory -Path $dir | Out-Null
+                $put = { param($name, $text) [IO.File]::WriteAllText((Join-Path $dir $name), $text) }
+                & $put 'lib.ps1' "function f { 1 }`n"
+                & $put 'check.ps1' "`$SELF_TESTS = @('lib.ps1')`n"
+                git -C $repo add scripts 2>$null
+                $lists = @{ SelfTests = @('check.ps1', 'lib.ps1'); NoGameCases = @() }
+                try {
+                    $from = Get-CheckedTree -Root $repo
+                    $record = @{ Tree = $from; Working = $from.Split(' ')[0]; Index = $from.Split(' ')[1]; At = '2026-12-03T00:00:00Z' }
+                    $at = {
+                        param([scriptblock] $Change, [scriptblock] $Undo)
+                        & $Change
+                        try { Get-RunStart -Root $repo -Passed $record -Tree (Get-CheckedTree -Root $repo) -Steps $TOOL_STEPS @lists } finally { & $Undo }
+                    }
+                    $self = & $at { & $put 'check.ps1' "`$SELF_TESTS = @('lib.ps1')`n`$x = 2`n" } { & $put 'check.ps1' "`$SELF_TESTS = @('lib.ps1')`n" }
+                    $lib = & $at { & $put 'lib.ps1' "function f { 2 }`n" } { & $put 'lib.ps1' "function f { 1 }`n" }
+                }
+                finally { git -C $repo rm --cached --quiet -r -f -- scripts; Remove-Item -LiteralPath $dir -Recurse -Force }
+                ($self.Subset -join '|') -ceq 'check.ps1' -and ($self.Plan.SelfTests -join '|') -ceq 'check.ps1' -and @($self.LeftToCi).Count -eq 0 -and
+                    $self.Notice -clike '*only scripts and Markdown changed: scripts/check.ps1. *check.ps1 (changed).*' -and
+                    ($lib.Subset -join '|') -ceq 'lib.ps1' -and ($lib.Plan.SelfTests -join '|') -ceq 'lib.ps1' -and ($lib.LeftToCi -join '|') -ceq 'check.ps1' -and
+                    $lib.Notice -clike '*Left to CI, each naming a changed file, in turn: check.ps1 (names lib.ps1).*' }
+            'with no pass record, a run given origin/main compares this tree with it: scripts and Markdown alone take the tier, naming origin/main and its commit; nothing changed runs no self-test; another path, or no origin/main, runs the whole check and says why; given none, as CI, the run is whole and silent (#539)' = {
+                $b = Join-Path $temp 'base-repo'; $bs = Join-Path $b 'scripts'; New-Item -ItemType Directory -Path $bs -Force | Out-Null
+                $git = { git -C $b -c user.name=selftest -c user.email=selftest@example.invalid -c core.autocrlf=false -c commit.gpgsign=false @args | Out-Null; if ($LASTEXITCODE) { throw "git $args failed" } }
+                & $git init --quiet
+                [IO.File]::WriteAllText((Join-Path $bs 'lib.ps1'), "function f { 1 }`n")
+                [IO.File]::WriteAllText((Join-Path $bs 'user.ps1'), ". `"`$PSScriptRoot/lib.ps1`"`n")
+                [IO.File]::WriteAllText((Join-Path $b 'a.txt'), "one`n")
+                & $git add -A; & $git commit --quiet -m base; & $git update-ref refs/remotes/origin/main HEAD
+                $commit = git -C $b rev-parse HEAD
+                $lists = @{ SelfTests = @('lib.ps1', 'user.ps1'); NoGameCases = @() }
+                $startAt = { Get-RunStart -Root $b -Passed $null -Tree (Get-CheckedTree -Root $b) -Base (Get-BaseTree -Root $b) -Steps $TOOL_STEPS @lists }
+                $same = & $startAt
+                [IO.File]::WriteAllText((Join-Path $bs 'lib.ps1'), "function f { 2 }`n")
+                $tier = & $startAt
+                $silent = Get-RunStart -Root $b -Passed $null -Tree (Get-CheckedTree -Root $b) -Base $null -Steps $TOOL_STEPS @lists
+                [IO.File]::WriteAllText((Join-Path $b 'a.txt'), "two`n")
+                $other = & $startAt
+                & $git update-ref -d refs/remotes/origin/main
+                $noBase = & $startAt
+                $since = "since origin/main ($commit), as no pass is recorded, only scripts and Markdown changed:"
+                $whole = 'lib.ps1|user.ps1'
+                $null -ne $same.Subset -and @($same.Plan.SelfTests).Count -eq 0 -and $same.Notice -clike "check: $since none. *" -and
+                    ($tier.Subset -join '|') -ceq 'lib.ps1' -and ($tier.Plan.SelfTests -join '|') -ceq 'lib.ps1' -and ($tier.LeftToCi -join '|') -ceq 'user.ps1' -and
+                    $tier.Notice -clike "check: $since scripts/lib.ps1. *" -and $tier.Pass -clike "OK - check passed, with 1 of 2 self-tests run, the changed scripts' own: only scripts and Markdown changed since origin/main ($($commit.Substring(0, 7))), *" -and
+                    $null -eq $other.Subset -and ($other.Plan.SelfTests -join '|') -ceq $whole -and
+                    $other.Notice -ceq "check: no pass is recorded, so this tree was compared with origin/main ($commit), and a path other than a script or Markdown differs from it, so the whole check runs." -and
+                    $null -eq $noBase.Subset -and ($noBase.Plan.SelfTests -join '|') -ceq $whole -and
+                    $noBase.Notice -ceq 'check: no pass is recorded, and there is no origin/main to compare this tree with, so the whole check runs.' -and
+                    $null -eq $silent.Subset -and ($silent.Plan.SelfTests -join '|') -ceq $whole -and -not $silent.Notice }
             'a script that names several chosen files is given the first of them the run found, the scripts read in name order, whatever order the folder lists them in: of twelve chosen by lib.ps1 alone, the first by name, which an unordered map picks one time in twelve (#538)' = {
                 $dir = Join-Path $repo 'tie'; New-Item -ItemType Directory -Path $dir | Out-Null
                 try {
@@ -1441,7 +1553,7 @@ if ($SelfTest) {
                     $subset = Get-SelfTestSubset -Folder $dir -Paths @('scripts/lib.ps1')
                 }
                 finally { Remove-Item -LiteralPath $dir -Recurse -Force }
-                @($subset.Names).Count -eq 14 -and $subset.Why['z.ps1'] -ceq 'names a01.ps1' -and $subset.Why['a07.ps1'] -ceq 'names lib.ps1' -and $subset.Why['lib.ps1'] -ceq 'changed' }
+                ($subset.Names -join '|') -ceq 'lib.ps1' -and @($subset.Dependents).Count -eq 13 -and $subset.Why['z.ps1'] -ceq 'names a01.ps1' -and $subset.Why['a07.ps1'] -ceq 'names lib.ps1' -and $subset.Why['lib.ps1'] -ceq 'changed' }
             'a record whose trees git does not hold, as after a prune, cannot be diffed, and its run is whole, with every self-test, saying nothing of a skip (#427)' = {
                 $now = Get-CheckedTree -Root $repo
                 $gone = "$('1' * 40) $('1' * 40)"
@@ -1502,7 +1614,9 @@ if ($SelfTest) {
 $record = git -C $root rev-parse --path-format=absolute --git-path check-passed 2>$null
 $tree = Get-CheckedTree -Root $root
 $passed = if ($SkipIfPassed -and $tree) { Read-PassRecord $record }
-$start = Get-RunStart -Root $root -Passed $passed -Tree $tree -Steps $TOOL_STEPS
+# With no record, the hook's run compares this tree with origin/main instead (#539).
+$base = if ($SkipIfPassed -and $tree -and -not $passed) { Get-BaseTree -Root $root }
+$start = Get-RunStart -Root $root -Passed $passed -Tree $tree -Steps $TOOL_STEPS -Base $base
 # A skip still runs what reads the commits, which can change while the tree does not (#443).
 if ($start.Skip) {
     Write-Host $start.Skip
