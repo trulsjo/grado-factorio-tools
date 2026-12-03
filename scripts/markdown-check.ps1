@@ -192,9 +192,11 @@
 
 .PARAMETER SelfTest
     Run the cases that hold the check to what this header says, naming each as it runs. Needs git,
-    for a fixture repository in a temp directory. One case reads commonmark-examples.json beside
-    this script: the examples of CommonMark 0.31.2's Emphasis and Raw HTML sections, under CC BY-SA
-    4.0 (grado-factorio-tools#167). It runs each through the check and fails where emphasis left
+    for a fixture repository in a temp directory. Its git, and each process it starts, reads a
+    global config of its own, empty (#543), so a value the machine's global config sets, as a
+    core.hooksPath, is not seen by it. One case reads commonmark-examples.json beside this script:
+    the examples of CommonMark 0.31.2's Emphasis and Raw HTML sections, under CC BY-SA 4.0
+    (grado-factorio-tools#167). It runs each through the check and fails where emphasis left
     open, or a `*` with nothing to close, is reported more often than the spec's HTML shows a
     literal `*` or `_`: a count, not which mark each finding names. That proves no example holds
     more such findings than literal marks. It cannot prove a literal mark is found, nor say anything
@@ -353,8 +355,15 @@ a glob like `2.0.*` and a note: *Until 2026-10-01 this said two: it missed an* A
     }
     $temp = Join-Path ([IO.Path]::GetTempPath()) "markdown-check-selftest-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     New-Item -ItemType Directory -Path $temp -Force | Out-Null
+    # The fixtures' git, and each process it starts, reads a global config of its own, empty, put
+    # back in the finally below: a global core.hooksPath would run the machine's own hooks on each
+    # fixture commit, about 20 processes a commit on the development machine (#543, as #536 for
+    # warn-skipped-install.ps1).
+    $callerGlobal = $env:GIT_CONFIG_GLOBAL
+    $env:GIT_CONFIG_GLOBAL = Join-Path $temp 'global.gitconfig'
+    New-Item -ItemType File -Path $env:GIT_CONFIG_GLOBAL | Out-Null
     git -C $temp init --quiet
-    if ($LASTEXITCODE -ne 0) { throw 'git init failed; the self-test needs git.' }
+    if ($LASTEXITCODE -ne 0) { $env:GIT_CONFIG_GLOBAL = $callerGlobal; throw 'git init failed; the self-test needs git.' }
 
     # A case passes on one output, $true (#419). Any other output fails it, saying
     # why: [bool] of two values or more is true whatever they are, so a case that
@@ -1027,7 +1036,7 @@ a glob like `2.0.*` and a note: *Until 2026-10-01 this said two: it missed an* A
             if (-not $ok) { $failures++ }
         }
     }
-    finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
+    finally { $env:GIT_CONFIG_GLOBAL = $callerGlobal; Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
     Write-Host ''
     if ($failures) { Write-Host "FAILED - self-test: $failures of $($cases.Count) case(s) did not hold."; exit 1 }
     Write-Host "OK - self-test passed: all $($cases.Count) cases."
