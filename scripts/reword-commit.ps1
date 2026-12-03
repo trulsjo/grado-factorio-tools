@@ -56,8 +56,10 @@
     commit-scopes.txt or -ScopeFile does not list among them, leaves the branch where it was. A copy
     of the script beside a commit check that commits proves a branch moved while it runs keeps that
     commit, and beside one that leaves the branch's lock file, that git's reason is shown and no
-    move is claimed. Needs git, for a fixture repository in a temp directory, and commit-check.ps1
-    beside this script.
+    move is claimed. Needs git, for a fixture repository in a temp directory, built once and copied
+    for each case, and commit-check.ps1 beside this script. Its git, and each process it starts,
+    reads a global config of its own, empty (#542), so a value the machine's global config sets, as
+    a core.hooksPath, is not seen by it.
 
 .EXAMPLE
     From a consumer's root:
@@ -208,12 +210,35 @@ if ($SelfTest) {
     )
     $failures = 0
     $n = 0
-    foreach ($c in $cases) {
-        $n++
-        $temp = $null
-        $ok = try { $temp = & $fixture; [bool] (& $c.Test $temp) } catch { Write-Host "    threw: $($_.Exception.Message)"; $false } finally { if ($temp) { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue } }
-        Write-Host ("self-test {0}/{1}: {2} -- {3}" -f $n, $cases.Count, $c.Name, $(if ($ok) { 'ok' } else { 'FAILED' }))
-        if (-not $ok) { $failures++ }
+    # The fixtures' git, and each process it starts, reads a global config of its own, empty: a
+    # global core.hooksPath would run the machine's own hooks on each fixture commit, about 20
+    # processes a commit on the development machine (#542, as #536 for warn-skipped-install.ps1).
+    $callerGlobal = $env:GIT_CONFIG_GLOBAL
+    $globalConfig = New-TemporaryFile
+    $env:GIT_CONFIG_GLOBAL = $globalConfig.FullName
+    # The fixture is built once and copied for each case, a copy of its folder, .git and all, which
+    # starts no process: its commits' dates are fixed, so each copy is the repository a build
+    # would make, hash for hash (#542).
+    $template = $null
+    try {
+        $template = & $fixture
+        foreach ($c in $cases) {
+            $n++
+            $temp = $null
+            $ok = try {
+                $temp = Join-Path ([IO.Path]::GetTempPath()) "reword-commit-selftest-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+                Copy-Item -LiteralPath $template -Destination $temp -Recurse -Force
+                [bool] (& $c.Test $temp)
+            }
+            catch { Write-Host "    threw: $($_.Exception.Message)"; $false } finally { if ($temp) { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue } }
+            Write-Host ("self-test {0}/{1}: {2} -- {3}" -f $n, $cases.Count, $c.Name, $(if ($ok) { 'ok' } else { 'FAILED' }))
+            if (-not $ok) { $failures++ }
+        }
+    }
+    catch { $failures++; Write-Host "    the fixture was not built: $($_.Exception.Message)" }
+    finally {
+        if ($template) { Remove-Item -LiteralPath $template -Recurse -Force -ErrorAction SilentlyContinue }
+        $env:GIT_CONFIG_GLOBAL = $callerGlobal; Remove-Item -LiteralPath $globalConfig -Force -ErrorAction SilentlyContinue
     }
     Remove-Item Env:GIT_COMMITTER_DATE -ErrorAction SilentlyContinue
     Write-Host ''
