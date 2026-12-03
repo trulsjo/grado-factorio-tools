@@ -265,11 +265,15 @@ if ($SelfTest) {
         & $check 'a repository with no .githooks directory is not warned of its hooks path' (-not $noHooks) ($noHooks -join ' | ')
         # A git that refuses --show-scope, as one before 2.26 does with exit 129 (PR #548's
         # review, finding E): the hooks path is said to be NOT checked, not unset. A function named
-        # git stands in for it while Get-SkippedInstall reads $whole, whose hooks path is set.
+        # git stands in for it while Get-SkippedInstall reads $whole, whose hooks path is set. The
+        # finding's kind is held as well as its text: Format-Warning opens a 'skipped' one as a
+        # step skipped (PR #548's review, finding J).
         $gitExe = (Get-Command git -CommandType Application | Select-Object -First 1).Source
         function script:git { if ($args -contains '--show-scope') { $global:LASTEXITCODE = 129; return }; & $gitExe @args }
-        $oldGit = try { @(& $said $whole) } finally { Remove-Item -LiteralPath Function:\git }
-        & $check 'a git that refuses --show-scope leaves the hooks path NOT checked, and does not warn it unset' ([bool] (($oldGit -match '^git could not read core\.hooksPath .*NOT checked') -and -not ($oldGit -match 'is not set'))) ($oldGit -join ' | ')
+        $oldGit = try { @(Get-SkippedInstall $whole) } finally { Remove-Item -LiteralPath Function:\git }
+        $oldGitTexts = @($oldGit | ForEach-Object Text)
+        $unread = @($oldGit | Where-Object { $_.Text -match '^git could not read core\.hooksPath .*NOT checked' })
+        & $check 'a git that refuses --show-scope leaves the hooks path NOT checked, as a check not made, and does not warn it unset' ([bool] ($unread.Count -eq 1 -and $unread[0].Kind -ceq 'not checked' -and -not ($oldGitTexts -match 'is not set'))) (@($oldGit | ForEach-Object { "$($_.Kind): $($_.Text)" }) -join ' | ')
         $outside = Join-Path $temp 'outside'
         New-Item -ItemType Directory -Path $outside | Out-Null
         $notRepo = @(& $said $outside)
