@@ -71,7 +71,9 @@
 .PARAMETER SelfTest
     Build, in a temp directory, a tools repository of four commits and a sibling holding it as a
     submodule, with this script wired into its post-checkout, post-merge and post-rewrite hooks, and
-    hold each case above by running git. Needs git, and no game and no network.
+    hold each case above by running git. Its git, and each process it starts, reads a global config
+    of its own, empty (#541), so a value the machine's global config sets, as a core.hooksPath, is
+    not seen by it. Needs git, and no game and no network.
 
 .EXAMPLE
     Run by hand from a sibling's root, as post-checkout would be after a switch from the
@@ -196,8 +198,15 @@ if ($SelfTest) {
     # The fixture's file:// submodule fetches need this, as git 2.38.1 and later refuse them.
     $was = $env:GIT_CONFIG_COUNT
     $env:GIT_CONFIG_COUNT = '1'; $env:GIT_CONFIG_KEY_0 = 'protocol.file.allow'; $env:GIT_CONFIG_VALUE_0 = 'always'
+    # The fixtures' git, and each process it starts, reads a global config of its own, empty, put
+    # back in the finally below: a global core.hooksPath would run the machine's own hooks on each
+    # commit in the tools repository, about 20 processes a commit on the development machine (#541,
+    # as #536 for warn-skipped-install.ps1).
+    $callerGlobal = $env:GIT_CONFIG_GLOBAL
+    $env:GIT_CONFIG_GLOBAL = Join-Path $temp 'global.gitconfig'
     try {
         New-Item -ItemType Directory -Path $noHooks -Force | Out-Null
+        New-Item -ItemType File -Path $env:GIT_CONFIG_GLOBAL -Force | Out-Null
         foreach ($r in $tools, $sib) {
             New-Item -ItemType Directory -Path $r -Force | Out-Null
             git -C $r init --quiet -b main; if ($LASTEXITCODE) { throw 'git init failed; the self-test needs git.' }
@@ -250,7 +259,8 @@ if ($SelfTest) {
         & $setup switch --quiet main
         $said = & $git merge --quiet --ff-only moveB
         & $check 'a merge that moves the pin updates it, from ORIG_HEAD' ($said -match [regex]::Escape((& $line 'post-merge' $A $B)) -and (& $at) -eq $B) $said
-        git -C $sib reset --quiet --hard $mainSha; git -C $sib submodule --quiet update
+        # Back to main and its pin, a: a checkout in the submodule, as $setup does (#541).
+        git -C $sib reset --quiet --hard $mainSha; git -C $subDir -c advice.detachedHead=false checkout --quiet $A
 
         Add-Content -LiteralPath (Join-Path $subDir 'f.txt') -Value 'edited'
         $said = & $git switch --quiet moveB
@@ -316,6 +326,7 @@ if ($SelfTest) {
     }
     finally {
         $env:GIT_CONFIG_COUNT = $was; Remove-Item Env:GIT_CONFIG_KEY_0, Env:GIT_CONFIG_VALUE_0 -ErrorAction SilentlyContinue
+        $env:GIT_CONFIG_GLOBAL = $callerGlobal
         Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
     }
     Write-Host ''
