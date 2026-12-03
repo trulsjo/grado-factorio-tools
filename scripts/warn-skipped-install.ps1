@@ -36,9 +36,9 @@
     Each of those is a step found skipped, and the warning opens them with "this clone skipped an
     install step." A check it could not make is said in other words, opened with "a check for
     skipped install steps could not be made." (#462): where git cannot read the root as a
-    repository, where it cannot read core.hooksPath (exit other than 1, as a git before 2.26 that
-    refuses --show-scope gives), where it cannot list the submodules, and where the script itself
-    fails. A warning holding both says each.
+    repository, where it cannot read core.hooksPath (an exit other than 1, given alone, but for 129,
+    named as a git before 2.26 refusing --show-scope), where it cannot list the submodules, and
+    where the script itself fails. A warning holding both says each.
 
     WHAT IT CANNOT SEE. A hooks directory that is not .githooks, or a hook file that is not
     executable off Windows, where git skips it. A submodule initialised at a commit other than the
@@ -132,9 +132,11 @@ function Get-SkippedInstall {
         $read = "$(git -C $top config --show-scope --type=path --get core.hooksPath 2>$null)"; $readCode = $LASTEXITCODE
         # git config --get exits 1 where the key is not set. Any other failure, as a git before
         # 2.26 refusing --show-scope with 129, is a check not made, not a path unset (PR #548's
-        # review, finding E).
+        # review, finding E). Only 129 is named as an old git; another exit, as 128 where a config
+        # file cannot be parsed, is given alone (finding L).
         if ($readCode -and $readCode -ne 1) {
-            New-Finding 'not checked' "git could not read core.hooksPath of $top (exit $readCode, as a git before 2.26 does, which has no --show-scope), so the hooks path was NOT checked."
+            $cause = if ($readCode -eq 129) { ', as a git before 2.26 does, which has no --show-scope' } else { '' }
+            New-Finding 'not checked' "git could not read core.hooksPath of $top (exit $readCode$cause), so the hooks path was NOT checked."
         }
         else {
             $scope, $path = if ($read) { $read -split "`t", 2 } else { '', '' }
@@ -268,12 +270,22 @@ if ($SelfTest) {
         # git stands in for it while Get-SkippedInstall reads $whole, whose hooks path is set. The
         # finding's kind is held as well as its text: Format-Warning opens a 'skipped' one as a
         # step skipped (PR #548's review, finding J).
+        # The warning names an old git for exit 129 alone (finding L).
         $gitExe = (Get-Command git -CommandType Application | Select-Object -First 1).Source
-        function script:git { if ($args -contains '--show-scope') { $global:LASTEXITCODE = 129; return }; & $gitExe @args }
+        $shimExit = 129
+        function script:git { if ($args -contains '--show-scope') { $global:LASTEXITCODE = $shimExit; return }; & $gitExe @args }
         $oldGit = try { @(Get-SkippedInstall $whole) } finally { Remove-Item -LiteralPath Function:\git }
         $oldGitTexts = @($oldGit | ForEach-Object Text)
         $unread = @($oldGit | Where-Object { $_.Text -match '^git could not read core\.hooksPath .*NOT checked' })
-        & $check 'a git that refuses --show-scope leaves the hooks path NOT checked, as a check not made, and does not warn it unset' ([bool] ($unread.Count -eq 1 -and $unread[0].Kind -ceq 'not checked' -and -not ($oldGitTexts -match 'is not set'))) (@($oldGit | ForEach-Object { "$($_.Kind): $($_.Text)" }) -join ' | ')
+        & $check 'a git that refuses --show-scope with 129 leaves the hooks path NOT checked, as a check not made, naming an old git, and does not warn it unset' ([bool] ($unread.Count -eq 1 -and $unread[0].Kind -ceq 'not checked' -and $unread[0].Text -match '\(exit 129, as a git before 2\.26 does, which has no --show-scope\)' -and -not ($oldGitTexts -match 'is not set'))) (@($oldGit | ForEach-Object { "$($_.Kind): $($_.Text)" }) -join ' | ')
+        # A read failing with another exit, as 128 where a config file cannot be parsed, is a
+        # check not made too, given by its exit code alone: an old git is not its cause.
+        $shimExit = 128
+        function script:git { if ($args -contains '--show-scope') { $global:LASTEXITCODE = $shimExit; return }; & $gitExe @args }
+        $badRead = try { @(Get-SkippedInstall $whole) } finally { Remove-Item -LiteralPath Function:\git }
+        $badReadTexts = @($badRead | ForEach-Object Text)
+        $unread = @($badRead | Where-Object { $_.Text -match '^git could not read core\.hooksPath .*NOT checked' })
+        & $check 'a read of the hooks path failing with 128 leaves it NOT checked, as a check not made, giving the exit code alone and naming no old git' ([bool] ($unread.Count -eq 1 -and $unread[0].Kind -ceq 'not checked' -and $unread[0].Text -match '\(exit 128\)' -and -not ($badReadTexts -match '2\.26') -and -not ($badReadTexts -match 'is not set'))) (@($badRead | ForEach-Object { "$($_.Kind): $($_.Text)" }) -join ' | ')
         $outside = Join-Path $temp 'outside'
         New-Item -ItemType Directory -Path $outside | Out-Null
         $notRepo = @(& $said $outside)
