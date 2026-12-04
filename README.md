@@ -943,7 +943,8 @@ only in whitespace between a script's tokens (#405), when the parse and the widt
 and, when only scripts and Markdown changed, only the changed scripts' own self-tests, with the
 rest of the check, leaving to CI those of the scripts whose code names a changed file, in turn,
 which it names (#427, #539). With no record, it compares the tree with `origin/main` instead, and
-with no `origin/main` either it runs the whole check (#539). CI runs every self-test.
+with no `origin/main` either it runs the whole check (#539). CI runs every self-test but those
+that need the game.
 What it cannot see is in its header.
 
     pwsh -File scripts/check.ps1
