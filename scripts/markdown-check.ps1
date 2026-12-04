@@ -359,9 +359,12 @@ a glob like `2.0.*` and a note: *Until 2026-10-01 this said two: it missed an* A
     # back in the finally below: a global core.hooksPath would run the machine's own hooks on each
     # fixture commit, about 20 processes a commit on the development machine (#543, as #536 for
     # warn-skipped-install.ps1).
+    # Made before it is set, and put back where git init fails, the one step before the try below
+    # that can throw, so a failed setup leaves the caller's as it was (PR #549's review, finding G).
+    $emptyGlobal = Join-Path $temp 'global.gitconfig'
+    New-Item -ItemType File -Path $emptyGlobal | Out-Null
     $callerGlobal = $env:GIT_CONFIG_GLOBAL
-    $env:GIT_CONFIG_GLOBAL = Join-Path $temp 'global.gitconfig'
-    New-Item -ItemType File -Path $env:GIT_CONFIG_GLOBAL | Out-Null
+    $env:GIT_CONFIG_GLOBAL = $emptyGlobal
     git -C $temp init --quiet
     if ($LASTEXITCODE -ne 0) { $env:GIT_CONFIG_GLOBAL = $callerGlobal; throw 'git init failed; the self-test needs git.' }
 
