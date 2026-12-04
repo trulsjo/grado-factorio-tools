@@ -268,27 +268,28 @@
     $TOOL_STEPS's line-cite-check.ps1 step and Invoke-ToolStep over fixture scripts, and its
     glossary step over a scratch repository with an origin/main of its own (#443), and
     Get-TokenOnlyChange, Get-RunPlan, Get-ChangedPath, Get-RunStart and, through it,
-    Get-SelfTestSubset and Set-SubsetStart in the scratch repository, Get-BaseTree and Get-RunStart
-    given its result in another with an origin/main of its own (#539), Get-RunStart also called with
-    the lists the run leaves to its defaults, and Invoke-RunPlan with blocks of its own; the run's
-    own SelfTests block in $runBlocks, through Invoke-RunPlan with Invoke-SelfTestRun stood in, for
-    a plan naming a subset, which it must hand on with this folder (#432); its Pages block, through
-    Invoke-RunPlan, over pages in a scratch folder and a $PAGE_LIMITS each case gives it (#451);
-    Complete-Run on a folder with no .git, and .githooks/pre-push run by sh in one (#445); and those
-    that hold this runner's own verdict on a case, $judgeCase, and the loop's line, by a case giving
-    two values that the loop must fail (#419); and nothing else. Of the Pages block, no case holds
-    the figures in $PAGE_LIMITS themselves, which a read of the diff or the run's printed line
-    holds. The run's other blocks, Scripts, Step, Readme and Markdown, with their call of each loop
-    and of Get-ReadmeProblem with this folder, this README and this script's lists, are not run, nor
-    its run of param-check.ps1, variable-case-check.ps1, help-check.ps1 and strict-list-check.ps1
-    over this folder: a run that stopped making a call, or passed it a list less, would still pass.
-    Nor is the main block's handing of $runBlocks to Invoke-RunPlan, its reading of the record for
-    -SkipIfPassed, its call of Get-BaseTree with no record and with that switch alone, its exit
-    where Get-RunStart says skip, its call of Complete-Run, or its exit with the code that returns:
-    the cases hold the record, the skip and the code, not that the run reads the one or exits with
-    the others. Needs git, and sh, as Git for Windows has it, and no game. Two cases read beside
-    scripts/, the glossary step's glossary-left.txt and the hook: run from a copy of scripts/ alone,
-    as a pin's, they fail.
+    Get-SelfTestSubset and Set-SubsetStart in the scratch repository, Get-BaseTree, Get-RunBase and
+    Get-RunStart given its result in others with an origin/main of their own (#539), and given a
+    base git cannot diff, Get-RunStart also called with the lists the run leaves to its defaults,
+    and Invoke-RunPlan with blocks of its own; the run's own SelfTests block in $runBlocks, through
+    Invoke-RunPlan with Invoke-SelfTestRun stood in, for a plan naming a subset, which it must hand
+    on with this folder (#432); its Pages block, through Invoke-RunPlan, over pages in a scratch
+    folder and a $PAGE_LIMITS each case gives it (#451); Complete-Run on a folder with no .git, and
+    .githooks/pre-push run by sh in one (#445); and those that hold this runner's own verdict on a
+    case, $judgeCase, and the loop's line, by a case giving two values that the loop must fail
+    (#419); and nothing else. Of the Pages block, no case holds the figures in $PAGE_LIMITS
+    themselves, which a read of the diff or the run's printed line holds. The run's other blocks,
+    Scripts, Step, Readme and Markdown, with their call of each loop and of Get-ReadmeProblem with
+    this folder, this README and this script's lists, are not run, nor its run of param-check.ps1,
+    variable-case-check.ps1, help-check.ps1 and strict-list-check.ps1 over this folder: a run that
+    stopped making a call, or passed it a list less, would still pass. Nor is the main block's
+    handing of $runBlocks to Invoke-RunPlan, its reading of the record for -SkipIfPassed, its
+    handing of that switch, the tree and the record to Get-RunBase, its exit where Get-RunStart says
+    skip, its call of Complete-Run, or its exit with the code that returns: the cases hold the
+    record, the skip and the code, not that the run reads the one or exits with the others. Needs
+    git, and sh, as Git for Windows has it, and no game. Two cases read beside scripts/, the
+    glossary step's glossary-left.txt and the hook: run from a copy of scripts/ alone, as a pin's,
+    they fail.
 
 .EXAMPLE
     pwsh -File scripts/check.ps1
@@ -656,14 +657,22 @@ function Get-SelfTestSubset {
 
 # What a run with no pass record compares this tree with (#539): origin/main as last fetched, its
 # commit as Commit and its tree, twice, as Tree, the shape of a record's; Commit '' where the
-# repository has no origin/main, or git could not read it.
+# repository has no origin/main, or git could not read it as a commit.
 function Get-BaseTree {
     param([Parameter(Mandatory)] [string] $Root)
     $commit = git -C $Root rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}' 2>$null
-    if ($LASTEXITCODE -or -not $commit) { return @{ Commit = ''; Tree = '' } }
-    $tree = git -C $Root rev-parse --verify --quiet "$commit^{tree}" 2>$null
-    if ($LASTEXITCODE -or -not $tree) { return @{ Commit = ''; Tree = '' } }
+    if ($LASTEXITCODE) { return @{ Commit = ''; Tree = '' } }
+    # A commit has a tree, so this read fails only where the one above did (PR #549's review,
+    # finding E).
+    $tree = git -C $Root rev-parse "$commit^{tree}"
     @{ Commit = "$commit"; Tree = "$tree $tree" }
+}
+
+# The base Get-RunStart is given (#539): Get-BaseTree's, for a run with -SkipIfPassed, a tree and
+# no record; else none, as for CI's run, which has no switch, and a run git could write no tree for.
+function Get-RunBase {
+    param([string] $Root, [switch] $SkipIfPassed, [string] $Tree, [hashtable] $Passed)
+    if ($SkipIfPassed -and $Tree -and -not $Passed) { Get-BaseTree -Root $Root }
 }
 
 # What a run does, from $Passed, the record -SkipIfPassed read or nothing, and $Tree, this tree:
@@ -1543,6 +1552,32 @@ if ($SelfTest) {
                     $null -eq $noBase.Subset -and ($noBase.Plan.SelfTests -join '|') -ceq $whole -and
                     $noBase.Notice -ceq 'check: no pass is recorded, and there is no origin/main to compare this tree with, so the whole check runs.' -and
                     $null -eq $silent.Subset -and ($silent.Plan.SelfTests -join '|') -ceq $whole -and -not $silent.Notice }
+            'the base: Get-BaseTree gives origin/main''s commit and its tree twice, and nothing where origin/main is no commit; Get-RunBase reads it only with -SkipIfPassed, a tree and no record; a base git cannot diff runs the whole check and says so (#539, PR #549''s review, finding E)' = {
+                $b = Join-Path $temp 'base-read'; New-Item -ItemType Directory -Path (Join-Path $b 'scripts') -Force | Out-Null
+                $git = { git -C $b -c user.name=selftest -c user.email=selftest@example.invalid -c core.autocrlf=false -c commit.gpgsign=false @args | Out-Null; if ($LASTEXITCODE) { throw "git $args failed" } }
+                & $git init --quiet
+                [IO.File]::WriteAllText((Join-Path $b 'scripts/lib.ps1'), "function f { 1 }`n")
+                & $git add -A; & $git commit --quiet -m base; & $git update-ref refs/remotes/origin/main HEAD
+                $commit = git -C $b rev-parse HEAD; $headTree = git -C $b rev-parse 'HEAD^{tree}'
+                $base = Get-BaseTree -Root $b
+                $tree = Get-CheckedTree -Root $b
+                $lists = @{ SelfTests = @('lib.ps1'); NoGameCases = @() }
+                $record = @{ Tree = 'x x'; Working = 'x'; Index = 'x'; At = '2026-11-12T00:00:00Z' }
+                $plain = Get-RunBase -Root $b -Tree $tree -Passed $null
+                $recorded = Get-RunBase -Root $b -SkipIfPassed -Tree $tree -Passed $record
+                $treeless = Get-RunBase -Root $b -SkipIfPassed -Tree '' -Passed $null
+                $read = Get-RunBase -Root $b -SkipIfPassed -Tree $tree -Passed $null
+                # A tree id git does not hold, so diff-tree fails, as after a prune.
+                $gone = 'f' * 40
+                $undiffed = Get-RunStart -Root $b -Passed $null -Tree $tree -Base @{ Commit = $commit; Tree = "$gone $gone" } -Steps $TOOL_STEPS @lists
+                $blob = 'not a commit' | git -C $b hash-object -w --stdin
+                & $git update-ref refs/remotes/origin/main $blob
+                $notCommit = Get-BaseTree -Root $b
+                $base.Commit -ceq $commit -and $base.Tree -ceq "$headTree $headTree" -and
+                    $null -eq $plain -and $null -eq $recorded -and $null -eq $treeless -and $read.Commit -ceq $commit -and
+                    $notCommit.Commit -ceq '' -and $notCommit.Tree -ceq '' -and
+                    $null -eq $undiffed.Subset -and ($undiffed.Plan.SelfTests -join '|') -ceq 'lib.ps1' -and
+                    $undiffed.Notice -ceq "check: no pass is recorded, so this tree was compared with origin/main ($commit), and git could not diff the two, so the whole check runs." }
             'a script that names several chosen files is given the first of them the run found, the scripts read in name order, whatever order the folder lists them in: of twelve chosen by lib.ps1 alone, the first by name, which an unordered map picks one time in twelve (#538)' = {
                 $dir = Join-Path $repo 'tie'; New-Item -ItemType Directory -Path $dir | Out-Null
                 try {
@@ -1615,7 +1650,7 @@ $record = git -C $root rev-parse --path-format=absolute --git-path check-passed 
 $tree = Get-CheckedTree -Root $root
 $passed = if ($SkipIfPassed -and $tree) { Read-PassRecord $record }
 # With no record, the hook's run compares this tree with origin/main instead (#539).
-$base = if ($SkipIfPassed -and $tree -and -not $passed) { Get-BaseTree -Root $root }
+$base = Get-RunBase -Root $root -SkipIfPassed:$SkipIfPassed -Tree $tree -Passed $passed
 $start = Get-RunStart -Root $root -Passed $passed -Tree $tree -Steps $TOOL_STEPS -Base $base
 # A skip still runs what reads the commits, which can change while the tree does not (#443).
 if ($start.Skip) {
