@@ -619,9 +619,12 @@ function Invoke-SelfTest {
     # back in the finally below: a global core.hooksPath would run the machine's own hooks on each
     # fixture commit, about 20 processes a commit on the development machine (#544, as #536 for
     # warn-skipped-install.ps1).
+    # Made before it is set, and each step that can throw before the try below puts it back first,
+    # so a failed setup leaves the caller's as it was (PR #549's review, finding G).
+    $emptyGlobal = Join-Path $temp 'global.gitconfig'
+    New-Item -ItemType File -Path $emptyGlobal | Out-Null
     $callerGlobal = $env:GIT_CONFIG_GLOBAL
-    $env:GIT_CONFIG_GLOBAL = Join-Path $temp 'global.gitconfig'
-    New-Item -ItemType File -Path $env:GIT_CONFIG_GLOBAL | Out-Null
+    $env:GIT_CONFIG_GLOBAL = $emptyGlobal
     git -C $repo init --quiet
     if ($LASTEXITCODE -ne 0) { $env:GIT_CONFIG_GLOBAL = $callerGlobal; throw 'git init failed; the self-test needs git.' }
     # A fixed author and committer date, so each run makes the same commits and prints the same
@@ -635,10 +638,13 @@ function Invoke-SelfTest {
         git -C $repo rev-parse HEAD
     }
     # Two commits on main, so that a clone of depth 1 is shallow, and one on the branch after it.
-    $root = & $commit 'the first on main'
-    $onMain = & $commit 'the second on main'
-    git -C $repo update-ref refs/remotes/origin/main $onMain
-    $onBranch = & $commit 'on the branch'
+    try {
+        $root = & $commit 'the first on main'
+        $onMain = & $commit 'the second on main'
+        git -C $repo update-ref refs/remotes/origin/main $onMain
+        $onBranch = & $commit 'on the branch'
+    }
+    catch { $env:GIT_CONFIG_GLOBAL = $callerGlobal; throw }
     $check = { param([string] $text, [string] $top = $repo, [string] $main = 'origin/main') Test-Body -Text $text -Top $top -Main $main }
     # The two headings that carry markers, each with its markers, for a body that is to pass.
     $marked = "## Evidence`n`n**Before:** none`n**After:** none`n`n## Merge Danger`n`n**Door:** two-way`n`n**Blast Radius:** none"
