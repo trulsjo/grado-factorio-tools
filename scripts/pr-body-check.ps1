@@ -615,18 +615,15 @@ function Invoke-SelfTest {
     $repo = Join-Path $temp 'repo'
     $shallow = Join-Path $temp 'shallow'
     New-Item -ItemType Directory -Path $repo -Force | Out-Null
-    # The fixtures' git, and each process it starts, reads a global config of its own, empty, put
-    # back in the finally below: a global core.hooksPath would run the machine's own hooks on each
-    # fixture commit, about 20 processes a commit on the development machine (#544, as #536 for
-    # warn-skipped-install.ps1).
-    # Made before it is set, and each step that can throw before the try below puts it back first,
-    # so a failed setup leaves the caller's as it was (PR #549's review, finding G).
+    # The fixtures' git, and each process it starts, reads a global config of its own, empty, which
+    # the call below the function puts back however the self-test ends: a global core.hooksPath
+    # would run the machine's own hooks on each fixture commit, about 20 processes a commit on the
+    # development machine (#544, as #536 for warn-skipped-install.ps1).
     $emptyGlobal = Join-Path $temp 'global.gitconfig'
     New-Item -ItemType File -Path $emptyGlobal | Out-Null
-    $callerGlobal = $env:GIT_CONFIG_GLOBAL
     $env:GIT_CONFIG_GLOBAL = $emptyGlobal
     git -C $repo init --quiet
-    if ($LASTEXITCODE -ne 0) { $env:GIT_CONFIG_GLOBAL = $callerGlobal; throw 'git init failed; the self-test needs git.' }
+    if ($LASTEXITCODE -ne 0) { throw 'git init failed; the self-test needs git.' }
     # A fixed author and committer date, so each run makes the same commits and prints the same
     # hashes (#288); the three differ by message and parent all the same.
     $commit = {
@@ -638,13 +635,10 @@ function Invoke-SelfTest {
         git -C $repo rev-parse HEAD
     }
     # Two commits on main, so that a clone of depth 1 is shallow, and one on the branch after it.
-    try {
-        $root = & $commit 'the first on main'
-        $onMain = & $commit 'the second on main'
-        git -C $repo update-ref refs/remotes/origin/main $onMain
-        $onBranch = & $commit 'on the branch'
-    }
-    catch { $env:GIT_CONFIG_GLOBAL = $callerGlobal; throw }
+    $root = & $commit 'the first on main'
+    $onMain = & $commit 'the second on main'
+    git -C $repo update-ref refs/remotes/origin/main $onMain
+    $onBranch = & $commit 'on the branch'
     $check = { param([string] $text, [string] $top = $repo, [string] $main = 'origin/main') Test-Body -Text $text -Top $top -Main $main }
     # The two headings that carry markers, each with its markers, for a body that is to pass.
     $marked = "## Evidence`n`n**Before:** none`n**After:** none`n`n## Merge Danger`n`n**Door:** two-way`n`n**Blast Radius:** none"
@@ -1149,14 +1143,19 @@ function Invoke-SelfTest {
             if (-not $ok) { $failures++ }
         }
     }
-    finally { $env:GIT_CONFIG_GLOBAL = $callerGlobal; Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
+    finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
     Write-Host ''
     if ($failures) { Write-Host "FAILED - self-test: $failures of $($cases.Count) case(s) did not hold."; exit 1 }
     Write-Host "OK - self-test passed: all $($cases.Count) cases."
     exit 0
 }
 
-if ($SelfTest) { Invoke-SelfTest }
+# The caller's GIT_CONFIG_GLOBAL, put back however the self-test ends: by its exit, which runs the
+# finally, or by a throw at any step of its setup (PR #549's review, findings G and O).
+if ($SelfTest) {
+    $callerGlobal = $env:GIT_CONFIG_GLOBAL
+    try { Invoke-SelfTest } finally { $env:GIT_CONFIG_GLOBAL = $callerGlobal }
+}
 
 # A limit that came out as 0 must not pass for a limit that was never asked for, as in
 # markdown-check.ps1.
