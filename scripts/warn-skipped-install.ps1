@@ -230,6 +230,12 @@ if ($SelfTest) {
         & $check 'a fresh clone is warned that core.hooksPath is not set, naming the command' ([bool] ($both -match 'core\.hooksPath is not set.*git config core\.hooksPath \.githooks')) ($both -join ' | ')
         & $check 'and that its submodule is not initialised, naming its path and the command' ([bool] ($both -match 'the submodule vendor/tools is not initialised: git submodule update --init')) ($both -join ' | ')
         & $check 'a submodule not initialised whose path holds a space is named by its whole path' ([bool] ($both -cmatch '^the submodule vendor/tool kit is not initialised: ')) ($both -join ' | ')
+        # Read from a folder below the top, which has no .githooks of its own: the hooks path is
+        # read at the top Get-SkippedInstall finds, not at the folder it is given (PR #549's
+        # review, finding H).
+        $below = New-Item -ItemType Directory -Path (Join-Path $clone 'below') -Force
+        $fromBelow = @(& $said $below.FullName)
+        & $check 'a fresh clone read from a folder below its top is warned that core.hooksPath is not set' ([bool] ($fromBelow -match 'core\.hooksPath is not set')) ($fromBelow -join ' | ')
         & $git $clone config core.hooksPath ./.githooks/
         & $git $clone submodule update --init --quiet
         $fixed = @(& $said $clone)
@@ -237,8 +243,9 @@ if ($SelfTest) {
         # The cases of the hooks path alone read a repository with .githooks and no submodule, by
         # Get-HooksPathFinding, given the top as Get-SkippedInstall reads it, so each starts no
         # `git submodule status`, a shell script of about 40 processes (#540). They do not see the
-        # submodule findings beside a hooks path's, which the three cases above hold, and that
-        # Get-SkippedInstall hands its top to Get-HooksPathFinding, which the first two hold.
+        # submodule findings beside a hooks path's, which the cases above hold, nor that
+        # Get-SkippedInstall hands its top to Get-HooksPathFinding, which the case read from below
+        # the top holds.
         $hooks = Join-Path $temp 'hooks'
         New-Item -ItemType Directory -Path (Join-Path $hooks '.githooks') -Force | Out-Null; & $git $hooks init --quiet
         $hookSaid = { param([string] $at) @(Get-HooksPathFinding (git -C $at rev-parse --show-toplevel) | ForEach-Object Text) }
