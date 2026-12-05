@@ -1217,4 +1217,8 @@ if ($SelfTest) {
     $callerGlobal = $env:GIT_CONFIG_GLOBAL
     try { Invoke-SelfTest } finally { $env:GIT_CONFIG_GLOBAL = $callerGlobal }
 }
+# Under pwsh -File a comma list arrives as one string: the script splits its own -Path, and
+# Invoke-MarkdownCheck splits again what its in-process callers hand it, a list split once already.
+$Path = @($Path -split ',' | Where-Object { $_ })
+if ($PSBoundParameters.ContainsKey('Path')) { $PSBoundParameters['Path'] = $Path }
 exit (Invoke-MarkdownCheck @PSBoundParameters)
