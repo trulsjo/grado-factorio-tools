@@ -513,7 +513,8 @@ a glob like `2.0.*` and a note: *Until 2026-10-01 this said two: it missed an* A
         }
         catch { $said.Add($_.Exception.Message); $code = 1 }
         finally { Pop-Location }
-        @{ Code = $code; Text = (@($said) -join [Environment]::NewLine) + [Environment]::NewLine }
+        # A return of nothing is code 0, as the script's exit of nothing is (PR #555's review).
+        @{ Code = [int] $code; Text = (@($said) -join [Environment]::NewLine) + [Environment]::NewLine }
     }
     $runProcess = {
         param([string] $Directory, [string[]] $Arguments)
