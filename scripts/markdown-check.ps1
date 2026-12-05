@@ -195,13 +195,10 @@
     for a fixture repository in a temp directory. Its git, and each process it starts, reads a
     global config of its own, empty (#543), so a value the machine's global config sets, as a
     core.hooksPath, is not seen by it. A case that runs the check calls Invoke-MarkdownCheck in the
-    self-test's own process (#551): a pwsh started for each run took nearly all of the self-test's
-    time, about 80 runs. Those runs do not see how pwsh -File binds the arguments, as a comma list
-    handed over as one string, nor that the script exits with the code the function returns. Four
-    runs still start a pwsh of their own and hold those: -MaxLineLength 0, a throw that must exit
-    1; -Path with a comma list, which exits 1 with findings; -Body in a folder in no repository,
-    which exits 0; and the case that runs a copy of the check from a consumer's folder, whose
-    closing line names markdown-rewrap.ps1 by its path from there. One case reads
+    self-test's own process (#551), where each of its 72 runs had started a pwsh. Those runs do not
+    see how pwsh -File binds the arguments, as a comma list handed over as one string, nor that
+    the script exits with the code the function returns. Four cases still start a pwsh for each
+    run, 11 runs, and hold those. One case reads
     commonmark-examples.json beside this script: the examples of CommonMark 0.31.2's Emphasis and
     Raw HTML sections, under CC BY-SA 4.0 (grado-factorio-tools#167). It runs each through the check
     and fails where emphasis left open, or a `*` with nothing to close, is reported more often than
