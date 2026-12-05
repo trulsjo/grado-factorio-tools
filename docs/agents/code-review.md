@@ -54,7 +54,7 @@ values and its own steps. The evidence is in [code-review-evidence.md](code-revi
 - **A pull request that closes a ticket while its own evidence shows the goal that ticket's body
   states as its own, not a parent's it names, unmet is a finding scored 80**, in either lane, even
   with every acceptance criterion met, shown by a read of the pull request's body and the ticket.
-  Any one of three fixes settles it: `Refs #N` in place of `Closes #N`; a follow-up ticket under
+  Any one of three fixes settles it: `Refs #N` in place of `Closes #N`; a follow-up ticket naming
   the closed one, named in the pull request; or the pull request saying why the goal no longer
   holds.
 - **A pushed commit is not rewritten, with one exception**: a finding about the tip commit's
