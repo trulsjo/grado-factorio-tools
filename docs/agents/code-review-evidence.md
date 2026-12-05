@@ -269,9 +269,9 @@ bytes and the prose page 1,366, each from `tr -d '\r' < <page> | wc -c`.
 
 **The rules page's limit since, in `scripts/check.ps1`'s `$PAGE_LIMITS`** (#451): 3,000 from
 `90d1777` (2026-10-06), 3,300 from `ee6bf00` (2026-10-23), 3,400 from `9fcfcaf` and 3,683 from
-`e0044ea` (both 2026-10-26), 3,779 from `5f671d9` (2026-10-27) and 4,200 from `bfbadfd`
-(2026-11-13, PR #450). The commits are those
-`git log --format='%h %ad' --date=short -G"code-review.md' = [0-9]+" -- scripts/check.ps1`
+`e0044ea` (both 2026-10-26), 3,779 from `5f671d9` (2026-10-27), 4,200 from `bfbadfd`
+(2026-11-13, PR #450) and 4,700 from PR #554 (2026-12-05, Truls's ruling on #552). The commits are
+those `git log --format='%h %ad' --date=short -G"code-review.md' = [0-9]+" -- scripts/check.ps1`
 lists where the figure in `git show <commit>:scripts/check.ps1` changed; the other three it lists
 changed another entry on that line.
 
@@ -321,9 +321,9 @@ Truls ruled six more things in the session that built it, on 2026-11-13
   scan's**, by a sixth, in the same comment: the third said "the lane", and a change that
   touches a script has two.
 
-The stub is 3,775 bytes of its ~~3,779~~ 4,200, from `wc -c docs/agents/code-review.md`, where
-the page stood at 3,751. Under the limit of 3,779 the room for the values came from these, each
-quoted as it stood:
+The stub is 3,775 bytes of its ~~3,779~~ ~~4,200~~ 4,700, from `wc -c docs/agents/code-review.md`,
+where the page stood at 3,751. Under the limit of 3,779 the room for the values came from these,
+each quoted as it stood:
 
 - "On top of the `/code-review` plugin", which the page no longer says: it names the plugin
   where the prose lane takes in two of its lanes.
