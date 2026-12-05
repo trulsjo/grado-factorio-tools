@@ -194,16 +194,23 @@
     Run the cases that hold the check to what this header says, naming each as it runs. Needs git,
     for a fixture repository in a temp directory. Its git, and each process it starts, reads a
     global config of its own, empty (#543), so a value the machine's global config sets, as a
-    core.hooksPath, is not seen by it. One case reads commonmark-examples.json beside this script:
-    the examples of CommonMark 0.31.2's Emphasis and Raw HTML sections, under CC BY-SA 4.0
-    (grado-factorio-tools#167). It runs each through the check and fails where emphasis left
-    open, or a `*` with nothing to close, is reported more often than the spec's HTML shows a
-    literal `*` or `_`: a count, not which mark each finding names. That proves no example holds
-    more such findings than literal marks. It cannot prove a literal mark is found, nor say anything
-    of GitHub's renderer, cmark-gfm, where it parts from the spec. Nor does it hold the hiding of
-    HTML comments and tags: no example puts a `*` in a comment, and examples 475 to 477, which put
-    one in a tag's attribute, pair it with a mark outside the tag, so reading the attribute drops a
-    finding rather than adding one. Their own case holds those.
+    core.hooksPath, is not seen by it. A case that runs the check calls Invoke-MarkdownCheck in the
+    self-test's own process (#551): a pwsh started for each run took nearly all of the self-test's
+    time, about 80 runs. Those runs do not see how pwsh -File binds the arguments, as a comma list
+    handed over as one string, nor that the script exits with the code the function returns. Four
+    runs still start a pwsh of their own and hold those: -MaxLineLength 0, a throw that must exit
+    1; -Path with a comma list, which exits 1 with findings; -Body in a folder in no repository,
+    which exits 0; and the case that runs a copy of the check from a consumer's folder, whose
+    closing line names markdown-rewrap.ps1 by its path from there. One case reads
+    commonmark-examples.json beside this script: the examples of CommonMark 0.31.2's Emphasis and
+    Raw HTML sections, under CC BY-SA 4.0 (grado-factorio-tools#167). It runs each through the check
+    and fails where emphasis left open, or a `*` with nothing to close, is reported more often than
+    the spec's HTML shows a literal `*` or `_`: a count, not which mark each finding names. That
+    proves no example holds more such findings than literal marks. It cannot prove a literal mark is
+    found, nor say anything of GitHub's renderer, cmark-gfm, where it parts from the spec. Nor does
+    it hold the hiding of HTML comments and tags: no example puts a `*` in a comment, and examples
+    475 to 477, which put one in a tag's attribute, pair it with a mark outside the tag, so reading
+    the attribute drops a finding rather than adding one. Their own case holds those.
 
 .EXAMPLE
     pwsh -File scripts/markdown-check.ps1
@@ -321,6 +328,139 @@ function Invoke-Check {
     @{ Found = $count; Long = $long }
 }
 
+# The check itself, as a run of this script makes it, given what the script was given: prints what
+# it finds and returns the exit code, 0 or 1, where a run of the script exits with it; a refusal it
+# throws, as the script then does. -SelfTest calls it in its own process for the cases that are not
+# about the command line (#551).
+function Invoke-MarkdownCheck {
+    param([string] $Range, [switch] $All, [string[]] $Path, [string] $Body, [int] $MaxLineLength = 0)
+    # Under pwsh -File a comma list arrives as one string. -Path given is the mode, even when it
+    # names nothing, so an empty list fails rather than falling back to the staged files.
+    $named = $PSBoundParameters.ContainsKey('Path')
+    $Path = @($Path -split ',' | Where-Object { $_ })
+    # A limit that came out as 0 must not pass for a limit that was never asked for.
+    if ($PSBoundParameters.ContainsKey('MaxLineLength') -and $MaxLineLength -lt 1) { throw '-MaxLineLength must be 1 or more. Leave it out for no limit.' }
+
+    # A body is one file, wherever it is, and no tree is read for it, so git is not asked.
+    if ($PSBoundParameters.ContainsKey('Body')) {
+        $refused = if ($named -or $All -or $Range) { '-Body cannot be combined with -Path, -All or -Range: it names its one file itself' }
+        elseif (-not $Body) { '-Body named no file' }
+        elseif (-not (Test-Path -LiteralPath $Body -PathType Leaf)) { "-Body names $Body, which is no file" }
+        # ReadAllText drops a byte-order mark, which would hide a heading on the first line.
+        $text = if (-not $refused) { [IO.File]::ReadAllText((Resolve-Path -LiteralPath $Body).ProviderPath, [Text.UTF8Encoding]::new($false)) }
+        if (-not $refused -and -not $text.Trim()) { $refused = "-Body names $Body, which holds no text" }
+        if ($refused) { Write-Host "FAILED - markdown-check: $refused, so nothing was checked."; return 1 }
+        $reader = [IO.StringReader]::new($text)
+        $lines = @(while ($null -ne ($l = $reader.ReadLine())) { $l })
+        $found = 0; $longAt = @()
+        foreach ($finding in Test-Markdown -Lines $lines -Path $Body -Body -Exists { $false } -Anchors { $null } -MaxLineLength $MaxLineLength | Sort-Object { $_.Line }) {
+            Write-Host "${Body}:$($finding.Line): $($finding.Message)"
+            $found++
+            if (Test-LongLineFinding $finding) { $longAt += $finding.Line }
+        }
+        if ($found) {
+            # The rewrap takes a body by -Path where it ends in .md, and refuses another file
+            # without -Comment, which would read it as a script. It reads a file, so a long line
+            # where a file has front matter is left to the hand, in a body of any name.
+            $hint = if ($longAt) { Get-RewrapHint -Long $longAt.Count -Max $MaxLineLength -Reading " -Path $(ConvertTo-QuotedArgument $Body)" -ByHand (Get-BodyHandWrapCount -Lines $lines -LongAt $longAt) -NoRewrap:($Body -notmatch '\.md$') }
+            Write-Host ''
+            Write-Host "FAILED - markdown-check: $found finding(s) in $Body, read as a body. What it reads as what: the header of markdown-check.ps1, under WITH -Body.$hint"
+            return 1
+        }
+        Write-Host "OK - markdown-check: $Body read as a body, nothing found."
+        return 0
+    }
+
+    # git lists and reads from the root, so every path is the one it has there, whatever directory
+    # this is run in: ls-files and ls-tree would otherwise answer for the current directory only.
+    $top = git rev-parse --show-toplevel
+    if ($LASTEXITCODE -ne 0) { throw 'git found no repository here. Run it inside the repository.' }
+
+    if ($named) {
+        if ($All -or $Range) { throw '-Path cannot be combined with -All or -Range: it names the files itself.' }
+        if (-not $Path) { Write-Host 'FAILED - markdown-check: -Path named no file, so nothing was checked.'; return 1 }
+        # A name is read against this directory, and reported by its path from the root.
+        $revision = ''
+        $refused = @()
+        # A tracked file is taken in git's case, as GitHub serves it, where the file system let
+        # another case through; an untracked one keeps the case it was typed in.
+        $index = @(git -C $top -c core.quotepath=off ls-files -s)
+        if ($LASTEXITCODE -ne 0) { throw 'git could not list the files it tracks.' }
+        $inGit = [System.Collections.Generic.Dictionary[string, string]]::new([StringComparer]::OrdinalIgnoreCase)
+        $exact = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        $gitlinks = @()
+        foreach ($e in $index) {
+            $name = ($e -split "`t", 2)[1]
+            if ($e -match '^160000 ') { $gitlinks += $name }
+            $null = $exact.Add($name)
+            if (-not $inGit.ContainsKey($name)) { $inGit[$name] = $name }
+        }
+        # Where the file system ignores case, as git found when it made the repository, two
+        # spellings are one file: a submodule's in another case is still in it, and a name is read
+        # once.
+        $foldCase = (git -C $top config --bool --default false core.ignorecase) -eq 'true'
+        $compare = if ($foldCase) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+        $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::FromComparison($compare))
+        $files = @(foreach ($p in $Path) {
+            $relative = [IO.Path]::GetRelativePath($top, [IO.Path]::GetFullPath($p, $PWD.ProviderPath)) -replace '\\', '/'
+            $sub = $gitlinks | Where-Object { $relative.StartsWith("$_/", $compare) } | Select-Object -First 1
+            if ($relative -match '^\.\.(/|$)' -or [IO.Path]::IsPathRooted($relative)) { $refused += "$p is outside the repository" }
+            elseif ($p -notmatch '\.md$') { $refused += "$p is not a Markdown file" }
+            elseif ($sub) { $refused += "$p is inside the submodule $sub, which is not this repository's to read: run the check from inside $sub" }
+            elseif (-not (Test-Path -LiteralPath $p -PathType Leaf)) { $refused += "$p is no file" }
+            else {
+                if (-not $exact.Contains($relative) -and $inGit.ContainsKey($relative)) { $relative = $inGit[$relative] }
+                if ($seen.Add($relative)) { $relative }
+            }
+        })
+        if ($refused) {
+            $refused | ForEach-Object { Write-Host "markdown-check: $_." }
+            Write-Host 'FAILED - markdown-check: -Path named a file it cannot read as Markdown, so nothing was checked.'
+            return 1
+        }
+    }
+    elseif ($Range) {
+        if ($Range -notmatch '\.\.+[^.]') { throw '-Range needs both ends, as origin/main...HEAD: the files are read at its end.' }
+        $revision = $Range -replace '^.*\.\.+'
+        $files = @(git -C $top -c core.quotepath=off diff --name-only --diff-filter=ACMR $Range)
+    }
+    else {
+        $revision = ''
+        $files = if ($All) { @(git -C $top -c core.quotepath=off ls-files) } else { @(git -C $top -c core.quotepath=off diff --cached --name-only --diff-filter=ACMR) }
+    }
+    if ($LASTEXITCODE -ne 0) { throw 'git could not list the files to check.' }
+    $files = @($files | Where-Object { $_ -match '\.md$' })
+    # -All asks for every Markdown file, so none at all means nothing was checked.
+    if ($All -and -not $Range -and -not $files) {
+        Write-Host 'FAILED - markdown-check: -All found no Markdown file that git tracks here, so nothing was checked. A clone whose checkout failed has an empty index.'
+        return 1
+    }
+
+    $checked = Invoke-Check -Files $files -Revision $revision -Top $top -MaxLineLength $MaxLineLength -FromDisk:$named
+    $found = $checked.Found
+    # What was read is the index; a file whose working tree differs passed or failed on what is
+    # staged.
+    if (-not $Range -and -not $named) {
+        # safecrlf off: under autocrlf git would otherwise warn of each LF file it compares.
+        $unread = @(git -C $top -c core.quotepath=off -c core.safecrlf=false diff --name-only -- '*.md' | Where-Object { $_ -cin $files })
+        if ($LASTEXITCODE -ne 0) { throw 'git could not list the files with unstaged edits.' }
+        if ($unread) {
+            Write-Host "markdown-check: $($unread.Count) file(s) have unstaged edits that were not read; what was read is what is staged:"
+            $unread | ForEach-Object { Write-Host "    $_" }
+        }
+    }
+    if ($found) {
+        # The rewrap reads by the check's own switches; with none, the staged files, read from disk.
+        $reading = if ($named) { " -Path $(ConvertTo-QuotedArgument ($Path -join ','))" } elseif ($Range) { " -Range $Range" } elseif ($All) { ' -All' } else { '' }
+        $hint = if ($checked.Long) { Get-RewrapHint -Long $checked.Long -Max $MaxLineLength -Reading $reading }
+        Write-Host ''
+        Write-Host "FAILED - markdown-check: $found finding(s) in $($files.Count) Markdown file(s). What it reads as what: the header of markdown-check.ps1.$hint"
+        return 1
+    }
+    Write-Host "OK - markdown-check: $($files.Count) Markdown file(s), nothing found."
+    return 0
+}
+
 function Invoke-SelfTest {
     $exists = { param($p) $p -cin 'docs', 'docs/there.md', 'README.md' }
     $anchors = { param($p) if ($p -ceq 'README.md') { , (Get-HeadingAnchor -Lines '# The chain') } elseif ($p -ceq 'docs/there.md') { , (Get-HeadingAnchor -Lines '## Results', '## Results') } }
@@ -347,7 +487,35 @@ a glob like `2.0.*` and a note: *Until 2026-10-01 this said two: it missed an* A
 
 [label]: there.md
 '@
+    # The check run from $Directory with $Arguments, as a run of the script is given them, in this
+    # process (#551): what it prints, and its code, 1 where it throws, as the script's exit would
+    # be, with what it threw. It does not see pwsh -File's binding of the arguments nor the
+    # process's exit code: $runProcess, a pwsh of its own, holds those, for the few runs that use
+    # it.
     $run = {
+        param([string] $Directory, [string[]] $Arguments)
+        # An array splatted into a function binds by position, so -Range would arrive as a value:
+        # the names are bound by name, as pwsh -File binds them. -All is the one switch.
+        $named = @{}
+        for ($i = 0; $i -lt $Arguments.Count; $i++) {
+            $name = $Arguments[$i] -replace '^-', ''
+            if ($name -eq 'All') { $named.All = $true } else { $named[$name] = $Arguments[++$i] }
+        }
+        $said = [System.Collections.Generic.List[string]]::new()
+        $code = $null
+        Push-Location $Directory
+        try {
+            foreach ($o in (& { Invoke-MarkdownCheck @named } 6>&1)) {
+                if ($o -is [Management.Automation.InformationRecord]) { $said.Add("$o") }
+                elseif ($o -is [int] -and $null -eq $code) { $code = $o }
+                else { $said.Add("unexpected output: $o") }
+            }
+        }
+        catch { $said.Add($_.Exception.Message); $code = 1 }
+        finally { Pop-Location }
+        @{ Code = $code; Text = (@($said) -join [Environment]::NewLine) + [Environment]::NewLine }
+    }
+    $runProcess = {
         param([string] $Directory, [string[]] $Arguments)
         Push-Location $Directory
         try { $text = (& pwsh -NoProfile -File $PSCommandPath @Arguments 2>&1 | Out-String) } finally { Pop-Location }
@@ -687,7 +855,7 @@ a glob like `2.0.*` and a note: *Until 2026-10-01 this said two: it missed an* A
             $f = @(& $long "$('word ' * 7)<owner>/<repo>`n`n$('word ' * 7)<https://example.com/a>" 40)
             $f.Count -eq 1 -and $f[0] -match '^1: the line is 49 characters' } }
         @{ Name = 'a limit of 0 or less is refused, not taken as no limit'; Test = {
-            $zero = & $run $temp @('-MaxLineLength', '0')
+            $zero = & $runProcess $temp @('-MaxLineLength', '0')
             $zero.Code -eq 1 -and $zero.Text -match '-MaxLineLength must be 1 or more' } }
         @{ Name = 'a link target, a bare address and a [label]: line are not counted, and the text around them is'; Test = {
             $target = 'there.md?' + ('a' * 60)
@@ -782,7 +950,7 @@ a glob like `2.0.*` and a note: *Until 2026-10-01 this said two: it missed an* A
             Set-Content -LiteralPath (Join-Path $own 'new.md') -Value '# New'
             Set-Content -LiteralPath (Join-Path $own 'stray.md') -Value '# Stray'
             Set-Content -LiteralPath (Join-Path $own 'sub/deep.md') -Value '[up](../page.md) and *open'
-            $all3 = & $run $own @('-Path', 'page.md,other.md,new.md')
+            $all3 = & $runProcess $own @('-Path', 'page.md,other.md,new.md')
             $one = & $run $own @('-Path', 'page.md')
             $atRoot = & $run $own @('-Path', 'sub/deep.md')
             $fromBelow = & $run (Join-Path $own 'sub') @('-Path', 'deep.md')
@@ -863,7 +1031,7 @@ a glob like `2.0.*` and a note: *Until 2026-10-01 this said two: it missed an* A
             $was = $env:GIT_CEILING_DIRECTORIES; $env:GIT_CEILING_DIRECTORIES = (Split-Path $none -Parent)
             try {
                 $inRepo = git -C $none rev-parse --is-inside-work-tree 2>$null
-                $got = & $run $none @('-Body', 'body.md')
+                $got = & $runProcess $none @('-Body', 'body.md')
             }
             finally { $env:GIT_CEILING_DIRECTORIES = $was; Remove-Item -LiteralPath $none -Recurse -Force -ErrorAction SilentlyContinue }
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
@@ -990,7 +1158,7 @@ a glob like `2.0.*` and a note: *Until 2026-10-01 this said two: it missed an* A
             # A blank line before the closing ---, so the long line is no setext heading's text.
             Set-Content -LiteralPath $opened -Value '---', $long, '', '---', '', $long
             Set-Content -LiteralPath $plain -Value 'Text.', '', $long
-            $go = { param([string] $f) $t = (& pwsh -NoProfile -File $PSCommandPath -Body $f -MaxLineLength 20 2>&1 | Out-String); @{ Code = $LASTEXITCODE; Text = $t } }
+            $go = { param([string] $f) & $run $own @('-Body', $f, '-MaxLineLength', '20') }
             $a = & $go $opened; $b = & $go $plain
             ($a, $b) | ForEach-Object { Write-Host ($_.Text.TrimEnd() -replace '(?m)^', '    ') }
             # The command for the line after the block alone, then the one in it by hand.
@@ -1002,7 +1170,7 @@ a glob like `2.0.*` and a note: *Until 2026-10-01 this said two: it missed an* A
             New-Item -ItemType Directory -Path $own -Force | Out-Null
             $f = Join-Path $own 'all.md'
             Set-Content -LiteralPath $f -Value '---', ('word ' * 6).Trim(), '', '---', '', 'Short.'
-            $t = (& pwsh -NoProfile -File $PSCommandPath -Body $f -MaxLineLength 20 2>&1 | Out-String); $code = $LASTEXITCODE
+            $r = & $run $own @('-Body', $f, '-MaxLineLength', '20'); $t = $r.Text; $code = $r.Code
             Write-Host ($t.TrimEnd() -replace '(?m)^', '    ')
             $code -eq 1 -and $t -match '1 line\(s\) over 20, in the block the body opens with .* are rewrapped by hand' -and $t -notmatch 'rewrapped by markdown-rewrap\.ps1:' } }
         @{ Name = 'with -Body, a body not named .md still has its long line in the opening block named as rewrapped by hand, with no command, as the rewrap takes no such file (PR #522''s panel review)'; Test = {
@@ -1011,7 +1179,7 @@ a glob like `2.0.*` and a note: *Until 2026-10-01 this said two: it missed an* A
             $long = ('word ' * 6).Trim()
             $f = Join-Path $own 'body.txt'
             Set-Content -LiteralPath $f -Value '---', $long, '', '---', '', $long
-            $t = (& pwsh -NoProfile -File $PSCommandPath -Body $f -MaxLineLength 20 2>&1 | Out-String); $code = $LASTEXITCODE
+            $r = & $run $own @('-Body', $f, '-MaxLineLength', '20'); $t = $r.Text; $code = $r.Code
             Write-Host ($t.TrimEnd() -replace '(?m)^', '    ')
             $code -eq 1 -and $t -match '1 line\(s\) over 20, in the block the body opens with .* are rewrapped by hand' -and $t -notmatch 'rewrapped by markdown-rewrap\.ps1:' } }
         @{ Name = 'with -Body, an opening block nothing closes runs to the body''s end: its every long line is named as rewrapped by hand, the words saying to its end (PR #522''s panel review)'; Test = {
@@ -1020,7 +1188,7 @@ a glob like `2.0.*` and a note: *Until 2026-10-01 this said two: it missed an* A
             $long = ('word ' * 6).Trim()
             $f = Join-Path $own 'open.md'
             Set-Content -LiteralPath $f -Value '---', $long, '', $long
-            $t = (& pwsh -NoProfile -File $PSCommandPath -Body $f -MaxLineLength 20 2>&1 | Out-String); $code = $LASTEXITCODE
+            $r = & $run $own @('-Body', $f, '-MaxLineLength', '20'); $t = $r.Text; $code = $r.Code
             Write-Host ($t.TrimEnd() -replace '(?m)^', '    ')
             $code -eq 1 -and $t -match '2 line\(s\) over 20, in the block the body opens with from its first --- to the next or to its end, are rewrapped by hand' -and $t -notmatch 'rewrapped by markdown-rewrap\.ps1:' } }
     )
@@ -1049,126 +1217,4 @@ if ($SelfTest) {
     $callerGlobal = $env:GIT_CONFIG_GLOBAL
     try { Invoke-SelfTest } finally { $env:GIT_CONFIG_GLOBAL = $callerGlobal }
 }
-# Under pwsh -File a comma list arrives as one string. -Path given is the mode, even when it names
-# nothing, so an empty list fails rather than falling back to the staged files.
-$named = $PSBoundParameters.ContainsKey('Path')
-$Path = @($Path -split ',' | Where-Object { $_ })
-# A limit that came out as 0 must not pass for a limit that was never asked for.
-if ($PSBoundParameters.ContainsKey('MaxLineLength') -and $MaxLineLength -lt 1) { throw '-MaxLineLength must be 1 or more. Leave it out for no limit.' }
-
-# A body is one file, wherever it is, and no tree is read for it, so git is not asked.
-if ($PSBoundParameters.ContainsKey('Body')) {
-    $refused = if ($named -or $All -or $Range) { '-Body cannot be combined with -Path, -All or -Range: it names its one file itself' }
-    elseif (-not $Body) { '-Body named no file' }
-    elseif (-not (Test-Path -LiteralPath $Body -PathType Leaf)) { "-Body names $Body, which is no file" }
-    # ReadAllText drops a byte-order mark, which would hide a heading on the first line.
-    $text = if (-not $refused) { [IO.File]::ReadAllText((Resolve-Path -LiteralPath $Body).ProviderPath, [Text.UTF8Encoding]::new($false)) }
-    if (-not $refused -and -not $text.Trim()) { $refused = "-Body names $Body, which holds no text" }
-    if ($refused) { Write-Host "FAILED - markdown-check: $refused, so nothing was checked."; exit 1 }
-    $reader = [IO.StringReader]::new($text)
-    $lines = @(while ($null -ne ($l = $reader.ReadLine())) { $l })
-    $found = 0; $longAt = @()
-    foreach ($finding in Test-Markdown -Lines $lines -Path $Body -Body -Exists { $false } -Anchors { $null } -MaxLineLength $MaxLineLength | Sort-Object { $_.Line }) {
-        Write-Host "${Body}:$($finding.Line): $($finding.Message)"
-        $found++
-        if (Test-LongLineFinding $finding) { $longAt += $finding.Line }
-    }
-    if ($found) {
-        # The rewrap takes a body by -Path where it ends in .md, and refuses another file
-        # without -Comment, which would read it as a script. It reads a file, so a long line where
-        # a file has front matter is left to the hand, in a body of any name.
-        $hint = if ($longAt) { Get-RewrapHint -Long $longAt.Count -Max $MaxLineLength -Reading " -Path $(ConvertTo-QuotedArgument $Body)" -ByHand (Get-BodyHandWrapCount -Lines $lines -LongAt $longAt) -NoRewrap:($Body -notmatch '\.md$') }
-        Write-Host ''
-        Write-Host "FAILED - markdown-check: $found finding(s) in $Body, read as a body. What it reads as what: the header of markdown-check.ps1, under WITH -Body.$hint"
-        exit 1
-    }
-    Write-Host "OK - markdown-check: $Body read as a body, nothing found."
-    exit 0
-}
-
-# git lists and reads from the root, so every path is the one it has there, whatever directory this
-# is run in: ls-files and ls-tree would otherwise answer for the current directory only.
-$top = git rev-parse --show-toplevel
-if ($LASTEXITCODE -ne 0) { throw 'git found no repository here. Run it inside the repository.' }
-
-if ($named) {
-    if ($All -or $Range) { throw '-Path cannot be combined with -All or -Range: it names the files itself.' }
-    if (-not $Path) { Write-Host 'FAILED - markdown-check: -Path named no file, so nothing was checked.'; exit 1 }
-    # A name is read against this directory, and reported by its path from the root.
-    $revision = ''
-    $refused = @()
-    # A tracked file is taken in git's case, as GitHub serves it, where the file system let another
-    # case through; an untracked one keeps the case it was typed in.
-    $index = @(git -C $top -c core.quotepath=off ls-files -s)
-    if ($LASTEXITCODE -ne 0) { throw 'git could not list the files it tracks.' }
-    $inGit = [System.Collections.Generic.Dictionary[string, string]]::new([StringComparer]::OrdinalIgnoreCase)
-    $exact = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    $gitlinks = @()
-    foreach ($e in $index) {
-        $name = ($e -split "`t", 2)[1]
-        if ($e -match '^160000 ') { $gitlinks += $name }
-        $null = $exact.Add($name)
-        if (-not $inGit.ContainsKey($name)) { $inGit[$name] = $name }
-    }
-    # Where the file system ignores case, as git found when it made the repository, two spellings
-    # are one file: a submodule's in another case is still in it, and a name is read once.
-    $foldCase = (git -C $top config --bool --default false core.ignorecase) -eq 'true'
-    $compare = if ($foldCase) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
-    $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::FromComparison($compare))
-    $files = @(foreach ($p in $Path) {
-        $relative = [IO.Path]::GetRelativePath($top, [IO.Path]::GetFullPath($p, $PWD.ProviderPath)) -replace '\\', '/'
-        $sub = $gitlinks | Where-Object { $relative.StartsWith("$_/", $compare) } | Select-Object -First 1
-        if ($relative -match '^\.\.(/|$)' -or [IO.Path]::IsPathRooted($relative)) { $refused += "$p is outside the repository" }
-        elseif ($p -notmatch '\.md$') { $refused += "$p is not a Markdown file" }
-        elseif ($sub) { $refused += "$p is inside the submodule $sub, which is not this repository's to read: run the check from inside $sub" }
-        elseif (-not (Test-Path -LiteralPath $p -PathType Leaf)) { $refused += "$p is no file" }
-        else {
-            if (-not $exact.Contains($relative) -and $inGit.ContainsKey($relative)) { $relative = $inGit[$relative] }
-            if ($seen.Add($relative)) { $relative }
-        }
-    })
-    if ($refused) {
-        $refused | ForEach-Object { Write-Host "markdown-check: $_." }
-        Write-Host 'FAILED - markdown-check: -Path named a file it cannot read as Markdown, so nothing was checked.'
-        exit 1
-    }
-}
-elseif ($Range) {
-    if ($Range -notmatch '\.\.+[^.]') { throw '-Range needs both ends, as origin/main...HEAD: the files are read at its end.' }
-    $revision = $Range -replace '^.*\.\.+'
-    $files = @(git -C $top -c core.quotepath=off diff --name-only --diff-filter=ACMR $Range)
-}
-else {
-    $revision = ''
-    $files = if ($All) { @(git -C $top -c core.quotepath=off ls-files) } else { @(git -C $top -c core.quotepath=off diff --cached --name-only --diff-filter=ACMR) }
-}
-if ($LASTEXITCODE -ne 0) { throw 'git could not list the files to check.' }
-$files = @($files | Where-Object { $_ -match '\.md$' })
-# -All asks for every Markdown file, so none at all means nothing was checked.
-if ($All -and -not $Range -and -not $files) {
-    Write-Host 'FAILED - markdown-check: -All found no Markdown file that git tracks here, so nothing was checked. A clone whose checkout failed has an empty index.'
-    exit 1
-}
-
-$checked = Invoke-Check -Files $files -Revision $revision -Top $top -MaxLineLength $MaxLineLength -FromDisk:$named
-$found = $checked.Found
-# What was read is the index; a file whose working tree differs passed or failed on what is staged.
-if (-not $Range -and -not $named) {
-    # safecrlf off: under autocrlf git would otherwise warn of each LF file it compares.
-    $unread = @(git -C $top -c core.quotepath=off -c core.safecrlf=false diff --name-only -- '*.md' | Where-Object { $_ -cin $files })
-    if ($LASTEXITCODE -ne 0) { throw 'git could not list the files with unstaged edits.' }
-    if ($unread) {
-        Write-Host "markdown-check: $($unread.Count) file(s) have unstaged edits that were not read; what was read is what is staged:"
-        $unread | ForEach-Object { Write-Host "    $_" }
-    }
-}
-if ($found) {
-    # The rewrap reads by the check's own switches; with none, the staged files, read from disk.
-    $reading = if ($named) { " -Path $(ConvertTo-QuotedArgument ($Path -join ','))" } elseif ($Range) { " -Range $Range" } elseif ($All) { ' -All' } else { '' }
-    $hint = if ($checked.Long) { Get-RewrapHint -Long $checked.Long -Max $MaxLineLength -Reading $reading }
-    Write-Host ''
-    Write-Host "FAILED - markdown-check: $found finding(s) in $($files.Count) Markdown file(s). What it reads as what: the header of markdown-check.ps1.$hint"
-    exit 1
-}
-Write-Host "OK - markdown-check: $($files.Count) Markdown file(s), nothing found."
-exit 0
+exit (Invoke-MarkdownCheck @PSBoundParameters)
