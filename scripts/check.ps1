@@ -1585,7 +1585,8 @@ if ($SelfTest) {
             'the four checks that judge a script by its own text read the changed scripts alone where only scripts and Markdown changed, not the folder; strict-list-check.ps1 is not run where none of them sets strict mode, and none is where no script changed or one was deleted, each named; the whole check gives each the folder (#550)' = {
                 $dir = Join-Path $repo 'scripts'; New-Item -ItemType Directory -Path $dir | Out-Null
                 $put = { param($name, $text) [IO.File]::WriteAllText((Join-Path $dir $name), $text) }
-                & $put 'plain.ps1' "`$x = 1`n"
+                # plain.ps1 runs a command, so only Set-StrictMode by name makes a script strict.
+                & $put 'plain.ps1' "Write-Output 1`n"
                 & $put 'strict.ps1' "Set-StrictMode -Version Latest`n`$x = 1`n"
                 & $put 'gone.ps1' "`$x = 1`n"
                 [IO.File]::WriteAllText((Join-Path $repo 'n.md'), "one`n")
@@ -1599,9 +1600,9 @@ if ($SelfTest) {
                         & $Change
                         try { Get-RunStart -Root $repo -Passed $record -Tree (Get-CheckedTree -Root $repo) -Steps $TOOL_STEPS @lists } finally { & $Undo }
                     }
-                    $plain = & $at { & $put 'plain.ps1' "`$x = 2`n" } { & $put 'plain.ps1' "`$x = 1`n" }
-                    $both = & $at { & $put 'plain.ps1' "`$x = 2`n"; & $put 'strict.ps1' "Set-StrictMode -Version Latest`n`$x = 2`n" } {
-                        & $put 'plain.ps1' "`$x = 1`n"; & $put 'strict.ps1' "Set-StrictMode -Version Latest`n`$x = 1`n" }
+                    $plain = & $at { & $put 'plain.ps1' "Write-Output 2`n" } { & $put 'plain.ps1' "Write-Output 1`n" }
+                    $both = & $at { & $put 'plain.ps1' "Write-Output 2`n"; & $put 'strict.ps1' "Set-StrictMode -Version Latest`n`$x = 2`n" } {
+                        & $put 'plain.ps1' "Write-Output 1`n"; & $put 'strict.ps1' "Set-StrictMode -Version Latest`n`$x = 1`n" }
                     $page = & $at { [IO.File]::WriteAllText((Join-Path $repo 'n.md'), "two`n") } { [IO.File]::WriteAllText((Join-Path $repo 'n.md'), "one`n") }
                     $gone = & $at { Remove-Item -LiteralPath (Join-Path $dir 'gone.ps1') } { & $put 'gone.ps1' "`$x = 1`n" }
                     $whole = Get-RunStart -Root $repo -Passed $null -Tree (Get-CheckedTree -Root $repo) -Steps $TOOL_STEPS @lists
