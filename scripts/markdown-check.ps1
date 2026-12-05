@@ -334,10 +334,11 @@ function Invoke-Check {
 # about the command line (#551).
 function Invoke-MarkdownCheck {
     param([string] $Range, [switch] $All, [string[]] $Path, [string] $Body, [int] $MaxLineLength = 0)
-    # Under pwsh -File a comma list arrives as one string. -Path given is the mode, even when it
-    # names nothing, so an empty list fails rather than falling back to the staged files.
+    # -Path comes split, by the script's top level or by the self-test's $run. -Path given is the
+    # mode, even when it names nothing, so an empty list fails rather than falling back to the
+    # staged files.
     $named = $PSBoundParameters.ContainsKey('Path')
-    $Path = @($Path -split ',' | Where-Object { $_ })
+    $Path = @($Path | Where-Object { $_ })
     # A limit that came out as 0 must not pass for a limit that was never asked for.
     if ($PSBoundParameters.ContainsKey('MaxLineLength') -and $MaxLineLength -lt 1) { throw '-MaxLineLength must be 1 or more. Leave it out for no limit.' }
 
@@ -495,11 +496,14 @@ a glob like `2.0.*` and a note: *Until 2026-10-01 this said two: it missed an* A
     $run = {
         param([string] $Directory, [string[]] $Arguments)
         # An array splatted into a function binds by position, so -Range would arrive as a value:
-        # the names are bound by name, as pwsh -File binds them. -All is the one switch.
+        # the names are bound by name, as pwsh -File binds them. -All is the one switch. -Path's
+        # comma list is split here, as the script's top level splits it for pwsh -File.
         $named = @{}
         for ($i = 0; $i -lt $Arguments.Count; $i++) {
             $name = $Arguments[$i] -replace '^-', ''
-            if ($name -eq 'All') { $named.All = $true } else { $named[$name] = $Arguments[++$i] }
+            if ($name -eq 'All') { $named.All = $true }
+            elseif ($name -eq 'Path') { $named.Path = @($Arguments[++$i] -split ',') }
+            else { $named[$name] = $Arguments[++$i] }
         }
         $said = [System.Collections.Generic.List[string]]::new()
         $code = $null
@@ -1218,8 +1222,8 @@ if ($SelfTest) {
     $callerGlobal = $env:GIT_CONFIG_GLOBAL
     try { Invoke-SelfTest } finally { $env:GIT_CONFIG_GLOBAL = $callerGlobal }
 }
-# Under pwsh -File a comma list arrives as one string: the script splits its own -Path, and
-# Invoke-MarkdownCheck splits again what its in-process callers hand it, a list split once already.
+# Under pwsh -File a comma list arrives as one string: the script splits it here, and hands
+# Invoke-MarkdownCheck the list.
 $Path = @($Path -split ',' | Where-Object { $_ })
 if ($PSBoundParameters.ContainsKey('Path')) { $PSBoundParameters['Path'] = $Path }
 exit (Invoke-MarkdownCheck @PSBoundParameters)
