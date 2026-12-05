@@ -155,11 +155,13 @@ sets is the score the session gives, and that this is not re-scoring.
 **A closed ticket's stated goal is held, not only its criteria** (Truls, 2026-12-04, settling
 [#552](https://github.com/trulsjo/grado-factorio-tools/issues/552)). PR #549's body carried
 `Closes #539`, a ticket whose body asks that "a push takes under a minute on a machine that is not
-busy", while the pull request's Evidence said "the minute is not reached on this one". #539's
-criteria were a ruling comment and "The rest is set by the brief", so no criterion was unmet, and no
-reviewer raised the closing line in the review's four turns (the combined review comment,
-issuecomment-7411173668, findings A to T). A side session raised it; the body's line became
-`Refs #539` before the merge, and #550 and #551 were filed under #539, which stays open.
+busy", while the pull request's Evidence said "the minute is not reached on this one". #539's body
+left its criteria to a ruling comment and the brief, and the brief's one criterion on the minute
+said "The minute is the goal of this ticket together with #540 to #545, so this one is not held to
+it alone" (issuecomment-7394287600), so no criterion was unmet, and no reviewer raised the closing
+line in the review's four turns (the combined review comment, issuecomment-7411173668, findings A
+to T). A side session raised it, by #552's account; the body's line became `Refs #539` before the
+merge, and #550 and #551 were filed under #539, which stays open.
 
 **A change that touches no script is reviewed by one agent.** Ruled by Truls on 2026-10-11,
 settling [#109](https://github.com/trulsjo/grado-factorio-tools/issues/109): such a change gets
