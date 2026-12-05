@@ -1,8 +1,9 @@
 <#
 .SYNOPSIS
-    Reads the param block of each script in a directory and fails on a list parameter that is never
-    split on commas. Exit 0 means every top-level [string[]] parameter of every *.ps1 there takes
-    the remaining arguments or is split on a comma by a statement of its script.
+    Reads the param block of each script in the directories and files it is given and fails on a
+    list parameter that is never split on commas. Exit 0 means every top-level [string[]] parameter
+    of every *.ps1 read takes the remaining arguments or is split on a comma by a statement of its
+    script.
 
 .DESCRIPTION
     WHY (grado-factorio-tools#163). Under `pwsh -File`, a [string[]] parameter gets `-With a,b` as
@@ -11,14 +12,16 @@
     `-With space-age,quality` reached Resolve-BundledSelection as one name and threw. A parameter
     that takes the remaining arguments binds each argument by itself, and is passed.
 
-    WHAT IT READS. With PowerShell's parser, the param block at the top of each *.ps1 in -Path, not
-    in its subdirectories. A parameter typed [string[]] is reported unless its [Parameter()] names
-    ValueFromRemainingArguments, or one of the script's top-level statements holds both a reference
-    to its variable and a -split whose right side is a string with a comma in it. So
-    `$With = @($With -split ',')` passes, and so does a foreach over several lists that splits each.
-    A function's param block is not read: a function is called from PowerShell, where a comma list
-    binds as an array. Nor is a split inside a function's body counted. A script that does not parse
-    fails, named as such, and so does a -Path that holds no *.ps1.
+    WHAT IT READS. With PowerShell's parser, the param block at the top of each *.ps1 -Path names:
+    each in a directory, not in its subdirectories, and a file that is one, read alone, as check.ps1
+    gives it a push's changed scripts (#550). A parameter typed [string[]] is reported unless its
+    [Parameter()] names ValueFromRemainingArguments, or one of the script's top-level statements
+    holds both a reference to its variable and a -split whose right side is a string with a comma in
+    it. So `$With = @($With -split ',')` passes, and so does a foreach over several lists that
+    splits each. A function's param block is not read: a function is called from PowerShell, where a
+    comma list binds as an array. Nor is a split inside a function's body counted. A script that
+    does not parse fails, named as such, and so does each -Path that holds no *.ps1, beside others
+    that do.
 
     WHAT IT CANNOT SEE. Whether the split runs before the parameter's first use, or on every path: a
     statement that names the variable and splits something else on a comma passes it.
@@ -26,7 +29,7 @@
     typed other than [string[]], such as [object[]] or [int[]].
 
 .PARAMETER Path
-    The directory whose scripts are read.
+    The directories whose scripts are read, and scripts read alone; a comma list.
 
 .PARAMETER SelfTest
     Run the cases that hold the check to what this header says, naming each as it runs.
@@ -38,12 +41,14 @@
 #Requires -Version 7
 [CmdletBinding(DefaultParameterSetName = 'Path')]
 param(
-    [Parameter(ParameterSetName = 'Path', Mandatory, Position = 0)] [string] $Path,
+    [Parameter(ParameterSetName = 'Path', Mandatory, Position = 0)] [string[]] $Path,
     [Parameter(ParameterSetName = 'SelfTest', Mandatory)] [switch] $SelfTest
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# A list handed through pwsh -File arrives as one string.
+if ($Path) { $Path = @($Path | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
 
 function Get-UnsplitParameter {
     <#  The name of each top-level [string[]] parameter of the script at $File that neither takes
@@ -74,6 +79,18 @@ function Get-UnsplitParameter {
         if (-not $split) { $result.Unsplit += $name }
     }
     $result
+}
+
+function Get-PathScript {
+    <#  The scripts each of $Path names, in the order given, each once: of a folder, its *.ps1 by
+        name, not its subdirectories'; a file, where it is a *.ps1.  #>
+    param([Parameter(Mandatory)] [string[]] $Path)
+    $seen = [System.Collections.Generic.HashSet[string]]::new()
+    foreach ($p in $Path) {
+        $these = @(if (Test-Path -LiteralPath $p -PathType Container) { Get-ChildItem -LiteralPath $p -Filter *.ps1 -File | Sort-Object Name }
+            elseif (Test-Path -LiteralPath $p -PathType Leaf) { Get-Item -LiteralPath $p | Where-Object Extension -eq '.ps1' })
+        foreach ($f in $these) { if ($seen.Add($f.FullName)) { $f } }
+    }
 }
 
 function Invoke-SelfTest {
@@ -142,6 +159,18 @@ function Invoke-SelfTest {
             Write-Host ($passed.Text.TrimEnd() -replace '(?m)^', '    ')
             $refused.Code -eq 1 -and $refused.Text -match '(?m)^param-check: count\.ps1 -Mods ' -and $refused.Text -match '(?m)^param-check: count\.ps1 -With ' -and
                 $refused.Text -match '(?m)^FAILED - param-check: 2 ' -and $passed.Code -eq 0 -and $passed.Text -match '(?m)^OK - param-check: 1 list parameter\(s\) in 1 script' } }
+        @{ Name = 'given two paths as pwsh -File hands them, a file and then a folder, it reads both, and a path with no *.ps1 beside one that has fails, named (#550)'; Test = {
+            $file = Join-Path $temp 'first.ps1'; $folder = Join-Path $temp 'second'
+            New-Item -ItemType Directory -Path $folder -Force | Out-Null
+            Set-Content -LiteralPath $file -Value "param([string[]] `$With)`n`$With = @(`$With -split ',')"
+            Set-Content -LiteralPath (Join-Path $folder 'count.ps1') -Value 'param([string[]] $Mods) $Mods'
+            $both = & $run "$file,$folder"
+            $beside = & $run "$file,$(Join-Path $temp 'no-such')"
+            Write-Host ($both.Text.TrimEnd() -replace '(?m)^', '    ')
+            Write-Host ($beside.Text.TrimEnd() -replace '(?m)^', '    ')
+            $both.Code -eq 1 -and $both.Text -match '(?m)^param-check: count\.ps1 -Mods ' -and
+                $both.Text -match '(?m)^FAILED - param-check: 1 of 2 list parameter\(s\) in 2 script\(s\)' -and
+                $beside.Code -eq 1 -and $beside.Text -match '(?m)^FAILED - param-check: no \*\.ps1 in .*no-such\.' } }
         @{ Name = 'a script that does not parse fails, named as such, and so does a directory with no script in it'; Test = {
             $broken = Join-Path $temp 'broken'; $empty = Join-Path $temp 'empty'
             New-Item -ItemType Directory -Path $broken, $empty -Force | Out-Null
@@ -174,9 +203,14 @@ function Invoke-SelfTest {
 
 if ($SelfTest) { Invoke-SelfTest }
 
-$scripts = @(Get-ChildItem -LiteralPath $Path -Filter *.ps1 -File | Sort-Object Name)
-# A path that holds no script must not pass for having had nothing to read.
-if (-not $scripts) { Write-Host "FAILED - param-check: no *.ps1 in $Path."; exit 1 }
+$scripts = @(Get-PathScript -Path $Path)
+# A path that holds no script must not pass for having had nothing to read, beside one that does
+# (#550).
+$holdsNone = @($Path | Where-Object { -not @(Get-PathScript -Path $_).Count })
+if ($holdsNone.Count) {
+    foreach ($p in $holdsNone) { Write-Host "FAILED - param-check: no *.ps1 in $p." }
+    exit 1
+}
 $lists = 0
 $unsplit = 0
 foreach ($s in $scripts) {
