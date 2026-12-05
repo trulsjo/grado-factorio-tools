@@ -752,19 +752,22 @@ it on a scratch repository.
 ## Checking that list parameters are split
 
 Under `pwsh -File`, a `[string[]]` parameter gets `-With a,b` as one string, `"a,b"`.
-`scripts/param-check.ps1` reads the param block of each script in a directory, and fails on a
-`[string[]]` parameter that neither takes the remaining arguments nor is split on a comma by a
-statement of its script. A function's param block is not read.
+`scripts/param-check.ps1` reads the param block of each script in a directory, or of a script
+given alone, `-Path` taking several as a comma list, and fails on a `[string[]]` parameter that
+neither takes the remaining arguments nor is split on a comma by a statement of its script. A
+function's param block is not read.
 
     pwsh -File scripts/param-check.ps1 scripts
 
-`scripts/check.ps1` runs it on `scripts/`. It reads that a split exists, not that it runs before
-the parameter is used; the rest it cannot see is in its header. `-SelfTest` proves it can fail.
+`scripts/check.ps1` runs it on `scripts/`, and before a push on the changed scripts alone (#550). It
+reads that a split exists, not that it runs before the parameter is used; the rest it cannot see is
+in its header. `-SelfTest` proves it can fail.
 
 ## Checking that a variable is spelt one way
 
 PowerShell variable names ignore case, so `$KEYWORD` and `$keyword` are one variable (#285).
-`scripts/variable-case-check.ps1` reads each script in a directory, `-Path`, and fails on a scope
+`scripts/variable-case-check.ps1` reads each script in a directory, or a script given alone,
+`-Path` taking several as a comma list, and fails on a scope
 that spells one variable two ways, naming both and the first line of each. A scope is the script,
 a function, a scriptblock or a trap's body, with its own parameters; a block handed to
 `ForEach-Object` or `Where-Object`, but not with `-Parallel`, is read in the scope around it, as
@@ -772,7 +775,8 @@ PowerShell runs it there.
 
     pwsh -File scripts/variable-case-check.ps1 scripts
 
-`scripts/check.ps1` runs it on `scripts/`. It cannot see a variable reached through
+`scripts/check.ps1` runs it on `scripts/`, and before a push on the changed scripts alone
+(#550). It cannot see a variable reached through
 `Get-Variable` or a string, nor a dot-sourced file's; the rest is in its header. `-SelfTest`
 proves it can fail.
 
@@ -942,10 +946,10 @@ the index when only the index differs from that one (#426); no self-test when th
 only in whitespace between a script's tokens (#405), when the parse and the width check still run;
 and, when only scripts and Markdown changed, only the changed scripts' own self-tests, with the
 rest of the check, leaving to CI those of the scripts whose code names a changed file, in turn,
-which it names (#427, #539). With no record, it compares the tree with `origin/main` instead, and
-with no `origin/main` either it runs the whole check (#539). CI runs every self-test but those
-that need the game.
-What it cannot see is in its header.
+which it names (#427, #539), and running the four checks over `scripts/` on the changed scripts
+alone, so a finding in a script not changed waits for CI (#550). With no record, it compares the
+tree with `origin/main` instead, and with no `origin/main` either it runs the whole check (#539). CI
+runs every self-test but those that need the game. What it cannot see is in its header.
 
     pwsh -File scripts/check.ps1
 

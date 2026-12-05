@@ -1,8 +1,8 @@
 <#
 .SYNOPSIS
-    Reads each script in a directory and fails on a scope that spells one variable two ways that
-    differ only in case. Exit 0 means that in every *.ps1 there, each scope spells each of its
-    variables one way.
+    Reads each script in the directories and files it is given and fails on a scope that spells one
+    variable two ways that differ only in case. Exit 0 means that in every *.ps1 read, each scope
+    spells each of its variables one way.
 
 .DESCRIPTION
     WHY (grado-factorio-tools#285). PowerShell variable names ignore case, so $KEYWORD and $keyword
@@ -20,8 +20,10 @@
     there (Truls, 2026-10-28, on #285); but not with -Parallel, which runs it in a runspace of its
     own. A name with a scope or drive qualifier, as $script:x, $env:x, $global:x or $using:x, is
     outside the rule. Two spellings in one scope fail, naming the script, each spelling and the
-    first line it stands on. A script that does not parse fails, named as such, and so does a -Path
-    that holds no *.ps1. Only the scripts in -Path are read, not those in its subdirectories.
+    first line it stands on. A script that does not parse fails, named as such, and so does each
+    -Path that holds no *.ps1, beside others that do. Only the scripts -Path names are read: those
+    in a directory, not in its subdirectories, and a file that is one, read alone, as check.ps1
+    gives it a push's changed scripts (#550).
 
     WHAT IT CANNOT SEE. A variable reached through Get-Variable, Set-Variable or a string. A
     dot-sourced file's variables, which join the caller's scope. Any other scriptblock that runs in
@@ -32,7 +34,7 @@
     automatic variable spelt two ways, as $True and $true, fails like any other.
 
 .PARAMETER Path
-    The directory whose scripts are read.
+    The directories whose scripts are read, and scripts read alone; a comma list.
 
 .PARAMETER SelfTest
     Run the cases that hold the check to what this header says, naming each as it runs.
@@ -44,12 +46,14 @@
 #Requires -Version 7
 [CmdletBinding(DefaultParameterSetName = 'Path')]
 param(
-    [Parameter(ParameterSetName = 'Path', Mandatory, Position = 0)] [string] $Path,
+    [Parameter(ParameterSetName = 'Path', Mandatory, Position = 0)] [string[]] $Path,
     [Parameter(ParameterSetName = 'SelfTest', Mandatory)] [switch] $SelfTest
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# A list handed through pwsh -File arrives as one string.
+if ($Path) { $Path = @($Path | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
 
 # The commands, and their aliases, whose scriptblock runs in the caller's scope (Truls, on #285).
 $CALLER_SCOPE_COMMANDS = @('ForEach-Object', '%', 'foreach', 'Where-Object', '?', 'where')
@@ -123,6 +127,18 @@ function Get-CaseClash {
         foreach ($spellings in $variable.get_Values()) {
             if ($spellings.get_Count() -gt 1) { @{ Spellings = @($spellings.GetEnumerator() | Sort-Object Value, Key | ForEach-Object { @{ Name = $_.Key; Line = $_.Value } }) } }
         }
+    }
+}
+
+function Get-PathScript {
+    <#  The scripts each of $Path names, in the order given, each once: of a folder, its *.ps1 by
+        name, not its subdirectories'; a file, where it is a *.ps1.  #>
+    param([Parameter(Mandatory)] [string[]] $Path)
+    $seen = [System.Collections.Generic.HashSet[string]]::new()
+    foreach ($p in $Path) {
+        $these = @(if (Test-Path -LiteralPath $p -PathType Container) { Get-ChildItem -LiteralPath $p -Filter *.ps1 -File | Sort-Object Name }
+            elseif (Test-Path -LiteralPath $p -PathType Leaf) { Get-Item -LiteralPath $p | Where-Object Extension -eq '.ps1' })
+        foreach ($f in $these) { if ($seen.Add($f.FullName)) { $f } }
     }
 }
 
@@ -216,6 +232,18 @@ function Invoke-SelfTest {
             Write-Host ($passed.Text.TrimEnd() -replace '(?m)^', '    ')
             $refused.Code -eq 1 -and $refused.Text -match '(?m)^variable-case-check: clash\.ps1 spells one variable 2 ways: \$Out at line 1, \$out at line 2' -and
                 $refused.Text -match '(?m)^FAILED - variable-case-check: 1 ' -and $passed.Code -eq 0 -and $passed.Text -match '(?m)^OK - variable-case-check: 1 script\(s\)' } }
+        @{ Name = 'given two paths as pwsh -File hands them, a file and then a folder, it reads both, and a path with no *.ps1 beside one that has fails, named (#550)'; Test = {
+            $file = Join-Path $temp 'first.ps1'; $folder = Join-Path $temp 'second'
+            New-Item -ItemType Directory -Path $folder -Force | Out-Null
+            Set-Content -LiteralPath $file -Value "`$out = 1`n`$out"
+            Set-Content -LiteralPath (Join-Path $folder 'clash.ps1') -Value "`$Out = 1`n`$out = 2"
+            $both = & $run "$file,$folder"
+            $beside = & $run "$file,$(Join-Path $temp 'no-such')"
+            Write-Host ($both.Text.TrimEnd() -replace '(?m)^', '    ')
+            Write-Host ($beside.Text.TrimEnd() -replace '(?m)^', '    ')
+            $both.Code -eq 1 -and $both.Text -match '(?m)^variable-case-check: clash\.ps1 spells one variable 2 ways' -and
+                $both.Text -match '(?m)^FAILED - variable-case-check: 1 variable\(s\) in 2 script\(s\)' -and
+                $beside.Code -eq 1 -and $beside.Text -match '(?m)^FAILED - variable-case-check: no \*\.ps1 in .*no-such\.' } }
         @{ Name = 'a script that does not parse fails, named as such, and so does a directory with no script in it'; Test = {
             $broken = Join-Path $temp 'broken'; $empty = Join-Path $temp 'empty'
             New-Item -ItemType Directory -Path $broken, $empty -Force | Out-Null
@@ -248,9 +276,14 @@ function Invoke-SelfTest {
 
 if ($SelfTest) { Invoke-SelfTest }
 
-$scripts = @(Get-ChildItem -LiteralPath $Path -Filter *.ps1 -File | Sort-Object Name)
-# A path that holds no script must not pass for having had nothing to read.
-if (-not $scripts) { Write-Host "FAILED - variable-case-check: no *.ps1 in $Path."; exit 1 }
+$scripts = @(Get-PathScript -Path $Path)
+# A path that holds no script must not pass for having had nothing to read, beside one that does
+# (#550).
+$holdsNone = @($Path | Where-Object { -not @(Get-PathScript -Path $_).Count })
+if ($holdsNone.Count) {
+    foreach ($p in $holdsNone) { Write-Host "FAILED - variable-case-check: no *.ps1 in $p." }
+    exit 1
+}
 $clashes = 0
 foreach ($s in $scripts) {
     foreach ($clash in @(Get-CaseClash $s.FullName)) {
