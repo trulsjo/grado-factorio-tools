@@ -52,10 +52,10 @@ values and its own steps. The evidence is in [code-review-evidence.md](code-revi
   on a ticket it closes asks is a finding scored 80**, in either lane, shown by a read of the
   change or an input that was run, unless the pull request cites Truls's comment allowing it.
 - **A pull request that closes a ticket while its own evidence shows the goal that ticket's body
-  states unmet is a finding scored 80**, in either lane, even with every acceptance criterion
-  met, shown by a read of the body and the ticket. Any one of three fixes settles it: `Refs #N`
-  in place of `Closes #N`; a follow-up ticket under the closed one, named in the pull request; or
-  the pull request saying why the goal no longer holds.
+  states as its own, not a parent's it names, unmet is a finding scored 80**, in either lane, even
+  with every acceptance criterion met, shown by a read of the body and the ticket. Any one of
+  three fixes settles it: `Refs #N` in place of `Closes #N`; a follow-up ticket under the closed
+  one, named in the pull request; or the pull request saying why the goal no longer holds.
 - **A pushed commit is not rewritten, with one exception**: a finding about the tip commit's
   body may be fixed by one amend and one force-push, on the session's own branch, its pull
   request unmerged, before any fix commit makes it no longer the tip. The outcome names the
