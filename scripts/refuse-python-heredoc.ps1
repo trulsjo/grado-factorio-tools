@@ -196,10 +196,10 @@ if ($SelfTest) {
         $file = & $through 'python -I edit.py'
         $plain = & $through 'git status'
         $ok = $refused.Code -eq 2 -and $refused.Text -match 'Refused' -and $refused.Text -match 'Write tool' -and
-            $file.Code -eq 0 -and -not $file.Text.Trim() -and $plain.Code -eq 0 -and -not $plain.Text.Trim()
+            $refused.Text -match 'python -I -X utf8 <file>' -and $file.Code -eq 0 -and -not $file.Text.Trim() -and $plain.Code -eq 0 -and -not $plain.Text.Trim()
         if (-not $ok) { foreach ($r in $refused, $file, $plain) { Write-Host "    $($r.Code) $($r.Text)" } }
     }
-    Write-Host ("self-test {0}/{1}: the wired hook refuses Python from a heredoc with exit 2 and a reason, and passes a script file and a plain command -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
+    Write-Host ("self-test {0}/{1}: the wired hook refuses Python from a heredoc with exit 2 and a reason that names python -I -X utf8, and passes a script file and a plain command -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
     if (-not $ok) { $failures++ }
     # A tool call it cannot read: exit 1 and a line on stderr, not a refusal.
     $n++
@@ -259,9 +259,11 @@ catch {
 if ($refuse) {
     [Console]::Error.WriteLine(@"
 Refused: this command runs Python with its script read from a heredoc, which cannot be read
-back or run again. Write the script to a file with the Write tool and run python -I <file>, or
-make the change with the Edit tool. Write each regex and path as a raw string, r'...': in a
-string that is not raw, Python changes a backslash escape, from a file as from a heredoc.
+back or run again. Write the script to a file with the Write tool and run
+python -I -X utf8 <file>, or make the change with the Edit tool. -X utf8 keeps Python in UTF-8
+mode, as -I ignores every PYTHON* variable, PYTHONUTF8 among them. Write each regex and path as a
+raw string, r'...': in a string that is not raw, Python changes a backslash escape, from a file
+as from a heredoc.
 "@)
     exit 2
 }
