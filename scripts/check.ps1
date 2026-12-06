@@ -825,11 +825,15 @@ function Set-SubsetStart {
     $Start.Plan = Get-RunPlan -Steps $lint.Steps -SelfTests $run -NoGameCases $runNoGame
     $with = { param([string[]] $names, [string[]] $noGame) @($names | ForEach-Object { "$_ ($($Subset.Why[$_]))" }) + @($noGame | ForEach-Object { "$_ -NoGame ($($Subset.Why[$_]))" }) }
     $list = { param([object[]] $items) if (@($items | Where-Object { $_ }).Count) { $items -join ', ' } else { 'none' } }
+    # What waits for CI, only where a step reads the changed scripts alone (PR #556's review).
+    $alone = if (@($lint.Linted).Count) {
+        " read the changed scripts alone, not the folder, so a finding in a script not changed waits for CI: $(& $list $lint.Linted), over " +
+            "$(& $list $lint.Files); read the folder instead: "
+    } else { ' read the folder: ' }
     $Start.Notice = "check: since $Since only scripts and Markdown changed: $(& $list $Paths). The self-tests run are each changed script's own: " +
         "$(& $list (& $with $run $runNoGame)). Left to CI, each naming a changed file, in turn: $(& $list (& $with $left $leftNoGame)). " +
-        "Not run, as no changed file reaches it: $(& $list $Start.Skipped). The checks that judge a script by its own text read the changed " +
-        "scripts alone, not the folder, so a finding in a script not changed waits for CI: $(& $list $lint.Linted), over $(& $list $lint.Files); " +
-        "read the folder instead: $(& $list $lint.Whole); not run: $(& $list $lint.Unlinted). The rest runs."
+        "Not run, as no changed file reaches it: $(& $list $Start.Skipped). The checks that judge a script by its own text$alone" +
+        "$(& $list $lint.Whole); not run: $(& $list $lint.Unlinted). The rest runs."
     $total = @($SelfTests).Count + @($NoGameCases).Count
     $Start.Pass = "OK - check passed, with $(@($Start.Subset).Count) of $total self-tests run, the changed scripts' own: only scripts and Markdown changed since " +
         "$SincePass, and CI runs every one. Never run here, because each needs the game: -SelfTest of $($NEEDS_GAME -join ', ')."
@@ -1640,7 +1644,8 @@ if ($SelfTest) {
                     @($both.Unlinted).Count -eq 0 -and $both.Notice -clike '*over scripts/plain.ps1, scripts/strict.ps1; read the folder instead: none; not run: none. The rest runs.' -and
                     (& $given $comma.Plan) -ceq $folder -and @($comma.Linted).Count -eq 0 -and @($comma.Unlinted).Count -eq 0 -and
                     ($comma.Whole -join '|') -ceq (($folder -replace ' scripts(?=\||$)', '') -replace '(?<=ps1)(?=\||$)', ' (a changed script''s name holds a comma)') -and
-                    $comma.Notice -clike '*waits for CI: none, over scripts/a,b.ps1, scripts/plain.ps1; read the folder instead: param-check.ps1 (a changed script''s name holds a comma), *; not run: none. The rest runs.' -and
+                    $comma.Notice -clike '*The checks that judge a script by its own text read the folder: param-check.ps1 (a changed script''s name holds a comma), *; not run: none. The rest runs.' -and
+                    $comma.Notice -cnotlike '*waits for CI:*' -and
                     (& $given $own.Plan) -ceq 'param-check.ps1 scripts|variable-case-check.ps1 scripts/param-check.ps1|help-check.ps1 scripts/param-check.ps1' -and
                     ($own.Whole -join '|') -ceq 'param-check.ps1 (its own script changed)' -and
                     $own.Notice -clike '*waits for CI: variable-case-check.ps1, help-check.ps1, over scripts/param-check.ps1; read the folder instead: param-check.ps1 (its own script changed); not run: strict-list-check.ps1 (none of the changed scripts sets strict mode). The rest runs.' -and
