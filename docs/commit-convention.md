@@ -77,11 +77,11 @@ blind to*.
 U+2060, on any line of the message, the subject included, and in a pull request's title (#562).
 Each reads as nothing, so only a close reader finds it, and a commit below the tip keeps it on
 `main`: on PR #522 a U+FEFF typed as a regex escape landed as the character itself in `23796ec`'s
-message, and no check saw it (#530). Allowed are U+200D, the joiner inside an emoji, and U+FE0F,
-the variation selector in ♻️, which is no Cf. U+FEFF is refused as the first character too: a
-message file saved with a byte-order mark passes, as the check takes the mark off when it reads
-the file, and a title or a stored commit holds none (Truls, 2026-12-06, on #562). The check reads
-a format character by `scripts/format-character-lib.ps1`.
+message, and no check saw it (#530). Allowed are U+200D, the joiner inside an emoji, only between
+two characters outside ASCII, and U+FE0F, the variation selector in ♻️, which is no Cf. U+FEFF is
+refused as the first character too: a message file saved with a byte-order mark passes, as the
+check takes the mark off when it reads the file, and a title or a stored commit holds none (Truls,
+2026-12-06, on #562). The check reads a format character by `scripts/format-character-lib.ps1`.
 
 ## Citing a ticket
 

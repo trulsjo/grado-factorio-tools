@@ -11,10 +11,11 @@
     THE READING. Find-FormatCharacter -Line <lines> returns, for each character of Unicode category
     Cf on any line, its Line and Column, both from 1, and its CodePoint written as `U+FEFF`, in the
     lines' order. U+FEFF, U+200B to U+200F and U+2060 are Cf. Allowed: U+200D, the zero-width joiner
-    an emoji is made with, as in the rainbow flag; and U+FE0F, the variation selector in ♻️, ⚡️ and
-    ⏪️, which is no Cf and is named so that a later widening keeps it. U+FEFF is refused wherever it
-    stands, first too: a file's byte-order mark is taken off by the reader before this runs, so one
-    left first is a character, not a mark (Truls, 2026-12-06, PR #566's review, B route 1).
+    an emoji is made with, as in the rainbow flag, only between two characters outside ASCII
+    (Truls, 2026-12-06, PR #566's review, F route 2); and U+FE0F, the variation selector in ♻️, ⚡️
+    and ⏪️, which is no Cf and is named so that a later widening keeps it. U+FEFF is refused
+    wherever it stands, first too: a reader takes a file's byte-order mark off before this runs, so
+    one left first is a character, not a mark (Truls, 2026-12-06, PR #566's review, B route 1).
 
     The text is read by whole character, a Rune, so a format character outside the Basic
     Multilingual Plane is seen too: a tag character, as U+E0067, and the musical formatting
@@ -37,17 +38,27 @@ function Find-FormatCharacter {
         # Whether the characters since the last U+1F3F4, the black flag, are all tags: those of a
         # subdivision flag, as England's, are allowed.
         $inFlag = $false
+        # The code point before, -1 at the line's start.
+        $prev = -1
         while ($at -lt $text.Length) {
             $rune = [Text.Rune]::ReplacementChar
             # A lone surrogate is no character: it is stepped over as one code unit.
-            if (-not [Text.Rune]::TryGetRuneAt($text, $at, [ref] $rune)) { $at++; $inFlag = $false; continue }
+            if (-not [Text.Rune]::TryGetRuneAt($text, $at, [ref] $rune)) { $at++; $inFlag = $false; $prev = -1; continue }
             $cp = $rune.Value
             $isTag = $cp -ge 0xE0020 -and $cp -le 0xE007F
-            $allowed = $cp -eq 0x200D -or ($isTag -and $inFlag)
+            # The joiner only between two characters outside ASCII, as inside an emoji.
+            $joins = $false
+            if ($cp -eq 0x200D -and $prev -gt 0x7F) {
+                $next = [Text.Rune]::ReplacementChar
+                $after = $at + $rune.Utf16SequenceLength
+                $joins = $after -lt $text.Length -and [Text.Rune]::TryGetRuneAt($text, $after, [ref] $next) -and $next.Value -gt 0x7F
+            }
+            $allowed = $joins -or ($isTag -and $inFlag)
             if (-not $allowed -and [Text.Rune]::GetUnicodeCategory($rune) -eq $format) {
                 [pscustomobject] @{ Line = $i + 1; Column = $at + 1; CodePoint = 'U+{0:X4}' -f $cp }
             }
             $inFlag = $cp -eq 0x1F3F4 -or ($isTag -and $inFlag)
+            $prev = $cp
             $at += $rune.Utf16SequenceLength
         }
     }
