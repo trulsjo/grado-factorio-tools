@@ -170,7 +170,8 @@ A gate that overstates its coverage is worse than no gate, so:
   author's and is measured. Lines from a scissors line written with that character down are
   skipped too. Git keeps comment lines when it does not strip them, as in `git commit -F` with no
   editor, so there a comment line is stored that the check did not read
-  (grado-factorio-tools#145).
+  (grado-factorio-tools#145). One rule reads it all the same: with `-Range`, a stored message is
+  read whole for a format character, every line git kept (#562).
 - **This page.** The type table and the situational list are literals in `scripts/commit-check.ps1`,
   and the script's header restates several of these rules in prose — so this convention has three
   homes, not two, and none is compared against another. Deliberate, and reasoned in

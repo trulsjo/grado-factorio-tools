@@ -50,8 +50,10 @@
                 emoji, only between two characters outside ASCII; and U+FE0F, the variation
                 selector in ♻️, which is no Cf. U+FEFF is refused first too: a message file's
                 byte-order mark is taken off as it is read, and a title or a stored commit holds
-                none. The reading is format-character-lib.ps1's, by whole character and by code
-                point, never a culture comparison, which skips U+FEFF.
+                none. With -Range the stored message is read whole, comment and scissors lines
+                too, which a commit made with --cleanup=verbatim keeps on main; the line it names
+                counts them. The reading is format-character-lib.ps1's, by whole character and
+                by code point, never a culture comparison, which skips U+FEFF.
       scope     Only with -ScopeFile: the scope has to be one the file lists. A commit on
                 grado-factorio-tools#53 used `load-harness`, which that repository does not
                 list, and nothing said so. A message with no scope still passes.
@@ -303,8 +305,9 @@ function Test-Wrappable([string] $line) {
 .SYNOPSIS
     Every rule broken by one message, as a list of sentences. An empty list means it passes. $listed
     is the vocabulary to hold the scope to, or nothing; $isTitle reads $raw as a pull request title.
+    $isStored reads $raw as a commit git has stored, whose every line is kept on main.
 #>
-function Test-CommitMessage([string[]] $raw, [string[]] $listed = $SCOPES, [bool] $isTitle = $false, [string] $comment = '#') {
+function Test-CommitMessage([string[]] $raw, [string[]] $listed = $SCOPES, [bool] $isTitle = $false, [string] $comment = '#', [bool] $isStored = $false) {
     $bad   = [System.Collections.Generic.List[string]]::new()
     $lines = Get-MessageLines $raw $comment
 
@@ -326,8 +329,10 @@ function Test-CommitMessage([string[]] $raw, [string[]] $listed = $SCOPES, [bool
     }
 
     # A format character reads as nothing, so only a close reader finds it, and a commit below the
-    # tip keeps it on main for good (#562). Every line, as for a closing keyword.
-    foreach ($found in Find-FormatCharacter -Line $lines) {
+    # tip keeps it on main for good (#562). Every line, as for a closing keyword; in a stored
+    # message every line git kept, a comment line too, which a verbatim commit keeps (PR #566's
+    # review, E).
+    foreach ($found in Find-FormatCharacter -Line ($isStored ? $raw : $lines)) {
         $bad.Add(("line $($found.Line), column $($found.Column) holds $($found.CodePoint), a format character " +
             '(Unicode category Cf) that reads as nothing: delete it'))
     }
@@ -689,10 +694,17 @@ if ($SelfTest) {
         [IO.File]::WriteAllText($msgFile, "🐛 fix(repo): end on a format character`n`n$([char] 0x200B)`n")
         git -C $repo -c user.name=t -c user.email=t@t commit --quiet --allow-empty --cleanup=verbatim -F $msgFile
         $cfLast = & $run @('-Range', 'HEAD~1..HEAD')
+        # And one kept verbatim whose comment line holds it: git keeps that line, so the stored
+        # message is read whole (PR #566's review, E).
+        [IO.File]::WriteAllText($msgFile, "🐛 fix(repo): a comment kept verbatim`n`nBody.`n# a no$([char] 0x200B)te`n")
+        git -C $repo -c user.name=t -c user.email=t@t commit --quiet --allow-empty --cleanup=verbatim -F $msgFile
+        $cfComment = & $run @('-Range', 'HEAD~1..HEAD')
         $wrong = if ($cf.Code -ne 1 -or $cf.Out -notmatch 'line 3, column 8 holds U\+FEFF') {
             "-Range over a commit with U+FEFF in its body exited $($cf.Code) (want 1, naming line 3, column 8): $($cf.Out.Trim())"
         } elseif ($cfLast.Code -ne 1 -or $cfLast.Out -notmatch 'line 3, column 1 holds U\+200B') {
             "-Range over a commit whose last line is U+200B alone exited $($cfLast.Code) (want 1, naming line 3, column 1): $($cfLast.Out.Trim())"
+        } elseif ($cfComment.Code -ne 1 -or $cfComment.Out -notmatch 'line 4, column 7 holds U\+200B') {
+            "-Range over a verbatim commit with U+200B on a # line exited $($cfComment.Code) (want 1, naming line 4, column 7): $($cfComment.Out.Trim())"
         } elseif ($ranged.Code -ne 1 -or $ranged.Out -notmatch 'line 3 holds the closing keyword "Fixes #4"') {
             "-Range over a commit with a Fixes footer exited $($ranged.Code) (want 1, naming line 3): $($ranged.Out.Trim())"
         } elseif ($titled.Code -ne 1 -or $titled.Out -notmatch 'line 1 holds the closing keyword "resolves #6"') {
@@ -764,7 +776,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Range') {
     $bad = 0
     foreach ($sha in $shas) {
         $raw = @(& git log -1 --format=%B $sha) -join "`n" -split "`n"
-        $problems = Test-CommitMessage $raw $SCOPES $false $comment
+        $problems = Test-CommitMessage $raw $SCOPES $false $comment $true
         if ($problems.Count) {
             $bad++
             $subject = (& git log -1 --format=%s $sha)
