@@ -261,7 +261,7 @@ function Invoke-SelfTest {
             Write-Host ($twice.Text.TrimEnd() -replace '(?m)^', '    ')
             $text.Code -eq 1 -and $text.Text -match '(?m)^FAILED - variable-case-check: no \*\.ps1 in .*notes\.txt\.' -and
                 $twice.Code -eq 1 -and $twice.Text -match '(?m)^FAILED - variable-case-check: 1 variable\(s\) in 1 script\(s\)' } }
-        @{ Name = 'one script named twice in two cases is read once on Windows, where the folder holds one file; on Linux two files so named are each read (PR #556''s review)'; Test = {
+        @{ Name = 'one script named twice in two cases is read once on Windows and as two scripts elsewhere, by platform, not by file system (PR #556''s review)'; Test = {
             $cased = Join-Path $temp 'cased'
             New-Item -ItemType Directory -Path $cased -Force | Out-Null
             Set-Content -LiteralPath (Join-Path $cased 'clash.ps1') -Value "`$Out = 1`n`$out = 2"
