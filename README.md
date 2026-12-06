@@ -759,7 +759,8 @@ function's param block is not read.
 
     pwsh -File scripts/param-check.ps1 scripts
 
-`scripts/check.ps1` runs it on `scripts/`, and before a push on the changed scripts alone (#550). It
+`scripts/check.ps1` runs it on `scripts/`, and before a push on the changed scripts alone but on the
+two pushes [Checking this repository](#checking-this-repository) names (#550). It
 reads that a split exists, not that it runs before the parameter is used; the rest it cannot see is
 in its header. `-SelfTest` proves it can fail.
 
@@ -775,10 +776,10 @@ PowerShell runs it there.
 
     pwsh -File scripts/variable-case-check.ps1 scripts
 
-`scripts/check.ps1` runs it on `scripts/`, and before a push on the changed scripts alone
-(#550). It cannot see a variable reached through
-`Get-Variable` or a string, nor a dot-sourced file's; the rest is in its header. `-SelfTest`
-proves it can fail.
+`scripts/check.ps1` runs it on `scripts/`, and before a push on the changed scripts alone but on the
+two pushes [Checking this repository](#checking-this-repository) names (#550). It cannot see a
+variable reached through `Get-Variable` or a string, nor a dot-sourced file's; the rest is in its
+header. `-SelfTest` proves it can fail.
 
 ## Checking strict-mode reads of a command result
 
@@ -947,7 +948,10 @@ only in whitespace between a script's tokens (#405), when the parse and the widt
 and, when only scripts and Markdown changed, only the changed scripts' own self-tests, with the
 rest of the check, leaving to CI those of the scripts whose code names a changed file, in turn,
 which it names (#427, #539), and running the four checks over `scripts/` on the changed scripts
-alone, so a finding in a script not changed waits for CI (#550). With no record, it compares the
+alone, so a finding in a script not changed waits for CI (#550). Two pushes give the folder
+instead: one where a changed script's name holds a comma, which the list cannot carry, gives it to
+all four, and one that changes one of the four's own script gives it to that one, as a changed
+rule judges every script anew. With no record, it compares the
 tree with `origin/main` instead, and with no `origin/main` either it runs the whole check (#539). CI
 runs every self-test but those that need the game. What it cannot see is in its header.
 
