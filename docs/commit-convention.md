@@ -82,8 +82,8 @@ two characters outside ASCII, and U+FE0F, the variation selector in ♻️, whic
 refused as the first character too (Truls, 2026-12-06, on #562), and so is a message file that
 opens with a UTF-8 byte-order mark, EF BB BF: the check takes the mark off when it reads the file,
 but git stores it as the message's first character, U+FEFF, which `-Range` then refuses (Truls,
-2026-12-07, PR #566's review, J). The check reads a format character by
-`scripts/format-character-lib.ps1`.
+2026-12-07, PR #566's review, J). The check reads a format character as `scripts/pr-body-check.ps1`
+reads one in a body, from `scripts/format-character-lib.ps1`.
 
 ## Citing a ticket
 
