@@ -61,9 +61,11 @@
     which is no Cf. U+FEFF is refused first too: Get-Content takes a file's byte-order mark off
     before this reads it, so a file saved with one passes, and a U+FEFF left first is a character
     (Truls, 2026-12-06, PR #567's review, A). The reading is format-character-lib.ps1's, which
-    commit-check.ps1 loads too (#562); its match is a regex, so ordinal, never a culture
-    comparison, which skips U+FEFF. It cannot see a format character outside the Basic
-    Multilingual Plane, as the tag characters of a subdivision flag.
+    commit-check.ps1 loads too (#562), by whole character and by code point, never a culture
+    comparison, which skips U+FEFF. So a format character outside the Basic Multilingual Plane is
+    seen too, as U+E0067, but for the tags of a subdivision flag after U+1F3F4 (Truls, 2026-12-06,
+    PR #567's review, B). The passing report says "No line holds a format character this rule
+    refuses.", as an allowed one may stand there.
 
     THE PR TEMPLATE'S THREE HEADINGS (grado-factorio-tools#171). Truls ruled on 2026-10-19, in
     grado-factorio-modpack#320, that a pull request body carries the `mattpocock-skills:pr`
@@ -835,7 +837,20 @@ function Invoke-SelfTest {
             $refused.Code -eq 1 -and $refused.Text -match '(?m)^pr-body-check: line 5, column 8 holds U\+FEFF, a format character' -and
                 $refused.Text -match '(?m)^FAILED - pr-body-check: .*1 format character\(s\)' -and
                 $fragment.Code -eq 1 -and $fragment.Text -match '(?m)^pr-body-check: line 5, column 8 holds U\+FEFF' -and
-                $passed.Code -eq 0 -and $passed.Text -match 'No line holds a format character\.' } }
+                $passed.Code -eq 0 -and $passed.Text -match 'No line holds a format character this rule refuses\.' } }
+        # Outside the Basic Multilingual Plane (Truls, 2026-12-06, PR #567's review, B): a tag
+        # character refused, and England's flag, whose tags follow U+1F3F4, passing.
+        @{ Name = 'a body holding U+E0067 fails naming line 5, column 6; one holding England''s flag passes (PR #567''s review, B)'; Test = {
+            $file = Join-Path $temp 'format-tag.md'
+            $utf8 = [Text.UTF8Encoding]::new($false)
+            [IO.File]::WriteAllText($file, "## Summary`n`n    a visual`n`nA tag$([char]::ConvertFromUtf32(0xE0067)) here.`n`n$marked`n", $utf8)
+            $tag = & $run @($file)
+            $england = -join (0x1F3F4, 0xE0067, 0xE0062, 0xE0065, 0xE006E, 0xE0067, 0xE007F | ForEach-Object { [char]::ConvertFromUtf32($_) })
+            [IO.File]::WriteAllText($file, "## Summary`n`n    a visual`n`nA flag, $england, in a body.`n`n$marked`n", $utf8)
+            $flag = & $run @($file)
+            ($tag, $flag) | ForEach-Object { Write-Host ($_.Text.TrimEnd() -replace '(?m)^', '    ') }
+            $tag.Code -eq 1 -and $tag.Text -match '(?m)^pr-body-check: line 5, column 6 holds U\+E0067, a format character' -and
+                $flag.Code -eq 0 } }
         @{ Name = 'the three headings in order pass, with other sections before, between and after them, trailing whitespace, and CRLF line endings (whose carriage return the trim takes)'; Test = {
             $lf = @(Get-HeadingProblem "Closes #1`n`n## Why`n`n## Summary`n`nA change.`n`n## Notes`n`n## Evidence  `n`nRun.`n`n## Merge Danger`t`n`nNone.`n`n## Review`n")
             $crlf = @(Get-HeadingProblem "## Summary`r`n`r`n## Evidence`r`n`r`n## Merge Danger`r`n")
@@ -1312,5 +1327,5 @@ $cited = if ($CiteSiblings) { ' Each statement about a sibling carries a commit 
 $drawn = if ($RequireSummaryVisual -and -not $Fragment) { ' ## Summary holds a visual.' } else { '' }
 $short = if ($MaxLineLength) { " No prose line is over $MaxLineLength characters." } else { '' }
 $template = if ($Fragment) { '' } else { ", and the pr template's three headings stand once each, in order, with ## Evidence and ## Merge Danger each carrying its markers" }
-Write-Host "OK - pr-body-check: $($read.On) word(s) of the body name a commit, each on $Main$(if ($Fragment) { ', and' } else { ',' }) no closing keyword stands outside a Closes #N line$template.$drawn$cited$short$unchecked No line holds a format character."
+Write-Host "OK - pr-body-check: $($read.On) word(s) of the body name a commit, each on $Main$(if ($Fragment) { ', and' } else { ',' }) no closing keyword stands outside a Closes #N line$template.$drawn$cited$short$unchecked No line holds a format character this rule refuses."
 exit 0
