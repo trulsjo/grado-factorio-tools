@@ -303,15 +303,18 @@
     holds. The run's other blocks, Scripts, Step, Readme and Markdown, with their call of each loop
     and of Get-ReadmeProblem with this folder, this README and this script's lists, are not run, nor
     its run of param-check.ps1, variable-case-check.ps1, help-check.ps1 and strict-list-check.ps1
-    over this folder: a run that stopped making a call, or passed it a list less, would still pass.
-    Nor is the main block's handing of $runBlocks to Invoke-RunPlan, its reading of the record for
-    -SkipIfPassed, its handing of that switch, the tree and the record to Get-RunBase, and of the
-    base that returns to Get-RunStart as -Base, its exit where Get-RunStart says skip, its call of
-    Complete-Run, or its exit with the code that returns: the cases hold the record, the base, the
-    skip and the code, not that the run reads the one, hands on the base or exits with the others
-    (PR #549's review, finding N). Needs git, and sh, as Git for Windows has it, and no game. Two
-    cases read beside scripts/, the glossary step's glossary-left.txt and the hook: run from a copy
-    of scripts/ alone, as a pin's, they fail.
+    over this folder or the changed scripts: a run that stopped making a call, or passed it a list
+    less, would still pass. The #550 case reads each of those four steps in the plan Get-RunStart
+    gives, with its Args, not what Invoke-RunPlan hands the linter: a dispatch that handed a step
+    other Args than its plan's would still pass (PR #556's review). Nor is the main block's handing
+    of $runBlocks to Invoke-RunPlan, its reading of the record for -SkipIfPassed, its handing of
+    that switch, the tree and the record to Get-RunBase, and of the base that returns to
+    Get-RunStart as -Base, its exit where Get-RunStart says skip, its call of Complete-Run, or its
+    exit with the code that returns: the cases hold the record, the base, the skip and the code, not
+    that the run reads the one, hands on the base or exits with the others (PR #549's review,
+    finding N). Needs git, and sh, as Git for Windows has it, and no game. Two cases read beside
+    scripts/, the glossary step's glossary-left.txt and the hook: run from a copy of scripts/ alone,
+    as a pin's, they fail.
 
 .EXAMPLE
     pwsh -File scripts/check.ps1
