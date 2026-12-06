@@ -131,10 +131,11 @@ function Get-CaseClash {
 }
 
 function Get-PathScript {
-    <#  The scripts each of $Path names, in the order given, each once: of a folder, its *.ps1 by
-        name, not its subdirectories'; a file, where it is a *.ps1.  #>
+    <#  The scripts each of $Path names, in the order given, each once, where Windows reads two
+        names that differ in case alone as one file: of a folder, its *.ps1 by name, not its
+        subdirectories'; a file, where it is a *.ps1.  #>
     param([Parameter(Mandatory)] [string[]] $Path)
-    $seen = [System.Collections.Generic.HashSet[string]]::new()
+    $seen = [System.Collections.Generic.HashSet[string]]::new($(if ($IsWindows) { [StringComparer]::OrdinalIgnoreCase } else { [StringComparer]::Ordinal }))
     foreach ($p in $Path) {
         $these = @(if (Test-Path -LiteralPath $p -PathType Container) { Get-ChildItem -LiteralPath $p -Filter *.ps1 -File | Sort-Object Name }
             elseif (Test-Path -LiteralPath $p -PathType Leaf) { Get-Item -LiteralPath $p | Where-Object Extension -eq '.ps1' })
@@ -256,6 +257,15 @@ function Invoke-SelfTest {
             Write-Host ($twice.Text.TrimEnd() -replace '(?m)^', '    ')
             $text.Code -eq 1 -and $text.Text -match '(?m)^FAILED - variable-case-check: no \*\.ps1 in .*notes\.txt\.' -and
                 $twice.Code -eq 1 -and $twice.Text -match '(?m)^FAILED - variable-case-check: 1 variable\(s\) in 1 script\(s\)' } }
+        @{ Name = 'one script named twice in two cases is read once on Windows, where the two are one file; elsewhere two files so named are each read (PR #556''s review)'; Test = {
+            $cased = Join-Path $temp 'cased'
+            New-Item -ItemType Directory -Path $cased -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $cased 'clash.ps1') -Value "`$Out = 1`n`$out = 2"
+            if (-not $IsWindows) { Set-Content -LiteralPath (Join-Path $cased 'CLASH.PS1') -Value "`$Out = 1`n`$out = 2" }
+            $got = & $run "$(Join-Path $cased 'clash.ps1'),$(Join-Path $cased 'CLASH.PS1')"
+            Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
+            $n = if ($IsWindows) { 1 } else { 2 }
+            $got.Code -eq 1 -and $got.Text -match "(?m)^FAILED - variable-case-check: $n variable\(s\) in $n script\(s\)" } }
         @{ Name = 'a script that does not parse fails, named as such, and so does a directory with no script in it'; Test = {
             $broken = Join-Path $temp 'broken'; $empty = Join-Path $temp 'empty'
             New-Item -ItemType Directory -Path $broken, $empty -Force | Out-Null
