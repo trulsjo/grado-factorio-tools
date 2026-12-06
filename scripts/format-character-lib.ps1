@@ -30,7 +30,9 @@ function Find-FormatCharacter {
     $pattern = "[\p{Cf}-[$([char] 0x200D)]]"
     for ($i = 0; $i -lt $Line.Count; $i++) {
         foreach ($m in [regex]::Matches($Line[$i], $pattern)) {
-            if ($i -eq 0 -and $m.Index -eq 0 -and $m.Value -ceq [string] [char] 0xFEFF) { continue }
+            # By code point: -ceq compares by culture, which skips every one of these, so U+200B
+            # -ceq U+FEFF holds.
+            if ($i -eq 0 -and $m.Index -eq 0 -and [int] $m.Value[0] -eq 0xFEFF) { continue }
             [pscustomobject] @{ Line = $i + 1; Column = $m.Index + 1; CodePoint = 'U+{0:X4}' -f [int] $m.Value[0] }
         }
     }
