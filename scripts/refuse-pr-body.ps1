@@ -6,7 +6,8 @@
     Exit 2 refuses the command before it runs, with the check's report or what to write instead on
     stderr; exit 0 lets it run, and means only that each body file this checked passed: a call with
     `--help` or `-h` is not checked. Exit 1 says on stderr that the command could not be checked, as
-    where the tool call cannot be read; the command still runs.
+    where the tool call cannot be read or hook-matcher.ps1, beside it, cannot be loaded; the
+    command still runs.
 
 .DESCRIPTION
     WHY (grado-factorio-tools#259). PR #252 was opened with a body the check failed. The session ran
@@ -130,8 +131,10 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 # ConvertFrom-GitBashPath, which refuse-git-discard.ps1 reads a path with too; and, for -SelfTest,
-# Get-HookWiring.
-. "$PSScriptRoot/hook-matcher.ps1"
+# Get-HookWiring. Loaded in a try, so that a missing or broken file is said as NOT checked below,
+# not lost in a bare error exit.
+$loadError = $null
+try { . "$PSScriptRoot/hook-matcher.ps1" } catch { $loadError = $_.Exception.Message }
 
 # The head of the pull request $Selector names, a number, an address or a branch, or with none
 # the current branch's, as gh names it from the current location; nothing where gh cannot.
@@ -343,7 +346,7 @@ if ($SelfTest) {
     )
     $failures = 0
     $n = 0
-    $total = $cases.Count + 6
+    $total = $cases.Count + 7
     # Run from elsewhere than -Cwd, so a relative path read against this process's location fails.
     Push-Location -LiteralPath $tmp
     foreach ($c in $cases) {
@@ -466,6 +469,16 @@ if ($SelfTest) {
     if (-not $ok) { Write-Host "    $LASTEXITCODE $unread" }
     Write-Host ("self-test {0}/{1}: a tool call it cannot read exits 1 and says it was not checked -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
     if (-not $ok) { $failures++ }
+    # A copy with no hook-matcher.ps1 beside it, on a call it would refuse: the same (#529's pull
+    # request).
+    $n++
+    $alone = New-Item -ItemType Directory -Path (Join-Path $tmp 'alone') -Force
+    Copy-Item -LiteralPath $PSCommandPath -Destination $alone
+    $lone = '{"tool_input":{"command":"gh pr create --body x"}}' | pwsh -NoProfile -File (Join-Path $alone (Split-Path $PSCommandPath -Leaf)) 2>&1 | Out-String
+    $ok = $LASTEXITCODE -eq 1 -and $lone -match '(?s)NOT checked.*hook-matcher\.ps1, beside this script, could not be loaded'
+    if (-not $ok) { Write-Host "    $LASTEXITCODE $lone" }
+    Write-Host ("self-test {0}/{1}: run from a copy with no hook-matcher.ps1 beside it, it exits 1 and says it was not checked, naming that file -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
+    if (-not $ok) { $failures++ }
     # Which tools the session starts that command for: the matchers of the entries that wire it.
     $n++
     $unstarted = @(if ($entry) { Get-UnstartedShellTool -Entry $entry })
@@ -507,6 +520,7 @@ if ($SelfTest) {
 }
 
 try {
+    if ($loadError) { throw "hook-matcher.ps1, beside this script, could not be loaded ($loadError)" }
     $call = [Console]::In.ReadToEnd() | ConvertFrom-Json
     $cwd = if ($call.PSObject.Properties['cwd'] -and $call.cwd) { [string] $call.cwd } else { (Get-Location).Path }
     $refusal = Get-PrBodyRefusal -Command ([string] $call.tool_input.command) -Cwd $cwd -CheckArgs @($CheckArgs | Where-Object { $_ })
