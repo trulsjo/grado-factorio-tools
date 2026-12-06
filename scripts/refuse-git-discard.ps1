@@ -42,9 +42,12 @@
 
     WHERE IT READS THE TREE. In the repository the command would run in: the call's `cwd`, moved by
     a `cd`, `Set-Location` or `pushd` earlier in the command to a literal path, and by each
-    `git -C <path>` the git call names. On Windows a Git Bash path there, `/c` or `/c/...`, is read
-    as `C:/...`, by hook-matcher.ps1's ConvertFrom-GitBashPath, as refuse-pr-body.ps1 reads a body
-    file's path (#529); elsewhere a path is read as written. The tree is read as it stands before
+    `git -C <path>` the git call names. On Windows, in a call the Bash tool makes, a Git Bash path
+    there, `/c` or `/c/...`, is read as `C:/...`, by hook-matcher.ps1's ConvertFrom-GitBashPath, as
+    refuse-pr-body.ps1 reads a body file's path (#529). In a call the PowerShell tool makes, or one
+    that names no tool, it is read as written, as pwsh reads it, so git finds no tree there and the
+    command is NOT checked (Truls, 2026-12-06, PR #564's review, finding A); elsewhere a path is
+    read as written. The tree is read as it stands before
     the command runs, so `git commit -am x && git switch main` on a dirty tree is refused: commit in
     one call and switch in the next. A git call in a compound, after `&&`, `||`, `;`, `|`, `&` or a
     newline, or inside parentheses or braces, is found, and so is one after the assignments that
@@ -61,12 +64,13 @@
     shell's, through a variable, or from a script or program that runs git itself. A directory
     reached through a variable, a substitution or a wildcard, and a `cd` in a subshell, read as if
     it lasted. Short options run together, as `git restore -SW`, and an option written `-bnew` or
-    `--create=x`. Both shells' quoting is read roughly: a word in double or single quotes is one
-    word with its quotes taken off, a backslash or backtick escapes the character after it, and
-    nothing is expanded. And whether a session hands a subagent's calls to the hook at all, which is
-    not measured. And whether the settings still reach it, unless -SelfTest is run on them: that
-    reads the wired command and the matchers of the entries that run it, and nothing else of the
-    settings.
+    `--create=x`. A Git Bash call that turns path conversion off, as `MSYS_NO_PATHCONV=1 git -C
+    /c/x ...`: git reads `/c/x` as written and fails, where this reads `C:/x`. Both shells' quoting
+    is read roughly: a word in double or single quotes is one word with its quotes taken off, a
+    backslash or backtick escapes the character after it, and nothing is expanded. And whether a
+    session hands a subagent's calls to the hook at all, which is not measured. And whether the
+    settings still reach it, unless -SelfTest is run on them: that reads the wired command and the
+    matchers of the entries that run it, and nothing else of the settings.
 
     TO CHECK IT, run the second example below.
 
@@ -76,15 +80,18 @@
     staged-only change counted as dirty; each let-through form let through on a dirty tree;
     `git clean` refused with an untracked file and let through without, and with `-x` or `-X`
     refused with an ignored file alone; a stash with a redirection refused; a form inside a compound
-    found; `git -C` and a `cd` moving where the tree is read, and on Windows each with a Git Bash
-    path, `/c/...`, which elsewhere is named as skipped; a call that holds no command, one outside a
+    found; `git -C` and a `cd` moving where the tree is read, and on Windows each, and a
+    `Set-Location`, with a Git Bash path, `/c/...`, refused under the Bash tool and NOT checked
+    under another, which elsewhere is named as skipped; a call that holds no command, one outside a
     repository, one with `--git-dir` and one with an unpaired quote let through with the NOT-checked
-    message. Then the first example's command, run through sh, refuses with exit 2 and a reason, and
-    where the project holds no hook script exits 0 and prints JSON that names the missing path to
-    the agent. Then the command -Settings wires, found by this script's name: it refuses with exit 2
-    and passes a plain command, and the matchers of the entries that run it start it for the Bash
-    tool and for the PowerShell tool. Needs git, and sh: the one on the path, or the one Git for
-    Windows ships.
+    message; the script run on a Git Bash path to the dirty tree, exit 2 under the Bash tool, and
+    exit 0 with the NOT-checked JSON under the PowerShell tool, where the call names no tool and
+    where it names `bash`, on Windows. Then the first example's command, run through sh, refuses
+    with exit 2 and a reason, and where the project holds no hook script exits 0 and prints JSON
+    that names the missing path to the agent. Then the command -Settings wires, found by this
+    script's name: it refuses with exit 2 and passes a plain command, and the matchers of the
+    entries that run it start it for the Bash tool and for the PowerShell tool. Needs git, and sh:
+    the one on the path, or the one Git for Windows ships.
 
 .PARAMETER Settings
     With -SelfTest: the .claude/settings.json whose PreToolUse command naming this script the wired
@@ -176,9 +183,11 @@ function Get-TreeState {
 }
 
 # What to do with $Command run from $Cwd: @{ Refuse = <reason> }, @{ Unchecked = <why> }, or $null
-# to let it through in silence.
+# to let it through in silence. -GitBash where Git Bash runs it, the Bash tool: only there is
+# `/c/...` a path to `C:/...`.
 function Get-GitRefusal {
-    param([AllowEmptyString()] [string] $Command, [string] $Cwd)
+    param([AllowEmptyString()] [string] $Command, [string] $Cwd, [switch] $GitBash)
+    $native = { param($p) if ($GitBash) { ConvertFrom-GitBashPath $p } else { $p } }
     if (-not $Command.Trim()) { return @{ Unchecked = 'the tool call held no command' } }
     $words = Split-ShellCommand $Command
     if ($null -eq $words) {
@@ -198,7 +207,7 @@ function Get-GitRefusal {
         # A move to a literal directory lasts for what follows it.
         if ($s[0] -in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location') {
             $target = @($s | Select-Object -Skip 1 | Where-Object { $_ -notlike '-*' })[0]
-            if ($target -and $target -notmatch '[$*?%]') { $dir = [IO.Path]::GetFullPath((ConvertFrom-GitBashPath $target), $dir) }
+            if ($target -and $target -notmatch '[$*?%]') { $dir = [IO.Path]::GetFullPath((& $native $target), $dir) }
             continue
         }
         if ($s[0] -notmatch '^(.*[\\/])?git(\.exe)?$') { continue }
@@ -206,7 +215,7 @@ function Get-GitRefusal {
         $i = 1
         while ($i -lt $s.Count -and $s[$i] -like '-*') {
             if ($s[$i] -match '^--(git-dir|work-tree)') { return @{ Unchecked = "``git $($s[$i])`` names its repository, and this reads only the directory a git call runs in" } }
-            if ($s[$i] -ceq '-C') { $at = [IO.Path]::GetFullPath((ConvertFrom-GitBashPath $s[$i + 1]), $at); $i += 2 }
+            if ($s[$i] -ceq '-C') { $at = [IO.Path]::GetFullPath((& $native $s[$i + 1]), $at); $i += 2 }
             elseif ($s[$i] -ceq '-c') { $i += 2 }
             else { $i++ }
         }
@@ -324,12 +333,16 @@ if ($SelfTest) {
             & $check "${name}: $($c[2])" ($said -eq $c[2]) "$said $(if ($got) { $got.Values })"
         }
         # A Git Bash path to the dirty tree, as `/c/Users/...`, from a directory on the same drive
-        # outside any repository (#529): read as `C:/...` on Windows, not as `C:\c\Users\...`.
+        # outside any repository (#529): under the Bash tool read as `C:/...` on Windows, not as
+        # `C:\c\Users\...`; under any other tool read as written, where git finds no tree, so NOT
+        # checked (Truls, 2026-12-06, PR #564's review, finding A): pwsh's `Set-Location /c/x`
+        # fails, and the git call after it runs where the session stood.
         $bash = $repo -replace '\\', '/' -replace '^([a-zA-Z]):', { '/' + $_.Groups[1].Value.ToLower() }
-        foreach ($c in "cd $bash && git restore a.txt", "git -C $bash restore a.txt") {
+        foreach ($c in "cd $bash && git restore a.txt", "git -C $bash restore a.txt", "Set-Location $bash; git restore a.txt") {
             if (-not $IsWindows) { & $check "``$($c -replace [regex]::Escape($bash), '/<drive>/...')``: skipped, a Git Bash path is read as one on Windows only" $true ''; continue }
-            $got = Get-GitRefusal $c $outside
-            & $check "``$c``, a Git Bash path to the dirty tree: refused" ((& $verdict $got) -eq 'refused') "$(& $verdict $got) $(if ($got) { $got.Values })"
+            $asBash = Get-GitRefusal $c $outside -GitBash
+            $asOther = Get-GitRefusal $c $outside
+            & $check "``$c``, a Git Bash path to the dirty tree: refused under the Bash tool, NOT checked under another" ((& $verdict $asBash) -eq 'refused' -and (& $verdict $asOther) -eq 'unchecked') "Bash: $(& $verdict $asBash) $(if ($asBash) { $asBash.Values }) | other: $(& $verdict $asOther) $(if ($asOther) { $asOther.Values })"
         }
         # The script itself, with the call on stdin: a refusal is exit 2 and a reason on stderr; a
         # call it cannot check is exit 0 and the JSON on stdout; one it lets through, exit 0 and
@@ -344,6 +357,21 @@ if ($SelfTest) {
         $toldNo = try { ($no.Text | ConvertFrom-Json).hookSpecificOutput.additionalContext -match 'NOT checked' } catch { $false }
         $toldOut = try { ($outRun.Text | ConvertFrom-Json).hookSpecificOutput.additionalContext -match 'NOT checked' } catch { $false }
         & $check 'run on a call that holds no command, and on one outside a repository: exit 0 and the NOT-checked JSON' ($no.Code -eq 0 -and $toldNo -and $outRun.Code -eq 0 -and $toldOut) "$($no.Code) $($no.Text) | $($outRun.Code) $($outRun.Text)"
+        # The tool the call names decides whether a Git Bash path is read as one: the Bash tool's
+        # is refused, the PowerShell tool's, one naming no tool and one naming `bash`, the Bash
+        # tool's name in another case, are NOT checked.
+        if ($IsWindows) {
+            & $dirty
+            $byTool = foreach ($tool in 'Bash', 'PowerShell', $null, 'bash') {
+                $call = @{ cwd = $outside; tool_input = @{ command = "cd $bash; git restore a.txt" } }
+                if ($tool) { $call.tool_name = $tool }
+                $r = & $run ($call | ConvertTo-Json -Compress)
+                $told = try { ($r.Text | ConvertFrom-Json).hookSpecificOutput.additionalContext -match 'NOT checked' } catch { $false }
+                @{ Tool = $tool ?? '(none)'; Code = $r.Code; Told = $told; Text = $r.Text }
+            }
+            & $check 'run with a Git Bash path to the dirty tree: exit 2 under the Bash tool; exit 0 and the NOT-checked JSON under the PowerShell tool, where the call names no tool, and where it names `bash`' ($byTool[0].Code -eq 2 -and -not @($byTool | Select-Object -Skip 1 | Where-Object { $_.Code -ne 0 -or -not $_.Told })) (($byTool | ForEach-Object { "$($_.Tool): $($_.Code) $($_.Text)" }) -join ' | ')
+        }
+        else { & $check 'run with a Git Bash path, by tool: skipped, a Git Bash path is read as one on Windows only' $true '' }
         # A copy with no hook-matcher.ps1 beside it fails open loudly too, on a call it would
         # refuse (#529's pull request).
         $alone = New-Item -ItemType Directory -Path (Join-Path $temp 'alone')
@@ -419,7 +447,8 @@ try {
     $call = [Console]::In.ReadToEnd() | ConvertFrom-Json
     $command = if ($call -and $call.PSObject.Properties['tool_input'] -and $call.tool_input.PSObject.Properties['command']) { [string] $call.tool_input.command } else { '' }
     $cwd = if ($call -and $call.PSObject.Properties['cwd'] -and $call.cwd) { [IO.Path]::GetFullPath([string] $call.cwd) } else { (Get-Location).Path }
-    $verdict = Get-GitRefusal -Command $command -Cwd $cwd
+    $gitBash = $call -and $call.PSObject.Properties['tool_name'] -and [string] $call.tool_name -ceq 'Bash'
+    $verdict = Get-GitRefusal -Command $command -Cwd $cwd -GitBash:$gitBash
 }
 catch { $verdict = @{ Unchecked = "the tool call could not be read ($($_.Exception.Message))" } }
 if ($verdict -and $verdict.ContainsKey('Unchecked')) { Format-Unchecked $verdict.Unchecked; exit 0 }
