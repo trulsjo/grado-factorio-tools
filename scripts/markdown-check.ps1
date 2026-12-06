@@ -974,7 +974,7 @@ a glob like `2.0.*` and a note: *Until 2026-10-01 this said two: it missed an* A
                 @{ Args = @('-Path', 'page.md', '-Range', 'HEAD~1..HEAD'); Want = 'cannot be combined' }
                 @{ Args = @('-Path', 'page.md,notes.txt'); Want = 'notes\.txt is not a Markdown file' }
                 @{ Args = @('-Path', 'page.md,missing.md'); Want = 'missing\.md is no file' }
-                @{ Args = @('-Path', 'page.md,../outside.md'); Want = '\.\./outside\.md is outside the repository; -Body \.\./outside\.md reads such a file as a pull request or issue body' }
+                @{ Args = @('-Path', 'page.md,../outside.md'); Want = '\.\./outside\.md is outside the repository; -Body \.\./outside\.md reads such a file as a pull request or issue body, its links read as a body''s\.' }
                 @{ Args = @('-Path', ','); Want = '-Path named no file' }
                 @{ Args = @('-Path', ',', '-All'); Want = 'cannot be combined' }
             )
