@@ -37,17 +37,17 @@
     WITH -Body (grado-factorio-tools#384, ruled by Truls on 2026-11-08) it reads one file as a body
     that GitHub renders on a pull request or an issue: as it is on disk, inside the repository or
     out, and asks git nothing, so it may be run outside any repository. -Path keeps refusing a file
-    outside the repository, as its links are read as the tree's. Every rule below that is not about
-    the tree holds a body: emphasis and code spans, table rows, a figure split across a line end,
-    and with -MaxLineLength the line length. Its links are read as A LINK IN A BODY says, below. A
-    finding names the file as it was given, and the summary line says it read a body. Beside -Path,
-    -All or -Range, naming no file, or naming one that holds no text, as a failed write leaves, it
-    fails before anything is checked, and says why. A byte-order mark at the file's start is
-    dropped. Where a long line stands in the block a body opens with, from its first `---` to the
-    next or to its end, as FRONT MATTER below reads it, the summary line says that line is
-    rewrapped by hand, whatever the file's name: markdown-rewrap.ps1 reads a file, and leaves that
-    block as front matter. The rewrap's command is named for the other long lines alone, and only
-    for a body whose name ends in .md (PR #522's panel review).
+    outside the repository, as its links are read as the tree's, and its refusal names -Body (#534).
+    Every rule below that is not about the tree holds a body: emphasis and code spans, table rows,
+    a figure split across a line end, and with -MaxLineLength the line length. Its links are read
+    as A LINK IN A BODY says, below. A finding names the file as it was given, and the summary line
+    says it read a body. Beside -Path, -All or -Range, naming no file, or naming one that holds no
+    text, as a failed write leaves, it fails before anything is checked, and says why. A byte-order
+    mark at the file's start is dropped. Where a long line stands in the block a body opens with,
+    from its first `---` to the next or to its end, as FRONT MATTER below reads it, the summary line
+    says that line is rewrapped by hand, whatever the file's name: markdown-rewrap.ps1 reads a
+    file, and leaves that block as front matter. The rewrap's command is named for the other long
+    lines alone, and only for a body whose name ends in .md (PR #522's panel review).
 
     A PAGE IN $NO_LINE_LIMIT IS HELD TO NO LINE LIMIT, ruled by Truls on 2026-12-02:
     docs/agents/comment-standards.md, which the comment-hygiene plugin writes as its rubric,
@@ -403,7 +403,7 @@ function Invoke-MarkdownCheck {
         $files = @(foreach ($p in $Path) {
             $relative = [IO.Path]::GetRelativePath($top, [IO.Path]::GetFullPath($p, $PWD.ProviderPath)) -replace '\\', '/'
             $sub = $gitlinks | Where-Object { $relative.StartsWith("$_/", $compare) } | Select-Object -First 1
-            if ($relative -match '^\.\.(/|$)' -or [IO.Path]::IsPathRooted($relative)) { $refused += "$p is outside the repository" }
+            if ($relative -match '^\.\.(/|$)' -or [IO.Path]::IsPathRooted($relative)) { $refused += "$p is outside the repository; -Body $p reads such a file as a pull request or issue body, its links read as a body's" }
             elseif ($p -notmatch '\.md$') { $refused += "$p is not a Markdown file" }
             elseif ($sub) { $refused += "$p is inside the submodule $sub, which is not this repository's to read: run the check from inside $sub" }
             elseif (-not (Test-Path -LiteralPath $p -PathType Leaf)) { $refused += "$p is no file" }
@@ -974,7 +974,7 @@ a glob like `2.0.*` and a note: *Until 2026-10-01 this said two: it missed an* A
                 @{ Args = @('-Path', 'page.md', '-Range', 'HEAD~1..HEAD'); Want = 'cannot be combined' }
                 @{ Args = @('-Path', 'page.md,notes.txt'); Want = 'notes\.txt is not a Markdown file' }
                 @{ Args = @('-Path', 'page.md,missing.md'); Want = 'missing\.md is no file' }
-                @{ Args = @('-Path', 'page.md,../outside.md'); Want = '\.\./outside\.md is outside the repository' }
+                @{ Args = @('-Path', 'page.md,../outside.md'); Want = '\.\./outside\.md is outside the repository; -Body \.\./outside\.md reads such a file as a pull request or issue body' }
                 @{ Args = @('-Path', ','); Want = '-Path named no file' }
                 @{ Args = @('-Path', ',', '-All'); Want = 'cannot be combined' }
             )
