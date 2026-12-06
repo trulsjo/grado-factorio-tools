@@ -493,7 +493,9 @@ if ($SelfTest) {
         @{ why = 'line 1, column 18 holds U+2060, a format character'; title = $true; msg = @("🐛 fix(repo): a w$([char] 0x2060)ord joiner") }
         @{ why = 'line 3, column 1 holds U+200F, a format character'; msg = @('Merge branch ''topic''', '', "$([char] 0x200F)Body.") }
         @{ why = 'line 3, column 1 holds U+FEFF, a format character'; msg = @('🐛 fix(repo): a subject', '', "$([char] 0xFEFF)Body.") }
-        # First, where a byte-order mark is allowed, another is not one.
+        # A byte-order mark on the first line but not first; and first, where one is allowed,
+        # another is not one.
+        @{ why = 'line 1, column 18 holds U+FEFF, a format character'; msg = @("🐛 fix(repo): a w$([char] 0xFEFF)ord") }
         @{ why = 'line 1, column 1 holds U+200B, a format character'; msg = @("$([char] 0x200B)🐛 fix(repo): a subject") }
     )
 
