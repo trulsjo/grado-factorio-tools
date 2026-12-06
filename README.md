@@ -563,8 +563,9 @@ A ticket is cited with `Refs #N`. The reading is `scripts/closing-keyword-lib.ps
 `pr-body-check.ps1` loads too.
 
 A format character, Unicode category Cf, as U+FEFF, is refused in every mode too (#562): it reads
-as nothing, so only a close reader finds it. The joiner inside an emoji and a leading byte-order
-mark are allowed. The reading is `scripts/format-character-lib.ps1`'s.
+as nothing, so only a close reader finds it. The joiner inside an emoji is allowed; a message
+file's byte-order mark is taken off as it is read. The reading is
+`scripts/format-character-lib.ps1`'s.
 
 ## Rewording a commit below the tip
 
