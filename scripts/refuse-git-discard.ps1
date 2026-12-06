@@ -42,11 +42,13 @@
 
     WHERE IT READS THE TREE. In the repository the command would run in: the call's `cwd`, moved by
     a `cd`, `Set-Location` or `pushd` earlier in the command to a literal path, and by each
-    `git -C <path>` the git call names. The tree is read as it stands before the command runs, so
-    `git commit -am x && git switch main` on a dirty tree is refused: commit in one call and switch
-    in the next. A git call in a compound, after `&&`, `||`, `;`, `|`, `&` or a newline, or inside
-    parentheses or braces, is found, and so is one after the assignments that lead a command, as
-    `MSYS_NO_PATHCONV=1 git ...`; a `x=y` word later in the call is an argument.
+    `git -C <path>` the git call names. On Windows a Git Bash path there, `/c` or `/c/...`, is read
+    as `C:/...`, by hook-matcher.ps1's ConvertFrom-GitBashPath, as refuse-pr-body.ps1 reads a body
+    file's path (#529); elsewhere a path is read as written. The tree is read as it stands before
+    the command runs, so `git commit -am x && git switch main` on a dirty tree is refused: commit in
+    one call and switch in the next. A git call in a compound, after `&&`, `||`, `;`, `|`, `&` or a
+    newline, or inside parentheses or braces, is found, and so is one after the assignments that
+    lead a command, as `MSYS_NO_PATHCONV=1 git ...`; a `x=y` word later in the call is an argument.
 
     IT FAILS OPEN, LOUDLY (Truls's ruling). Where it cannot tell, it lets the command run and
     prints, on stdout, JSON whose additionalContext tells the agent the command was NOT checked: a
@@ -73,14 +75,15 @@
     staged-only change counted as dirty; each let-through form let through on a dirty tree;
     `git clean` refused with an untracked file and let through without, and with `-x` or `-X`
     refused with an ignored file alone; a stash with a redirection refused; a form inside a compound
-    found; `git -C` and a `cd` moving where the tree is read; a call that holds no command, one
-    outside a repository, one with `--git-dir` and one with an unpaired quote let through with the
-    NOT-checked message. Then the first example's command, run through sh, refuses with exit 2 and a
-    reason, and where the project holds no hook script exits 0 and prints JSON that names the
-    missing path to the agent. Then the command -Settings wires, found by this script's name: it
-    refuses with exit 2 and passes a plain command, and the matchers of the entries that run it
-    start it for the Bash tool and for the PowerShell tool. Needs git, and sh: the one on the path,
-    or the one Git for Windows ships.
+    found; `git -C` and a `cd` moving where the tree is read, and on Windows each with a Git Bash
+    path, `/c/...`, which elsewhere is named as skipped; a call that holds no command, one outside a
+    repository, one with `--git-dir` and one with an unpaired quote let through with the NOT-checked
+    message. Then the first example's command, run through sh, refuses with exit 2 and a reason, and
+    where the project holds no hook script exits 0 and prints JSON that names the missing path to
+    the agent. Then the command -Settings wires, found by this script's name: it refuses with exit 2
+    and passes a plain command, and the matchers of the entries that run it start it for the Bash
+    tool and for the PowerShell tool. Needs git, and sh: the one on the path, or the one Git for
+    Windows ships.
 
 .PARAMETER Settings
     With -SelfTest: the .claude/settings.json whose PreToolUse command naming this script the wired
@@ -112,6 +115,9 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# ConvertFrom-GitBashPath, which refuse-pr-body.ps1 reads a path with too; and, for -SelfTest,
+# Get-HookWiring.
+. "$PSScriptRoot/hook-matcher.ps1"
 
 # The words of $Command, quotes taken off, with each operator that ends a command as a word of its
 # own, and $null where a quote is left open: what is left over is the open quote.
@@ -189,7 +195,7 @@ function Get-GitRefusal {
         # A move to a literal directory lasts for what follows it.
         if ($s[0] -in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location') {
             $target = @($s | Select-Object -Skip 1 | Where-Object { $_ -notlike '-*' })[0]
-            if ($target -and $target -notmatch '[$*?%]') { $dir = [IO.Path]::GetFullPath($target, $dir) }
+            if ($target -and $target -notmatch '[$*?%]') { $dir = [IO.Path]::GetFullPath((ConvertFrom-GitBashPath $target), $dir) }
             continue
         }
         if ($s[0] -notmatch '^(.*[\\/])?git(\.exe)?$') { continue }
@@ -197,7 +203,7 @@ function Get-GitRefusal {
         $i = 1
         while ($i -lt $s.Count -and $s[$i] -like '-*') {
             if ($s[$i] -match '^--(git-dir|work-tree)') { return @{ Unchecked = "``git $($s[$i])`` names its repository, and this reads only the directory a git call runs in" } }
-            if ($s[$i] -ceq '-C') { $at = [IO.Path]::GetFullPath($s[$i + 1], $at); $i += 2 }
+            if ($s[$i] -ceq '-C') { $at = [IO.Path]::GetFullPath((ConvertFrom-GitBashPath $s[$i + 1]), $at); $i += 2 }
             elseif ($s[$i] -ceq '-c') { $i += 2 }
             else { $i++ }
         }
@@ -314,6 +320,14 @@ if ($SelfTest) {
             $said = & $verdict $got
             & $check "${name}: $($c[2])" ($said -eq $c[2]) "$said $(if ($got) { $got.Values })"
         }
+        # A Git Bash path to the dirty tree, as `/c/Users/...`, from a directory on the same drive
+        # outside any repository (#529): read as `C:/...` on Windows, not as `C:\c\Users\...`.
+        $bash = $repo -replace '\\', '/' -replace '^([a-zA-Z]):', { '/' + $_.Groups[1].Value.ToLower() }
+        foreach ($c in "cd $bash && git restore a.txt", "git -C $bash restore a.txt") {
+            if (-not $IsWindows) { & $check "``$($c -replace [regex]::Escape($bash), '/<drive>/...')``: skipped, a Git Bash path is read as one on Windows only" $true ''; continue }
+            $got = Get-GitRefusal $c $outside
+            & $check "``$c``, a Git Bash path to the dirty tree: refused" ((& $verdict $got) -eq 'refused') "$(& $verdict $got) $(if ($got) { $got.Values })"
+        }
         # The script itself, with the call on stdin: a refusal is exit 2 and a reason on stderr; a
         # call it cannot check is exit 0 and the JSON on stdout; one it lets through, exit 0 and
         # nothing.
@@ -358,7 +372,6 @@ if ($SelfTest) {
         # the PreToolUse entries (#315 ruling 3): this repository's own unless -Settings names one.
         # Read by hook-matcher.ps1's Get-HookWiring, which reads each key only where it stands, so
         # a file with no PreToolUse entry wires nothing, which is what is said.
-        . "$PSScriptRoot/hook-matcher.ps1"
         $Settings = (Resolve-Path -LiteralPath ($Settings ? $Settings : (Join-Path $PSScriptRoot '../.claude/settings.json'))).Path
         $read = Get-HookWiring -Event PreToolUse -Script (Split-Path $PSCommandPath -Leaf) -Path $Settings
         $sRefused = $sPlain = $null
