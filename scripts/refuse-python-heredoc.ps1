@@ -260,10 +260,10 @@ if ($refuse) {
     [Console]::Error.WriteLine(@"
 Refused: this command runs Python with its script read from a heredoc, which cannot be read
 back or run again. Write the script to a file with the Write tool and run
-python -I -X utf8 <file>, or make the change with the Edit tool. -X utf8 keeps Python in UTF-8
-mode, as -I ignores every PYTHON* variable, PYTHONUTF8 among them. Write each regex and path as a
-raw string, r'...': in a string that is not raw, Python changes a backslash escape, from a file
-as from a heredoc.
+python -I -X utf8 <file>, or make the change with the Edit tool. -I ignores every PYTHON*
+variable, PYTHONUTF8 among them; -X utf8 turns UTF-8 mode on all the same. Write each regex and
+path as a raw string, r'...': in a string that is not raw, Python changes a backslash escape, from
+a file as from a heredoc.
 "@)
     exit 2
 }
