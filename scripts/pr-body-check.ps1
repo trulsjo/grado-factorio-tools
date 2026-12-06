@@ -57,9 +57,10 @@
     it reads as nothing. Reported, with its line, its column in UTF-16 code units and its code
     point, as `U+FEFF`: each character of Unicode category Cf, U+FEFF, U+200B to U+200F and U+2060
     among them, on any line, prose, a heading or a code block, with no switch and with -Fragment
-    too. Allowed: U+200D, the joiner inside an emoji; U+FEFF as the body's first character, a
-    byte-order mark, which Get-Content drops from a file before this reads it; and U+FE0F, the
-    variation selector in ♻️, which is no Cf. The reading is format-character-lib.ps1's, which
+    too. Allowed: U+200D, the joiner inside an emoji; and U+FE0F, the variation selector in ♻️,
+    which is no Cf. U+FEFF is refused first too: Get-Content takes a file's byte-order mark off
+    before this reads it, so a file saved with one passes, and a U+FEFF left first is a character
+    (Truls, 2026-12-06, PR #567's review, A). The reading is format-character-lib.ps1's, which
     commit-check.ps1 loads too (#562); its match is a regex, so ordinal, never a culture
     comparison, which skips U+FEFF. It cannot see a format character outside the Basic
     Multilingual Plane, as the tag characters of a subdivision flag.
@@ -805,14 +806,22 @@ function Invoke-SelfTest {
             $refused.Code -eq 1 -and $refused.Text -match '(?m)^pr-body-check: line 4 says "closed: #103"' -and $refused.Text -match '(?m)^FAILED - pr-body-check: .*1 closing keyword' -and
                 $passed.Code -eq 0 -and $passed.Text -match '(?m)^OK - pr-body-check: ' } }
         # Each character built from its code point, so none is typed here (#530).
-        @{ Name = 'a format character is found on every line with its column and code point, in prose, a heading and a code block, and U+FEFF first only where the body starts; U+FE0F and U+200D are not one (#563)'; Test = {
+        # U+FEFF first is found too: Get-Content takes a file's mark off before this reads
+        # it (Truls, 2026-12-06, PR #567's review, A, as #566's B route 1).
+        @{ Name = 'a format character is found on every line with its column and code point, in prose, a heading and a code block, and U+FEFF where the body starts too; U+FE0F and U+200D are not one (#563)'; Test = {
             $feff = [string] [char] 0xFEFF; $zwsp = [string] [char] 0x200B; $wj = [string] [char] 0x2060; $zwj = [string] [char] 0x200D
             $family = [char]::ConvertFromUtf32(0x1F468) + $zwj + [char]::ConvertFromUtf32(0x1F467)
-            $found = @(Get-FormatCharacter "## Sum${zwsp}mary`n`nA word,$feff then another.`n`n    a ${wj}visual`n${feff}Fourth.")
+            $found = @(Get-FormatCharacter "${feff}## Sum${zwsp}mary`n`nA word,$feff then another.`n`n    a ${wj}visual`n${feff}Fourth.")
             $said = @($found | ForEach-Object { "$($_.Line):$($_.Column):$($_.CodePoint)" }) -join ' '
-            $allowed = @(Get-FormatCharacter "${feff}## Summary`n`n♻️ and ⏪️ and $family, in a body.")
+            $allowed = @(Get-FormatCharacter "## Summary`n`n♻️ and ⏪️ and $family, in a body.")
             Write-Host "    found: $said; allowed: $(@($allowed).Count)"
-            $said -ceq '1:7:U+200B 3:8:U+FEFF 5:7:U+2060 6:1:U+FEFF' -and $allowed.Count -eq 0 } }
+            $said -ceq '1:1:U+FEFF 1:8:U+200B 3:8:U+FEFF 5:7:U+2060 6:1:U+FEFF' -and $allowed.Count -eq 0 } }
+        @{ Name = 'a body file saved with a byte-order mark and a U+FEFF after it fails naming line 1, column 1 (PR #567''s review, A)'; Test = {
+            $file = Join-Path $temp 'format-mark.md'
+            [IO.File]::WriteAllText($file, "$([char] 0xFEFF)## Summary`n`n    a visual`n`n$marked`n", [Text.UTF8Encoding]::new($true))
+            $two = & $run @($file)
+            Write-Host ($two.Text.TrimEnd() -replace '(?m)^', '    ')
+            $two.Code -eq 1 -and $two.Text -match '(?m)^pr-body-check: line 1, column 1 holds U\+FEFF, a format character' } }
         @{ Name = 'a body holding U+FEFF mid-line fails naming its line, column and code point, with -Fragment too; one holding ♻️ and an emoji joined by U+200D, saved with a byte-order mark, passes (#563)'; Test = {
             $file = Join-Path $temp 'format.md'
             $joined = [char]::ConvertFromUtf32(0x1F468) + [char] 0x200D + [char]::ConvertFromUtf32(0x1F467)
