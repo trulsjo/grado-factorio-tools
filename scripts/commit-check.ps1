@@ -43,6 +43,14 @@
                 whatever the pull request's body chose. A ticket is cited with `Refs #N`. In each
                 mode, a message file, -Title and -Range, and in a message whose subject is
                 skipped below, as git's `Revert "..."`, which no other rule asks.
+      format    No character of Unicode category Cf, on any line, in each mode and in a skipped
+                message too, as for a closing keyword (grado-factorio-tools#562): U+FEFF and
+                U+200B to U+200F and U+2060 among them, which read as nothing. The report names
+                the line, the column and the code point. Allowed: U+200D, the joiner inside an
+                emoji; U+FEFF as the message's first character, a byte-order mark; and U+FE0F,
+                the variation selector in ♻️, which is no Cf. The reading is
+                format-character-lib.ps1's; its match is a regex, so ordinal, never a culture
+                comparison, which skips U+FEFF.
       scope     Only with -ScopeFile: the scope has to be one the file lists. A commit on
                 grado-factorio-tools#53 used `load-harness`, which that repository does not
                 list, and nothing said so. A message with no scope still passes.
@@ -203,6 +211,8 @@ if ($ScopeFile) {
 
 # What a closing keyword before an issue reference is, read as pr-body-check.ps1 reads one (#472).
 . "$PSScriptRoot/closing-keyword-lib.ps1"
+# What a format character is (#562).
+. "$PSScriptRoot/format-character-lib.ps1"
 
 # ♻️, ⚡️ and ⏪️ carry a variation selector (U+FE0F) and are also legible without one. Comparing
 # with it stripped accepts both spellings and is why this is a function rather than an -eq.
@@ -239,6 +249,8 @@ function Get-MessageLines([string[]] $raw, [string] $comment = '#') {
         $comment = if ($own) { $own.Substring(0, 1) } else { '#' }
     }
     $kept = [System.Collections.Generic.List[string]]::new()
+    # A byte-order mark is the file's, not the author's: it would stand before the subject's emoji.
+    if ($raw.Count -and $raw[0].StartsWith([char] 0xFEFF)) { $raw = @($raw[0].Substring(1)) + @($raw | Select-Object -Skip 1) }
     foreach ($line in $raw) {
         if ($line -match ('^' + [regex]::Escape($comment) + '\s*-+\s*>8\s*-+')) { break }
         if ($line.StartsWith($comment, [StringComparison]::Ordinal)) { continue }
@@ -310,6 +322,13 @@ function Test-CommitMessage([string[]] $raw, [string[]] $listed = $SCOPES, [bool
             $bad.Add(("line $($i + 1) holds the closing keyword `"$found`", which closes that issue when the commit " +
                 'reaches main: cite the ticket with "Refs #N", and close it with a "Closes #N" line in the pull request''s body'))
         }
+    }
+
+    # A format character reads as nothing, so only a close reader finds it, and a commit below the
+    # tip keeps it on main for good (#562). Every line, as for a closing keyword.
+    foreach ($found in Find-FormatCharacter -Line $lines) {
+        $bad.Add(("line $($found.Line), column $($found.Column) holds $($found.CodePoint), a format character " +
+            '(Unicode category Cf) that reads as nothing: delete it'))
     }
 
     # Git writes these, not a person, and rebase rewrites the first three away: no other rule asks
@@ -468,6 +487,14 @@ if ($SelfTest) {
         @{ why = 'line 3 holds the closing keyword "Closes #5"'; msg = @('Merge branch ''topic''', '', 'Closes #5') }
         @{ why = 'line 1 holds the closing keyword "resolves #6"'; msg = @('fixup! 🐛 fix(repo): resolves #6') }
         @{ why = 'line 1 holds the closing keyword "fixes #4"'; title = $true; msg = @('Revert "fixes #4"') }
+        # A FORMAT CHARACTER (#562), built from its code point: mid-line in a body and in a
+        # subject, in a title, in a skipped message, and a byte-order mark that is not first.
+        @{ why = 'line 3, column 8 holds U+FEFF, a format character'
+           msg = @('🐛 fix(repo): a subject', '', "A word,$([char] 0xFEFF) then another.") }
+        @{ why = 'line 1, column 21 holds U+200B, a format character'; msg = @("🐛 fix(repo): a zero$([char] 0x200B)width space") }
+        @{ why = 'line 1, column 18 holds U+2060, a format character'; title = $true; msg = @("🐛 fix(repo): a w$([char] 0x2060)ord joiner") }
+        @{ why = 'line 3, column 1 holds U+200F, a format character'; msg = @('Merge branch ''topic''', '', "$([char] 0x200F)Body.") }
+        @{ why = 'line 3, column 1 holds U+FEFF, a format character'; msg = @('🐛 fix(repo): a subject', '', "$([char] 0xFEFF)Body.") }
     )
 
     $mustPass = @(
@@ -479,6 +506,11 @@ if ($SelfTest) {
         @{ msg = @('💄 feat(graphics): a situational emoji takes any type') }
         @{ msg = @('🔀 chore(repo): merge something (#249)') }
         @{ msg = @('🐛 fix(repo): no scope is allowed') }
+        # Not a format character the rule refuses (#562): U+FE0F in ♻️ and ⏪️, U+200D inside an
+        # emoji, and U+FEFF first, a byte-order mark.
+        @{ msg = @('♻️ refactor(repo): a subject', '', 'Undone with ⏪️ before.') }
+        @{ msg = @('🐛 fix(repo): a subject', '', "A family, $([char]::ConvertFromUtf32(0x1F468))$([char] 0x200D)$([char]::ConvertFromUtf32(0x1F467)), in a body.") }
+        @{ msg = @("$([char] 0xFEFF)🐛 fix(repo): a byte-order mark first") }
         # Not a closing keyword before a reference (#472): Refs, a keyword with no reference, one
         # ending a longer word, and a word that is no keyword.
         @{ msg = @('🐛 fix(repo): cite a ticket', '', 'Body.', '', 'Refs #472') }
@@ -591,7 +623,7 @@ if ($SelfTest) {
         }
         $absent = & $wrap '🐛 fix(unlisted): run with no submodule'
         $vendor = New-Item -ItemType Directory -Path (Join-Path $repo 'vendor/grado-factorio-tools/scripts')
-        Copy-Item -LiteralPath $PSCommandPath, "$PSScriptRoot/closing-keyword-lib.ps1" -Destination $vendor
+        Copy-Item -LiteralPath $PSCommandPath, "$PSScriptRoot/closing-keyword-lib.ps1", "$PSScriptRoot/format-character-lib.ps1" -Destination $vendor
         $listed = & $wrap '🐛 fix(listed): run with the check in vendor'
         $unlisted = & $wrap '🐛 fix(unlisted): run with the check in vendor'
         $wrong = if ($absent.Code -ne 0 -or $absent.Out -notmatch 'NOT checked' -or $absent.Out -notmatch 'submodule update --init') {
@@ -621,7 +653,14 @@ if ($SelfTest) {
         git -C $repo -c user.name=t -c user.email=t@t commit --quiet --allow-empty -m '🐛 fix(repo): hold a closing footer' -m 'Fixes #4'
         $ranged = & $run @('-Range', 'HEAD~1..HEAD')
         $titled = & $run @('-Title', '🐛 fix(repo): a title that resolves #6')
-        $wrong = if ($ranged.Code -ne 1 -or $ranged.Out -notmatch 'line 3 holds the closing keyword "Fixes #4"') {
+        # So is a format character (#562), in a message git keeps as written.
+        $msgFile = Join-Path $repo 'MSG'
+        [IO.File]::WriteAllText($msgFile, "🐛 fix(repo): hold a format character`n`nA word,$([char] 0xFEFF) then another.`n")
+        git -C $repo -c user.name=t -c user.email=t@t commit --quiet --allow-empty --cleanup=verbatim -F $msgFile
+        $cf = & $run @('-Range', 'HEAD~1..HEAD')
+        $wrong = if ($cf.Code -ne 1 -or $cf.Out -notmatch 'line 3, column 8 holds U\+FEFF') {
+            "-Range over a commit with U+FEFF in its body exited $($cf.Code) (want 1, naming line 3, column 8): $($cf.Out.Trim())"
+        } elseif ($ranged.Code -ne 1 -or $ranged.Out -notmatch 'line 3 holds the closing keyword "Fixes #4"') {
             "-Range over a commit with a Fixes footer exited $($ranged.Code) (want 1, naming line 3): $($ranged.Out.Trim())"
         } elseif ($titled.Code -ne 1 -or $titled.Out -notmatch 'line 1 holds the closing keyword "resolves #6"') {
             "-Title with a closing keyword exited $($titled.Code) (want 1, naming it): $($titled.Out.Trim())"
@@ -635,7 +674,7 @@ if ($SelfTest) {
     }
     catch { $wrong = "the empty-range fixture threw: $($_.Exception.Message)" }
     finally { Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction SilentlyContinue }
-    Write-Host "self-test: an empty range passes, and fails with -RequireCommits; -Range and -Title refuse a closing keyword -- $($wrong ? 'FAILED' : 'ok')"
+    Write-Host "self-test: an empty range passes, and fails with -RequireCommits; -Range and -Title refuse a closing keyword, and -Range a format character -- $($wrong ? 'FAILED' : 'ok')"
     if ($wrong) { $failures.Add($wrong) }
 
     # The floor, for the same reason ship-check carries one: this passes by finding nothing, so a
