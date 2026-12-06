@@ -34,8 +34,9 @@
     automatic variable spelt two ways, as $True and $true, fails like any other.
     Which file system a script sits on: two names that differ in case alone are one script on
     Windows and two elsewhere, by platform, not by folder. So a Windows folder set case-sensitive
-    that holds count.ps1 and COUNT.PS1, both named, has the second left unread with no line saying
-    so, and on macOS's default volume, where GOOD.PS1 and good.ps1 are one file, it is read twice.
+    that holds count.ps1 and COUNT.PS1, both named or their folder, has the second left unread with
+    no line saying so, and on macOS's default volume, where GOOD.PS1 and good.ps1 are one file, it
+    is read twice.
 
 .PARAMETER Path
     The directories whose scripts are read, and scripts read alone; a comma list.
