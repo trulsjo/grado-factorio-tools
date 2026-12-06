@@ -136,9 +136,11 @@ function Get-HookWiring {
 function ConvertFrom-GitBashPath {
     <#  $Path as a Git Bash path is read on Windows: `/<letter>` and `/<letter>/...` as `<letter>:/`
         and `<letter>:/...`. Every other path, and every path where $Windows is false, is given back
-        as it is. $Windows is the platform's unless a self-test names one.  #>
+        as it is, one that ends in a line break among them. $Windows is the platform's unless a
+        self-test names one.  #>
     param([AllowEmptyString()] [string] $Path, [bool] $Windows = $IsWindows)
-    if ($Windows -and $Path -match '^/([a-zA-Z])(/.*)?$') { return "$($Matches[1]):$($Matches[2] ?? '/')" }
+    # \A and \z: .NET's $ also matches before a last line break.
+    if ($Windows -and $Path -match '\A/([a-zA-Z])(/.*)?\z') { return "$($Matches[1]):$($Matches[2] ?? '/')" }
     $Path
 }
 
@@ -208,7 +210,7 @@ if ($MyInvocation.InvocationName -ne '.' -and $args -contains '-SelfTest') {
     $paths = @(
         @('/c/src/x', $true, 'c:/src/x'), @('/D/x y', $true, 'D:/x y'), @('/c', $true, 'c:/'), @('/c/', $true, 'c:/'),
         @('/c/src/x', $false, '/c/src/x'), @('/cc/x', $true, '/cc/x'), @('/usr/bin', $true, '/usr/bin'),
-        @('C:/src', $true, 'C:/src'), @('src/c/x', $true, 'src/c/x'), @('', $true, ''),
+        @('C:/src', $true, 'C:/src'), @('src/c/x', $true, 'src/c/x'), @('', $true, ''), @("/c/a`n", $true, "/c/a`n"),
         @('/c/src/x', $null, $(if ($IsWindows) { 'c:/src/x' } else { '/c/src/x' }))
     )
     $read = { param($p) if ($null -eq $p[1]) { ConvertFrom-GitBashPath -Path $p[0] } else { ConvertFrom-GitBashPath -Path $p[0] -Windows $p[1] } }
