@@ -71,6 +71,16 @@ step, is the ticket's.
 Wrap at 72 — with two exemptions the check makes on purpose, both listed under *What the check is
 blind to*.
 
+## Invisible characters
+
+**No format character**, a character of Unicode category Cf, as U+FEFF, U+200B to U+200F or
+U+2060, on any line of the message, the subject included, and in a pull request's title (#562).
+Each reads as nothing, so only a close reader finds it, and a commit below the tip keeps it on
+`main`: on PR #522 a U+FEFF typed as a regex escape landed as the character itself in `23796ec`'s
+message, and no check saw it (#530). Allowed are U+200D, the joiner inside an emoji; U+FE0F, the
+variation selector in ♻️, which is no Cf; and U+FEFF as the message's first character, a
+byte-order mark. The check reads a format character by `scripts/format-character-lib.ps1`.
+
 ## Citing a ticket
 
 **A ticket is cited with a `Refs #N` footer**, `Refs OWNER/REPOSITORY#N` for another
@@ -132,8 +142,9 @@ A gate that overstates its coverage is worse than no gate, so:
   format rule rather than by anything that knows what a scope is. With one, the scope has to be
   listed and nothing more: `pack` on a commit that touches only the resolver is accepted.
 - **What a body says.** The check asks a body for the blank line above it, for lines that wrap,
-  under *Citing a ticket* above for no closing keyword before an issue reference, and for the `!`
-  and a footer together or neither, as the section after it says. It does not
+  under *Citing a ticket* above for no closing keyword before an issue reference, under *Invisible
+  characters* for no format character, and for the `!` and a footer together or neither, as the
+  section after it says. It does not
   read what the body tells: one that cites no ticket passes, and so does one that cites an earlier
   pull request or the session from memory, unmarked, or walks through what happened step by step.
   Nor what a footer says, nor a footer in lower case, which is prose to the check and to the
@@ -144,8 +155,12 @@ A gate that overstates its coverage is worse than no gate, so:
 - **A line whose longest single word exceeds the limit passes.** No wrapping makes it fit, and
   flagging it would only teach people to ignore the gate. A bare long URL is the real case.
 - **`fixup!`, `squash!`, `amend!`, `Merge …` and `Revert "…"` subjects skip every rule but
-  one**, because git writes or rewrites them rather than a person. A closing keyword before an
-  issue reference is refused in such a message too: it closes the issue all the same.
+  two**, because git writes or rewrites them rather than a person. A closing keyword before an
+  issue reference is refused in such a message too: it closes the issue all the same. So is a
+  format character, which reaches `main` all the same.
+- **A format character outside the Basic Multilingual Plane**, which .NET reads as two surrogates
+  and not as Cf: the tag characters of a subdivision flag, and U+1D173 to U+1D17A. Nor an invisible
+  character that is not Cf, as a no-break space.
 - **Comment lines are skipped, with the repository's comment character.** That is
   `core.commentChar`, or `core.commentString`, read where the check runs, and `#` when neither is
   set. With `auto` it is read off git's own instruction or scissors line, and is `#` where the

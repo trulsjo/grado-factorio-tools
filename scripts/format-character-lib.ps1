@@ -15,8 +15,8 @@
     the byte-order mark; and U+FE0F, the variation selector in ♻️, ⚡️ and ⏪️, which is no Cf and is
     named so that a later widening keeps it. The match is a regex, `\p{Cf}`, and so ordinal: a
     culture comparison skips U+FEFF, as `'abc'.IndexOf([string][char]0xFEFF)` gives 0 (by #530's
-    account, 2026-11-22). A Column counts UTF-16 code units, as an editor's column does: an emoji
-    before the character counts two.
+    account, 2026-11-22). A Column counts UTF-16 code units, not what a reader sees: an emoji
+    before the character, as 🐛, counts two.
 
     WHAT IT CANNOT SEE. A format character outside the Basic Multilingual Plane, which .NET reads as
     two surrogates, not as Cf: the tag characters of a subdivision flag, as Scotland's, and the
