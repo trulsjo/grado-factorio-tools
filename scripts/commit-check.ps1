@@ -47,11 +47,11 @@
                 message too, as for a closing keyword (grado-factorio-tools#562): U+FEFF and
                 U+200B to U+200F and U+2060 among them, which read as nothing. The report names
                 the line, the column and the code point. Allowed: U+200D, the joiner inside an
-                emoji; and U+FE0F, the variation selector in ♻️, which is no Cf. U+FEFF is
-                refused first too: a message file's byte-order mark is taken off as it is read,
-                and a title or a stored commit holds none. The reading is
-                format-character-lib.ps1's; its match is a regex, so ordinal, never a culture
-                comparison, which skips U+FEFF.
+                emoji, only between two characters outside ASCII; and U+FE0F, the variation
+                selector in ♻️, which is no Cf. U+FEFF is refused first too: a message file's
+                byte-order mark is taken off as it is read, and a title or a stored commit holds
+                none. The reading is format-character-lib.ps1's, by whole character and by code
+                point, never a culture comparison, which skips U+FEFF.
       scope     Only with -ScopeFile: the scope has to be one the file lists. A commit on
                 grado-factorio-tools#53 used `load-harness`, which that repository does not
                 list, and nothing said so. A message with no scope still passes.
@@ -513,6 +513,12 @@ if ($SelfTest) {
         @{ why = 'line 3, column 6 holds U+E0067, a format character'; msg = @('🐛 fix(repo): a subject', '', "A tag$([char]::ConvertFromUtf32(0xE0067)) here.") }
         @{ why = 'line 3, column 5 holds U+E0067, a format character'; msg = @('🐛 fix(repo): a subject', '', "A $([char]::ConvertFromUtf32(0x1F41B))$([char]::ConvertFromUtf32(0xE0067)) bug.") }
         @{ why = 'line 3, column 7 holds U+1D173, a format character'; msg = @('🐛 fix(repo): a subject', '', "A beam$([char]::ConvertFromUtf32(0x1D173)) here.") }
+        # U+200D outside an emoji (Truls, 2026-12-06, PR #566's review, F route 2): between two
+        # ASCII letters, after an emoji but before a letter, first, and last.
+        @{ why = 'line 1, column 20 holds U+200D, a format character'; msg = @("🐛 fix(repo): a sub$([char] 0x200D)ject") }
+        @{ why = 'line 3, column 5 holds U+200D, a format character'; msg = @('🐛 fix(repo): a subject', '', "A $([char]::ConvertFromUtf32(0x1F41B))$([char] 0x200D)bug.") }
+        @{ why = 'line 3, column 1 holds U+200D, a format character'; msg = @('🐛 fix(repo): a subject', '', "$([char] 0x200D)$([char]::ConvertFromUtf32(0x1F41B)) first.") }
+        @{ why = 'line 3, column 9 holds U+200D, a format character'; msg = @('🐛 fix(repo): a subject', '', "Last: $([char]::ConvertFromUtf32(0x1F41B))$([char] 0x200D)") }
     )
 
     $mustPass = @(
@@ -528,6 +534,8 @@ if ($SelfTest) {
         # an emoji.
         @{ msg = @('♻️ refactor(repo): a subject', '', 'Undone with ⏪️ before.') }
         @{ msg = @('🐛 fix(repo): a subject', '', "A family, $([char]::ConvertFromUtf32(0x1F468))$([char] 0x200D)$([char]::ConvertFromUtf32(0x1F467)), in a body.") }
+        # The rainbow flag, U+1F3F3 U+FE0F U+200D U+1F308: the joiner after a variation selector.
+        @{ msg = @('🐛 fix(repo): a subject', '', "A flag, $(-join (0x1F3F3, 0xFE0F, 0x200D, 0x1F308 | ForEach-Object { [char]::ConvertFromUtf32($_) })), in a body.") }
         # England's flag: U+1F3F4, then the tags g b e n g, then the cancel tag, U+E007F.
         @{ msg = @('🐛 fix(repo): a subject', '', "A flag, $(-join (0x1F3F4, 0xE0067, 0xE0062, 0xE0065, 0xE006E, 0xE0067, 0xE007F | ForEach-Object { [char]::ConvertFromUtf32($_) })), in a body.") }
         # Not a closing keyword before a reference (#472): Refs, a keyword with no reference, one
