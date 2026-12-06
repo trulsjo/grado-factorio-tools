@@ -27,6 +27,10 @@
     statement that names the variable and splits something else on a comma passes it.
     ValueFromRemainingArguments = $false is read as taking the remaining arguments. A list parameter
     typed other than [string[]], such as [object[]] or [int[]].
+    Which file system a script sits on: two names that differ in case alone are one script on
+    Windows and two elsewhere, by platform, not by folder. So a Windows folder set case-sensitive
+    that holds count.ps1 and COUNT.PS1, both named, has the second left unread with no line saying
+    so, and on macOS's default volume, where GOOD.PS1 and good.ps1 are one file, it is read twice.
 
 .PARAMETER Path
     The directories whose scripts are read, and scripts read alone; a comma list.
@@ -82,9 +86,9 @@ function Get-UnsplitParameter {
 }
 
 function Get-PathScript {
-    <#  The scripts each of $Path names, in the order given, each once, where Windows reads two
-        names that differ in case alone as one file: of a folder, its *.ps1 by name, not its
-        subdirectories'; a file, where it is a *.ps1.  #>
+    <#  The scripts each of $Path names, in the order given, each once, two names that differ in
+        case alone read as one on Windows and as two elsewhere (WHAT IT CANNOT SEE): of a folder,
+        its *.ps1 by name, not its subdirectories'; a file, where it is a *.ps1.  #>
     param([Parameter(Mandatory)] [string[]] $Path)
     $seen = [System.Collections.Generic.HashSet[string]]::new($(if ($IsWindows) { [StringComparer]::OrdinalIgnoreCase } else { [StringComparer]::Ordinal }))
     foreach ($p in $Path) {
@@ -184,7 +188,7 @@ function Invoke-SelfTest {
             Write-Host ($twice.Text.TrimEnd() -replace '(?m)^', '    ')
             $text.Code -eq 1 -and $text.Text -match '(?m)^FAILED - param-check: no \*\.ps1 in .*notes\.txt\.' -and
                 $twice.Code -eq 1 -and $twice.Text -match '(?m)^FAILED - param-check: 1 of 1 list parameter\(s\) in 1 script\(s\)' } }
-        @{ Name = 'one script named twice in two cases is read once on Windows, where the two are one file; elsewhere two files so named are each read (PR #556''s review)'; Test = {
+        @{ Name = 'one script named twice in two cases is read once on Windows, where the folder holds one file; on Linux two files so named are each read (PR #556''s review)'; Test = {
             $cased = Join-Path $temp 'cased'
             New-Item -ItemType Directory -Path $cased -Force | Out-Null
             Set-Content -LiteralPath (Join-Path $cased 'count.ps1') -Value 'param([string[]] $Mods) $Mods'
