@@ -759,8 +759,8 @@ function's param block is not read.
 
     pwsh -File scripts/param-check.ps1 scripts
 
-`scripts/check.ps1` runs it on `scripts/`, and before a push on the changed scripts alone but on the
-two pushes [Checking this repository](#checking-this-repository) names (#550). It
+`scripts/check.ps1` runs it on `scripts/`, and before a push on the changed scripts alone, as
+[Checking this repository](#checking-this-repository) details (#550). It
 reads that a split exists, not that it runs before the parameter is used; the rest it cannot see is
 in its header. `-SelfTest` proves it can fail.
 
@@ -776,8 +776,8 @@ PowerShell runs it there.
 
     pwsh -File scripts/variable-case-check.ps1 scripts
 
-`scripts/check.ps1` runs it on `scripts/`, and before a push on the changed scripts alone but on the
-two pushes [Checking this repository](#checking-this-repository) names (#550). It cannot see a
+`scripts/check.ps1` runs it on `scripts/`, and before a push on the changed scripts alone, as
+[Checking this repository](#checking-this-repository) details (#550). It cannot see a
 variable reached through `Get-Variable` or a string, nor a dot-sourced file's; the rest is in its
 header. `-SelfTest` proves it can fail.
 
@@ -951,7 +951,10 @@ which it names (#427, #539), and running the four checks over `scripts/` on the 
 alone, so a finding in a script not changed waits for CI (#550). Two pushes give the folder
 instead: one where a changed script's name holds a comma, which the list cannot carry, gives it to
 all four, and one that changes one of the four's own script gives it to that one, as a changed
-rule judges every script anew. With no record, it compares the
+rule judges every script anew. Where no changed script remains on disk, as when only Markdown
+changed or the one changed script was deleted, none of the four runs, and where no changed
+script sets strict mode, `strict-list-check.ps1` does not; the notice names each not run, and
+why. With no record, it compares the
 tree with `origin/main` instead, and with no `origin/main` either it runs the whole check (#539). CI
 runs every self-test but those that need the game. What it cannot see is in its header.
 
