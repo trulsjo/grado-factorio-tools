@@ -63,7 +63,8 @@
     `gh pr comment`, `gh issue create` or `gh issue comment` each of whose body files passes
     markdown-check.ps1 -Body, or that has an inline body or no body file; any of the five with
     `--help` or `-h`; every other gh command. A Git Bash path, `/c/...`, is read as `C:/...` on
-    Windows. The title is not checked (ruling 4).
+    Windows, by hook-matcher.ps1's ConvertFrom-GitBashPath, as refuse-git-discard.ps1 reads a
+    directory (#529). The title is not checked (ruling 4).
 
     WHAT IT CANNOT SEE. A command inside a quoted string, as `sh -c` or `pwsh -Command`, a script,
     an alias, or a variable; a body written by `gh api`, `gh issue edit`, a `--comment` on
@@ -128,6 +129,9 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# ConvertFrom-GitBashPath, which refuse-git-discard.ps1 reads a path with too; and, for -SelfTest,
+# Get-HookWiring.
+. "$PSScriptRoot/hook-matcher.ps1"
 
 # The head of the pull request $Selector names, a number, an address or a branch, or with none
 # the current branch's, as gh names it from the current location; nothing where gh cannot.
@@ -223,7 +227,7 @@ function Get-PrBodyRefusal {
                 if (-not $f) { return "gh $sub is given --body-file with no path. Pass the body file's path." }
                 if ($f -eq '-') { return "gh $sub reads its body from standard input, which the check cannot read. Pass --body-file <path>." }
                 if ($f -match '[$%`]|^~') { return "gh $sub's body file, $f, is named through the shell, which this cannot expand. Write its path in full." }
-                $path = if ($IsWindows -and $f -match '^/([a-zA-Z])(/.*)?$') { "$($Matches[1]):$($Matches[2] ?? '/')" } else { $f }
+                $path = ConvertFrom-GitBashPath $f
                 if (-not [IO.Path]::IsPathRooted($path)) { $path = Join-Path $Cwd $path }
                 if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return "gh $sub's body file, $f, is not there ($path). Write it first, then run gh." }
                 Push-Location -LiteralPath $Cwd
@@ -425,7 +429,6 @@ if ($SelfTest) {
     $Settings = (Resolve-Path -LiteralPath ($Settings ? $Settings : (Join-Path $PSScriptRoot '../.claude/settings.json'))).Path
     $names = [regex]::Escape((Split-Path $PSCommandPath -Leaf))
     # The entries that wire this script, found by its name (hook-matcher.ps1's Get-HookWiring).
-    . "$PSScriptRoot/hook-matcher.ps1"
     $read = Get-HookWiring -Path $Settings -Event PreToolUse -Script (Split-Path $PSCommandPath -Leaf)
     $entry = $read.Entries
     $wired = $read.Command

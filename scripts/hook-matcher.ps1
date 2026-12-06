@@ -9,6 +9,11 @@
         $read = Get-HookWiring -Path $Settings -Event PreToolUse -Script $leaf
         Get-UnstartedShellTool -Entry $read.Entries
 
+    And one job for a hook as it runs: ConvertFrom-GitBashPath reads a path a shell command names as
+    Windows does, `/c/...` as `c:/...` (#529), for refuse-git-discard.ps1 and refuse-pr-body.ps1,
+    which dot-source this file at their start. On Windows .NET roots `/c/x` on the current drive,
+    `C:\c\x`, so a hook that read it so found no repository or no file there.
+
     ONE READER (#461). Each hook's self-test kept its own copy of the reader until #461. Six read
     `.hooks.PreToolUse` bare, which strict mode throws on in a file with no such key, and every copy
     took the first entry naming the script, so a wiring of one entry per shell tool was told one
@@ -42,11 +47,13 @@
     of matchers, Get-UnstartedShellTool to six entries and to a wiring of two, and Get-HookWiring to
     settings files with no hooks key, no key for the event, an event that is no list, a first entry
     wiring another script, two entries running the script's command, a longer name holding the
-    script's, and an entry naming the script in another command. Exit 0 means the matchers are read
-    as the reference's words above say and, where it says nothing, as chosen here: names are
-    compared in exact case, a matcher of spaces alone starts nothing, and neither does one that is
-    no string or a pattern .NET cannot compile; and that the wiring is every entry running the
-    first command that names the script, read without a throw.
+    script's, and an entry naming the script in another command; and ConvertFrom-GitBashPath to a
+    table of paths, each read as on Windows or as elsewhere. Exit 0 means the matchers are read as
+    the reference's words above say and, where it says nothing, as chosen here: names are compared
+    in exact case, a matcher of spaces alone starts nothing, and neither does one that is no string
+    or a pattern .NET cannot compile; that the wiring is every entry running the first command that
+    names the script, read without a throw; and that a Git Bash path is read as a drive path on
+    Windows alone.
 
     WHAT IT CANNOT SEE. Whether the client does what its reference says: no session was run with a
     narrowed matcher. Where JavaScript's regular expressions and .NET's differ: the pattern is given
@@ -125,6 +132,15 @@ function Get-HookWiring {
     @{ Entries = $entries; Command = $command }
 }
 
+function ConvertFrom-GitBashPath {
+    <#  $Path as a Git Bash path is read on Windows: `/<letter>` and `/<letter>/...` as `<letter>:/`
+        and `<letter>:/...`. Every other path, and every path where $Windows is false, is given back
+        as it is. $Windows is the platform's unless a self-test names one.  #>
+    param([AllowEmptyString()] [string] $Path, [bool] $Windows = $IsWindows)
+    if ($Windows -and $Path -match '^/([a-zA-Z])(/.*)?$') { return "$($Matches[1]):$($Matches[2] ?? '/')" }
+    $Path
+}
+
 # Only when run as a script. Dot-sourced, InvocationName is '.', and a caller's own -SelfTest is
 # not this one. No param block, because dot-sourcing one would overwrite the caller's $SelfTest.
 if ($MyInvocation.InvocationName -ne '.' -and $args -contains '-SelfTest') {
@@ -168,7 +184,7 @@ if ($MyInvocation.InvocationName -ne '.' -and $args -contains '-SelfTest') {
     )
     $failures = 0
     $n = 0
-    $total = $cases.Count + 7
+    $total = $cases.Count + 8
     foreach ($c in $cases) {
         $n++
         $ok = (Test-HookMatcher -Matcher $c[0] -Tool $c[1]) -eq $c[2]
@@ -185,6 +201,18 @@ if ($MyInvocation.InvocationName -ne '.' -and $args -contains '-SelfTest') {
         (& $gaps '{"matcher":["Bash","PowerShell"],"hooks":[]}') -eq 'Bash,PowerShell'
     Write-Host ("self-test {0}/{1}: an entry names the shell tools its matcher leaves out, both where the matcher is no string, and none where it has no matcher -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
     if (-not $ok) { $failures++ }
+    $n++
+    # Each: the path, the platform, and what is read.
+    $paths = @(
+        @('/c/src/x', $true, 'c:/src/x'), @('/D/x y', $true, 'D:/x y'), @('/c', $true, 'c:/'), @('/c/', $true, 'c:/'),
+        @('/c/src/x', $false, '/c/src/x'), @('/cc/x', $true, '/cc/x'), @('/usr/bin', $true, '/usr/bin'),
+        @('C:/src', $true, 'C:/src'), @('src/c/x', $true, 'src/c/x'), @('', $true, '')
+    )
+    $wrong = @($paths | Where-Object { (ConvertFrom-GitBashPath -Path $_[0] -Windows $_[1]) -cne $_[2] } |
+            ForEach-Object { "'$($_[0])' on Windows $($_[1]): '$(ConvertFrom-GitBashPath -Path $_[0] -Windows $_[1])', not '$($_[2])'" })
+    $ok = -not $wrong
+    Write-Host ("self-test {0}/{1}: a Git Bash path, /c and /c/..., is read as c:/... on Windows and as written elsewhere; /cc/x, /usr/bin and a relative or drive path as written -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
+    if (-not $ok) { $failures++; $wrong | ForEach-Object { Write-Host "    $_" } }
     # Get-HookWiring, on settings files written to a scratch file. Each case gives what it read,
     # or the throw.
     $file = Join-Path ([IO.Path]::GetTempPath()) "hook-matcher-$([guid]::NewGuid().ToString('N').Substring(0, 8)).json"
