@@ -80,7 +80,7 @@ script's header).
    untracked and ignored. On trulsjo/grado-factorio-tools's PR #499 two such sentences took three
    rounds of fixes each, every fix right about the member its finding named and wrong about
    another (trulsjo/grado-factorio-tools#513). The list is the one exception to the commit
-   convention's "not a walk through what the diff already shows", and its *Body* says so
+   convention's "not a walk through what the diff already shows", and that page's *Body* says so
    ([`commit-convention.md`](commit-convention.md), trulsjo/grado-factorio-tools#533).
 9. **Every finding and its outcome is recorded once on the pull request** (row 29). Where a
    second pass runs, a finding it raised that the first pass missed has its class named: as a
