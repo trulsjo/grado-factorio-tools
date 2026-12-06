@@ -341,7 +341,8 @@ if ($SelfTest) {
         # checked (Truls, 2026-12-06, PR #564's review, finding A): pwsh's `Set-Location /c/x`
         # fails, and the git call after it runs where the session stood.
         $bash = $repo -replace '\\', '/' -replace '^([a-zA-Z]):', { '/' + $_.Groups[1].Value.ToLower() }
-        foreach ($c in "cd $bash && git restore a.txt", "git -C $bash restore a.txt", "Set-Location $bash; git restore a.txt") {
+        # Quoted, so a temp folder whose path holds a space is still one word.
+        foreach ($c in "cd '$bash' && git restore a.txt", "git -C '$bash' restore a.txt", "Set-Location '$bash'; git restore a.txt") {
             if (-not $IsWindows) { & $check "``$($c -replace [regex]::Escape($bash), '/<drive>/...')``: skipped, a Git Bash path is read as one on Windows only" $true ''; continue }
             $asBash = Get-GitRefusal $c $outside -GitBash
             $asOther = Get-GitRefusal $c $outside
@@ -366,7 +367,7 @@ if ($SelfTest) {
         if ($IsWindows) {
             & $dirty
             $byTool = foreach ($tool in 'Bash', 'PowerShell', $null, 'bash') {
-                $call = @{ cwd = $outside; tool_input = @{ command = "cd $bash; git restore a.txt" } }
+                $call = @{ cwd = $outside; tool_input = @{ command = "cd '$bash'; git restore a.txt" } }
                 if ($tool) { $call.tool_name = $tool }
                 $r = & $run ($call | ConvertTo-Json -Compress)
                 $told = try { ($r.Text | ConvertFrom-Json).hookSpecificOutput.additionalContext -match 'NOT checked' } catch { $false }
