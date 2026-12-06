@@ -48,7 +48,8 @@
     settings files with no hooks key, no key for the event, an event that is no list, a first entry
     wiring another script, two entries running the script's command, a longer name holding the
     script's, and an entry naming the script in another command; and ConvertFrom-GitBashPath to a
-    table of paths, each read as on Windows or as elsewhere. Exit 0 means the matchers are read as
+    table of paths, each read as on Windows or as elsewhere, and one with no platform named, read as
+    on the platform it runs on. Exit 0 means the matchers are read as
     the reference's words above say and, where it says nothing, as chosen here: names are compared
     in exact case, a matcher of spaces alone starts nothing, and neither does one that is no string
     or a pattern .NET cannot compile; that the wiring is every entry running the first command that
@@ -202,14 +203,17 @@ if ($MyInvocation.InvocationName -ne '.' -and $args -contains '-SelfTest') {
     Write-Host ("self-test {0}/{1}: an entry names the shell tools its matcher leaves out, both where the matcher is no string, and none where it has no matcher -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
     if (-not $ok) { $failures++ }
     $n++
-    # Each: the path, the platform, and what is read.
+    # Each: the path, the platform, and what is read. A platform of $null names none, so the
+    # function's default, this platform's, is read: on Windows as there, elsewhere as written.
     $paths = @(
         @('/c/src/x', $true, 'c:/src/x'), @('/D/x y', $true, 'D:/x y'), @('/c', $true, 'c:/'), @('/c/', $true, 'c:/'),
         @('/c/src/x', $false, '/c/src/x'), @('/cc/x', $true, '/cc/x'), @('/usr/bin', $true, '/usr/bin'),
-        @('C:/src', $true, 'C:/src'), @('src/c/x', $true, 'src/c/x'), @('', $true, '')
+        @('C:/src', $true, 'C:/src'), @('src/c/x', $true, 'src/c/x'), @('', $true, ''),
+        @('/c/src/x', $null, $(if ($IsWindows) { 'c:/src/x' } else { '/c/src/x' }))
     )
-    $wrong = @($paths | Where-Object { (ConvertFrom-GitBashPath -Path $_[0] -Windows $_[1]) -cne $_[2] } |
-            ForEach-Object { "'$($_[0])' on Windows $($_[1]): '$(ConvertFrom-GitBashPath -Path $_[0] -Windows $_[1])', not '$($_[2])'" })
+    $read = { param($p) if ($null -eq $p[1]) { ConvertFrom-GitBashPath -Path $p[0] } else { ConvertFrom-GitBashPath -Path $p[0] -Windows $p[1] } }
+    $wrong = @($paths | Where-Object { (& $read $_) -cne $_[2] } |
+            ForEach-Object { "'$($_[0])' on Windows $($_[1] ?? "(none named, so $IsWindows)"): '$(& $read $_)', not '$($_[2])'" })
     $ok = -not $wrong
     Write-Host ("self-test {0}/{1}: a Git Bash path, /c and /c/..., is read as c:/... on Windows and as written elsewhere; /cc/x, /usr/bin and a relative or drive path as written -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
     if (-not $ok) { $failures++; $wrong | ForEach-Object { Write-Host "    $_" } }
