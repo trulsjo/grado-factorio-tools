@@ -507,6 +507,12 @@ if ($SelfTest) {
         # A last line of a format character alone, which a culture comparison reads as empty and
         # would drop before the scan (PR #566's review, A).
         @{ why = 'line 3, column 1 holds U+200B, a format character'; msg = @('🐛 fix(repo): a subject', '', "$([char] 0x200B)") }
+        # Outside the Basic Multilingual Plane (Truls, 2026-12-06, PR #566's review, D route 1): a
+        # tag character alone; one after an emoji that is no flag, just outside the flag's
+        # allowance; and U+1D173, a musical format character.
+        @{ why = 'line 3, column 6 holds U+E0067, a format character'; msg = @('🐛 fix(repo): a subject', '', "A tag$([char]::ConvertFromUtf32(0xE0067)) here.") }
+        @{ why = 'line 3, column 5 holds U+E0067, a format character'; msg = @('🐛 fix(repo): a subject', '', "A $([char]::ConvertFromUtf32(0x1F41B))$([char]::ConvertFromUtf32(0xE0067)) bug.") }
+        @{ why = 'line 3, column 7 holds U+1D173, a format character'; msg = @('🐛 fix(repo): a subject', '', "A beam$([char]::ConvertFromUtf32(0x1D173)) here.") }
     )
 
     $mustPass = @(
@@ -522,6 +528,8 @@ if ($SelfTest) {
         # an emoji.
         @{ msg = @('♻️ refactor(repo): a subject', '', 'Undone with ⏪️ before.') }
         @{ msg = @('🐛 fix(repo): a subject', '', "A family, $([char]::ConvertFromUtf32(0x1F468))$([char] 0x200D)$([char]::ConvertFromUtf32(0x1F467)), in a body.") }
+        # England's flag: U+1F3F4, then the tags g b e n g, then the cancel tag, U+E007F.
+        @{ msg = @('🐛 fix(repo): a subject', '', "A flag, $(-join (0x1F3F4, 0xE0067, 0xE0062, 0xE0065, 0xE006E, 0xE0067, 0xE007F | ForEach-Object { [char]::ConvertFromUtf32($_) })), in a body.") }
         # Not a closing keyword before a reference (#472): Refs, a keyword with no reference, one
         # ending a longer word, and a word that is no keyword.
         @{ msg = @('🐛 fix(repo): cite a ticket', '', 'Body.', '', 'Refs #472') }

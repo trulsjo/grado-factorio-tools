@@ -14,25 +14,41 @@
     an emoji is made with, as in the rainbow flag; and U+FE0F, the variation selector in ♻️, ⚡️ and
     ⏪️, which is no Cf and is named so that a later widening keeps it. U+FEFF is refused wherever it
     stands, first too: a file's byte-order mark is taken off by the reader before this runs, so one
-    left first is a character, not a mark (Truls, 2026-12-06, PR #566's review, B route 1). The
-    match is a regex, `\p{Cf}`, and so ordinal: a
-    culture comparison skips U+FEFF, as `'abc'.IndexOf([string][char]0xFEFF)` gives 0 (by #530's
-    account, 2026-11-22). A Column counts UTF-16 code units, not what a reader sees: an emoji
-    before the character, as 🐛, counts two.
+    left first is a character, not a mark (Truls, 2026-12-06, PR #566's review, B route 1).
 
-    WHAT IT CANNOT SEE. A format character outside the Basic Multilingual Plane, which .NET reads as
-    two surrogates, not as Cf: the tag characters of a subdivision flag, as Scotland's, and the
-    musical formatting characters, U+1D173 to U+1D17A. Any other invisible character that is not Cf,
-    as a no-break space or U+3164.
+    The text is read by whole character, a Rune, so a format character outside the Basic
+    Multilingual Plane is seen too: a tag character, as U+E0067, and the musical formatting
+    characters, U+1D173 to U+1D17A. The tags of a subdivision flag, U+E0020 to U+E007F in an
+    unbroken run after U+1F3F4, as in England's flag, are allowed (Truls, 2026-12-06, PR #566's
+    review, D route 1); a tag after any other character is not. Each test is by code point, never a
+    culture comparison, which skips U+FEFF, as `'abc'.IndexOf([string][char]0xFEFF)` gives 0 (by
+    #530's account, 2026-11-22). A Column counts UTF-16 code units, not what a reader sees: an emoji
+    before the character, as 🐛, counts two. A lone surrogate is no character and is stepped over.
+
+    WHAT IT CANNOT SEE. Any invisible character that is not Cf, as a no-break space or U+3164.
 #>
 
 function Find-FormatCharacter {
     param([Parameter(Mandatory)] [AllowEmptyCollection()] [AllowEmptyString()] [string[]] $Line)
-    # Cf less the joiner, built from its code point so no escape is typed here.
-    $pattern = "[\p{Cf}-[$([char] 0x200D)]]"
+    $format = [Globalization.UnicodeCategory]::Format
     for ($i = 0; $i -lt $Line.Count; $i++) {
-        foreach ($m in [regex]::Matches($Line[$i], $pattern)) {
-            [pscustomobject] @{ Line = $i + 1; Column = $m.Index + 1; CodePoint = 'U+{0:X4}' -f [int] $m.Value[0] }
+        $text = $Line[$i]
+        $at = 0
+        # Whether the characters since the last U+1F3F4, the black flag, are all tags: those of a
+        # subdivision flag, as England's, are allowed.
+        $inFlag = $false
+        while ($at -lt $text.Length) {
+            $rune = [Text.Rune]::ReplacementChar
+            # A lone surrogate is no character: it is stepped over as one code unit.
+            if (-not [Text.Rune]::TryGetRuneAt($text, $at, [ref] $rune)) { $at++; $inFlag = $false; continue }
+            $cp = $rune.Value
+            $isTag = $cp -ge 0xE0020 -and $cp -le 0xE007F
+            $allowed = $cp -eq 0x200D -or ($isTag -and $inFlag)
+            if (-not $allowed -and [Text.Rune]::GetUnicodeCategory($rune) -eq $format) {
+                [pscustomobject] @{ Line = $i + 1; Column = $at + 1; CodePoint = 'U+{0:X4}' -f $cp }
+            }
+            $inFlag = $cp -eq 0x1F3F4 -or ($isTag -and $inFlag)
+            $at += $rune.Utf16SequenceLength
         }
     }
 }

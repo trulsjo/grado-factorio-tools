@@ -160,9 +160,9 @@ A gate that overstates its coverage is worse than no gate, so:
   two**, because git writes or rewrites them rather than a person. A closing keyword before an
   issue reference is refused in such a message too: it closes the issue all the same. So is a
   format character, which reaches `main` all the same.
-- **A format character outside the Basic Multilingual Plane**, which .NET reads as two surrogates
-  and not as Cf: the tag characters of a subdivision flag, and U+1D173 to U+1D17A. Nor an invisible
-  character that is not Cf, as a no-break space.
+- **An invisible character that is not Cf**, as a no-break space. The tag characters of a
+  subdivision flag, in an unbroken run after U+1F3F4, are allowed; a tag character anywhere else,
+  and U+1D173 to U+1D17A, are refused (Truls, 2026-12-06, on #562).
 - **Comment lines are skipped, with the repository's comment character.** That is
   `core.commentChar`, or `core.commentString`, read where the check runs, and `#` when neither is
   set. With `auto` it is read off git's own instruction or scissors line, and is `#` where the
