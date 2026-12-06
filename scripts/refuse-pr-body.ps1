@@ -474,16 +474,20 @@ if ($SelfTest) {
     # A copy with no hook-matcher.ps1 beside it, on a call it would refuse: the same (#529's pull
     # request).
     $n++
-    $alone = New-Item -ItemType Directory -Path (Join-Path $tmp 'alone') -Force
-    Copy-Item -LiteralPath $PSCommandPath -Destination $alone
-    $lone = '{"tool_input":{"command":"gh pr create --body x"}}' | pwsh -NoProfile -File (Join-Path $alone (Split-Path $PSCommandPath -Leaf)) 2>&1 | Out-String
-    $loneCode = $LASTEXITCODE
-    $loneTest = pwsh -NoProfile -File (Join-Path $alone (Split-Path $PSCommandPath -Leaf)) -SelfTest 2>&1 | Out-String
-    $loneTestCode = $LASTEXITCODE
+    try {
+        $alone = New-Item -ItemType Directory -Path (Join-Path $tmp 'alone') -Force
+        Copy-Item -LiteralPath $PSCommandPath -Destination $alone
+        $lone = '{"tool_input":{"command":"gh pr create --body x"}}' | pwsh -NoProfile -File (Join-Path $alone (Split-Path $PSCommandPath -Leaf)) 2>&1 | Out-String
+        $loneCode = $LASTEXITCODE
+        $loneTest = pwsh -NoProfile -File (Join-Path $alone (Split-Path $PSCommandPath -Leaf)) -SelfTest 2>&1 | Out-String
+        $loneTestCode = $LASTEXITCODE
+    }
+    finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+    $left = Test-Path -LiteralPath $tmp
     $ok = $loneCode -eq 1 -and $lone -match '(?s)NOT checked.*hook-matcher\.ps1, beside this script, could not be loaded' -and
-        $loneTestCode -eq 1 -and $loneTest -match 'FAILED - self-test: hook-matcher\.ps1, beside this script, could not be loaded'
-    if (-not $ok) { Write-Host "    $loneCode $lone | -SelfTest: $loneTestCode $loneTest" }
-    Write-Host ("self-test {0}/{1}: run from a copy with no hook-matcher.ps1 beside it, it exits 1 and says it was not checked, naming that file; its -SelfTest exits 1 naming that file -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
+        $loneTestCode -eq 1 -and $loneTest -match 'FAILED - self-test: hook-matcher\.ps1, beside this script, could not be loaded' -and -not $left
+    if (-not $ok) { Write-Host "    $loneCode $lone | -SelfTest: $loneTestCode $loneTest | $tmp left: $left" }
+    Write-Host ("self-test {0}/{1}: run from a copy with no hook-matcher.ps1 beside it, it exits 1 and says it was not checked, naming that file; its -SelfTest exits 1 naming that file; the copy's folder is removed -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
     if (-not $ok) { $failures++ }
     # Which tools the session starts that command for: the matchers of the entries that wire it.
     $n++
