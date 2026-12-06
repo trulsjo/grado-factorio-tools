@@ -225,7 +225,9 @@
     is not that one. Where no such file changed, as when only Markdown changed or the one changed
     script was deleted, none of the four runs; where none of them calls Set-StrictMode, as
     strict-list-check.ps1 chooses the scripts it reads, strict-list-check.ps1 does not run, since it
-    fails where it reads no strict-mode script; the notice names each not run, and why. A changed
+    fails where it reads no strict-mode script; the notice names each not run, and why. Where a
+    changed script's name holds a comma, which the list cannot carry, each of the four reads the
+    folder, as a whole run does, and the notice says why (PR #556's review). A changed
     library is read alone too, as any changed script. What that skip of strict-list-check.ps1 cannot
     see is a changed script that does not parse: the parse step names it.
 
@@ -703,8 +705,8 @@ function Get-RunBase {
 # .ps1 files whose only change since the pass is whitespace between tokens (#405); Subset, the
 # self-tests run where only scripts and Markdown changed, the changed scripts' own (#427, #539),
 # LeftToCi, those of the scripts that name a changed file, in turn, and Skipped, the rest not run;
-# Linted and Unlinted, the steps marked Changed that read the changed scripts alone and those not
-# run (#550);
+# Linted, Whole and Unlinted, the steps marked Changed that read the changed scripts alone, those
+# that read the folder all the same, and those not run (#550);
 # Notice, the line saying which, Plan, by Get-RunPlan, and Pass, the line a pass ends with.
 # $SelfTests and $NoGameCases are the lists a whole run runs. $Base, by Get-BaseTree, is what a
 # run with no record compares this tree with, as -SkipIfPassed gives it (#539); with none, as a
@@ -720,7 +722,7 @@ function Get-RunStart {
     }
     $lists = @{ SelfTests = $SelfTests; NoGameCases = $NoGameCases }
     $game = "Not run, because each needs the game: -SelfTest of $($NEEDS_GAME -join ', '); of $($NO_GAME_CASES -join ', '), only the cases that need no game ran."
-    $start = @{ Skip = $null; Index = $false; Files = @(); Subset = $null; LeftToCi = @(); Skipped = @(); Linted = @(); Unlinted = @(); Notice = $null; Plan = Get-RunPlan -Steps $Steps @lists
+    $start = @{ Skip = $null; Index = $false; Files = @(); Subset = $null; LeftToCi = @(); Skipped = @(); Linted = @(); Whole = @(); Unlinted = @(); Notice = $null; Plan = Get-RunPlan -Steps $Steps @lists
                 Pass = "OK - check passed. $game" }
     if (-not $Passed) {
         if ($null -eq $Base) { return $start }
@@ -776,28 +778,32 @@ function Test-StrictModeScript {
 # given, in place of its Args, the changed paths of $Paths that are a .ps1 directly in scripts/ and
 # on disk under $Root, as Files, one comma list, since a list handed through pwsh -File arrives as
 # one string; not run where there is none, nor, where it is marked Strict, where none of them sets
-# strict mode. Steps, the steps run; Linted, the names of those given Files; Unlinted, each not
-# run, with why.
+# strict mode. Where a name among them holds a comma, which the list cannot carry, each keeps its
+# Args, the folder (PR #556's review). Steps, the steps run; Linted, the names of those given
+# Files; Whole, each that keeps its Args, with why; Unlinted, each not run, with why.
 function Get-ChangedScriptStep {
     param([string] $Root, [string[]] $Paths, [object[]] $Steps)
     $files = @($Paths | Where-Object { $_ -cmatch '^scripts/[^/]+\.ps1$' -and (Test-Path -LiteralPath (Join-Path $Root $_) -PathType Leaf) })
     $strict = @($files | Where-Object { Test-StrictModeScript -Path (Join-Path $Root $_) })
+    $comma = @($files | Where-Object { $_.Contains(',') })
     $linted = [System.Collections.Generic.List[string]]::new(); $unlinted = [System.Collections.Generic.List[string]]::new()
+    $whole = [System.Collections.Generic.List[string]]::new()
     $kept = foreach ($step in $Steps) {
         if (-not $step.Changed) { $step; continue }
         if (-not $files.Count) { $unlinted.Add("$($step.Script) (no script changed)"); continue }
+        if ($comma.Count) { $whole.Add("$($step.Script) (a changed script's name holds a comma)"); $step; continue }
         if ($step.Strict -and -not $strict.Count) { $unlinted.Add("$($step.Script) (none of the changed scripts sets strict mode)"); continue }
         $linted.Add($step.Script)
         $copy = $step.Clone(); $copy.Args = @($files -join ','); $copy
     }
-    @{ Steps = @($kept); Files = $files; Linted = @($linted); Unlinted = @($unlinted) }
+    @{ Steps = @($kept); Files = $files; Linted = @($linted); Whole = @($whole); Unlinted = @($unlinted) }
 }
 
 # $Start, Get-RunStart's, made the start of a run of the changed scripts' own self-tests, by
 # $Subset, Get-SelfTestSubset's of $Paths: Subset, those run; LeftToCi, the dependents' (#539);
 # Skipped, the rest; Plan, whose steps are Get-ChangedScriptStep's of $Steps, the files under $Root
-# (#550), with Linted and Unlinted as it gives them; Notice, which opens "since $Since"; and Pass,
-# which names $SincePass.
+# (#550), with Linted, Whole and Unlinted as it gives them; Notice, which opens "since $Since";
+# and Pass, which names $SincePass.
 function Set-SubsetStart {
     param([string] $Root, [hashtable] $Start, [hashtable] $Subset, [string[]] $Paths, [object[]] $Steps, [string[]] $SelfTests, [string[]] $NoGameCases,
           [string] $Since, [string] $SincePass)
@@ -808,7 +814,7 @@ function Set-SubsetStart {
     $Start.LeftToCi = @($left) + @($leftNoGame | ForEach-Object { "$_ -NoGame" })
     $Start.Skipped = @($SelfTests | Where-Object { $_ -notin $reached }) + @($NoGameCases | Where-Object { $_ -notin $reached } | ForEach-Object { "$_ -NoGame" })
     $lint = Get-ChangedScriptStep -Root $Root -Paths $Paths -Steps $Steps
-    $Start.Linted = $lint.Linted; $Start.Unlinted = $lint.Unlinted
+    $Start.Linted = $lint.Linted; $Start.Whole = $lint.Whole; $Start.Unlinted = $lint.Unlinted
     $Start.Plan = Get-RunPlan -Steps $lint.Steps -SelfTests $run -NoGameCases $runNoGame
     $with = { param([string[]] $names, [string[]] $noGame) @($names | ForEach-Object { "$_ ($($Subset.Why[$_]))" }) + @($noGame | ForEach-Object { "$_ -NoGame ($($Subset.Why[$_]))" }) }
     $list = { param([object[]] $items) if (@($items | Where-Object { $_ }).Count) { $items -join ', ' } else { 'none' } }
@@ -816,7 +822,7 @@ function Set-SubsetStart {
         "$(& $list (& $with $run $runNoGame)). Left to CI, each naming a changed file, in turn: $(& $list (& $with $left $leftNoGame)). " +
         "Not run, as no changed file reaches it: $(& $list $Start.Skipped). The checks that judge a script by its own text read the changed " +
         "scripts alone, not the folder, so a finding in a script not changed waits for CI: $(& $list $lint.Linted), over $(& $list $lint.Files); " +
-        "not run: $(& $list $lint.Unlinted). The rest runs."
+        "read the folder instead: $(& $list $lint.Whole); not run: $(& $list $lint.Unlinted). The rest runs."
     $total = @($SelfTests).Count + @($NoGameCases).Count
     $Start.Pass = "OK - check passed, with $(@($Start.Subset).Count) of $total self-tests run, the changed scripts' own: only scripts and Markdown changed since " +
         "$SincePass, and CI runs every one. Never run here, because each needs the game: -SelfTest of $($NEEDS_GAME -join ', ')."
@@ -1582,13 +1588,14 @@ if ($SelfTest) {
                     $self.Notice -clike '*only scripts and Markdown changed: scripts/check.ps1. *check.ps1 (changed).*' -and
                     ($lib.Subset -join '|') -ceq 'lib.ps1' -and ($lib.Plan.SelfTests -join '|') -ceq 'lib.ps1' -and ($lib.LeftToCi -join '|') -ceq 'check.ps1' -and
                     $lib.Notice -clike '*Left to CI, each naming a changed file, in turn: check.ps1 (names lib.ps1).*' }
-            'the four checks that judge a script by its own text read the changed scripts alone where only scripts and Markdown changed, not the folder; strict-list-check.ps1 is not run where none of them sets strict mode, and none is where no script changed or one was deleted, each named; the whole check gives each the folder (#550)' = {
+            'the four checks that judge a script by its own text read the changed scripts alone where only scripts and Markdown changed, not the folder; strict-list-check.ps1 is not run where none of them sets strict mode, and none is where no script changed or one was deleted, each named; a changed name holding a comma gives each the folder, named; the whole check gives each the folder (#550)' = {
                 $dir = Join-Path $repo 'scripts'; New-Item -ItemType Directory -Path $dir | Out-Null
                 $put = { param($name, $text) [IO.File]::WriteAllText((Join-Path $dir $name), $text) }
                 # plain.ps1 runs a command, so only Set-StrictMode by name makes a script strict.
                 & $put 'plain.ps1' "Write-Output 1`n"
                 & $put 'strict.ps1' "Set-StrictMode -Version Latest`n`$x = 1`n"
                 & $put 'gone.ps1' "`$x = 1`n"
+                & $put 'a,b.ps1' "Write-Output 1`n"
                 [IO.File]::WriteAllText((Join-Path $repo 'n.md'), "one`n")
                 git -C $repo add scripts n.md 2>$null
                 $lists = @{ SelfTests = @('gone.ps1', 'plain.ps1', 'strict.ps1'); NoGameCases = @() }
@@ -1605,6 +1612,8 @@ if ($SelfTest) {
                         & $put 'plain.ps1' "Write-Output 1`n"; & $put 'strict.ps1' "Set-StrictMode -Version Latest`n`$x = 1`n" }
                     $page = & $at { [IO.File]::WriteAllText((Join-Path $repo 'n.md'), "two`n") } { [IO.File]::WriteAllText((Join-Path $repo 'n.md'), "one`n") }
                     $gone = & $at { Remove-Item -LiteralPath (Join-Path $dir 'gone.ps1') } { & $put 'gone.ps1' "`$x = 1`n" }
+                    $comma = & $at { & $put 'a,b.ps1' "Write-Output 2`n"; & $put 'plain.ps1' "Write-Output 2`n" } {
+                        & $put 'a,b.ps1' "Write-Output 1`n"; & $put 'plain.ps1' "Write-Output 1`n" }
                     $whole = Get-RunStart -Root $repo -Passed $null -Tree (Get-CheckedTree -Root $repo) -Steps $TOOL_STEPS @lists
                 }
                 finally {
@@ -1617,9 +1626,12 @@ if ($SelfTest) {
                 $none = 'param-check.ps1 (no script changed)|variable-case-check.ps1 (no script changed)|help-check.ps1 (no script changed)|strict-list-check.ps1 (no script changed)'
                 (& $given $plain.Plan) -ceq 'param-check.ps1 scripts/plain.ps1|variable-case-check.ps1 scripts/plain.ps1|help-check.ps1 scripts/plain.ps1' -and
                     ($plain.Unlinted -join '|') -ceq 'strict-list-check.ps1 (none of the changed scripts sets strict mode)' -and
-                    $plain.Notice -clike '*so a finding in a script not changed waits for CI: param-check.ps1, variable-case-check.ps1, help-check.ps1, over scripts/plain.ps1; not run: strict-list-check.ps1 (none of the changed scripts sets strict mode). The rest runs.' -and
+                    $plain.Notice -clike '*so a finding in a script not changed waits for CI: param-check.ps1, variable-case-check.ps1, help-check.ps1, over scripts/plain.ps1; read the folder instead: none; not run: strict-list-check.ps1 (none of the changed scripts sets strict mode). The rest runs.' -and
                     (& $given $both.Plan) -ceq ('param-check.ps1|variable-case-check.ps1|help-check.ps1|strict-list-check.ps1' -replace '(?<=ps1)(?=\||$)', ' scripts/plain.ps1,scripts/strict.ps1') -and
-                    @($both.Unlinted).Count -eq 0 -and $both.Notice -clike '*over scripts/plain.ps1, scripts/strict.ps1; not run: none. The rest runs.' -and
+                    @($both.Unlinted).Count -eq 0 -and $both.Notice -clike '*over scripts/plain.ps1, scripts/strict.ps1; read the folder instead: none; not run: none. The rest runs.' -and
+                    (& $given $comma.Plan) -ceq $folder -and @($comma.Linted).Count -eq 0 -and @($comma.Unlinted).Count -eq 0 -and
+                    ($comma.Whole -join '|') -ceq (($folder -replace ' scripts(?=\||$)', '') -replace '(?<=ps1)(?=\||$)', ' (a changed script''s name holds a comma)') -and
+                    $comma.Notice -clike '*waits for CI: none, over scripts/a,b.ps1, scripts/plain.ps1; read the folder instead: param-check.ps1 (a changed script''s name holds a comma), *; not run: none. The rest runs.' -and
                     (& $given $page.Plan) -ceq '' -and ($page.Unlinted -join '|') -ceq $none -and @($page.Plan.Steps).Count -eq @($TOOL_STEPS | Where-Object { -not $_.Changed }).Count -and
                     (& $given $gone.Plan) -ceq '' -and ($gone.Unlinted -join '|') -ceq $none -and $null -ne $gone.Subset -and
                     (& $given $whole.Plan) -ceq $folder -and (& $given (Get-RunPlan -Steps $TOOL_STEPS)) -ceq $folder -and @($whole.Unlinted).Count -eq 0 -and
