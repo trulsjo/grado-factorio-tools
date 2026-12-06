@@ -230,7 +230,8 @@
     folder, as a whole run does, and the notice says why (PR #556's review). So does one of the four
     whose own script changed: a changed rule judges every script anew, and what it newly finds in
     one not changed would else wait for CI (PR #556's review). A changed library is read alone too,
-    as any changed script. What that skip of strict-list-check.ps1 cannot see is a changed script
+    as any changed script is, but where a changed script's name holds a comma, or by one of the four
+    whose own script changed. What that skip of strict-list-check.ps1 cannot see is a changed script
     that does not parse: the parse step names it.
 
     -SelfTest holds the record and its reading, Get-TokenOnlyChange, Get-RunPlan, Get-ChangedPath,
