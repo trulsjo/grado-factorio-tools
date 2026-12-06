@@ -494,8 +494,7 @@ a glob like `2.0.*` and a note: *Until 2026-10-01 this said two: it missed an* A
     $run = {
         param([string] $Directory, [string[]] $Arguments)
         # An array splatted into a function binds by position, so -Range would arrive as a value:
-        # the names are bound by name, as pwsh -File binds them. -All is the one switch. -Path's
-        # comma list is split here, as the script's top level splits it for pwsh -File.
+        # the names are bound by name, as pwsh -File binds them. -All is the one switch.
         $named = @{}
         for ($i = 0; $i -lt $Arguments.Count; $i++) {
             $name = $Arguments[$i] -replace '^-', ''
