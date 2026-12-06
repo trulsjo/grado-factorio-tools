@@ -28,9 +28,10 @@ A run with `-Fragment`, below, checks the first three alone.
 3. **No line holds a format character**, a character of Unicode category Cf, as U+FEFF, U+200B to
    U+200F or U+2060, in prose, a heading or a code block alike (#563). Each reads as nothing:
    trulsjo/grado-factorio-tools's PR #522 held a U+FEFF in its Commits line until a reviewer read
-   it closely. Allowed are U+200D, the joiner inside an emoji; U+FE0F, the variation selector in
-   ♻️, which is no Cf; and U+FEFF as the body's first character, a byte-order mark. The failure
-   names the line, the column and the code point.
+   it closely. Allowed are U+200D, the joiner inside an emoji, and U+FE0F, the variation selector
+   in ♻️, which is no Cf. U+FEFF is refused as the first character too: a body file saved with a
+   byte-order mark passes, as the check takes the mark off when it reads the file (Truls,
+   2026-12-06, on #563). The failure names the line, the column and the code point.
 4. **The `mattpocock-skills:pr` template's three headings**, `## Summary`, `## Evidence` and
    `## Merge Danger`, stand once each and in that order. Other sections may stand before, between
    and after them.
