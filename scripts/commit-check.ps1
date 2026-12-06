@@ -47,8 +47,9 @@
                 message too, as for a closing keyword (grado-factorio-tools#562): U+FEFF and
                 U+200B to U+200F and U+2060 among them, which read as nothing. The report names
                 the line, the column and the code point. Allowed: U+200D, the joiner inside an
-                emoji; U+FEFF as the message's first character, a byte-order mark; and U+FE0F,
-                the variation selector in ♻️, which is no Cf. The reading is
+                emoji; and U+FE0F, the variation selector in ♻️, which is no Cf. U+FEFF is
+                refused first too: a message file's byte-order mark is taken off as it is read,
+                and a title or a stored commit holds none. The reading is
                 format-character-lib.ps1's; its match is a regex, so ordinal, never a culture
                 comparison, which skips U+FEFF.
       scope     Only with -ScopeFile: the scope has to be one the file lists. A commit on
@@ -488,16 +489,20 @@ if ($SelfTest) {
         @{ why = 'line 1 holds the closing keyword "resolves #6"'; msg = @('fixup! 🐛 fix(repo): resolves #6') }
         @{ why = 'line 1 holds the closing keyword "fixes #4"'; title = $true; msg = @('Revert "fixes #4"') }
         # A FORMAT CHARACTER (#562), built from its code point: mid-line in a body and in a
-        # subject, in a title, in a skipped message, and a byte-order mark that is not first.
+        # subject, in a title, in a skipped message, and a U+FEFF opening a body line.
         @{ why = 'line 3, column 8 holds U+FEFF, a format character'
            msg = @('🐛 fix(repo): a subject', '', "A word,$([char] 0xFEFF) then another.") }
         @{ why = 'line 1, column 21 holds U+200B, a format character'; msg = @("🐛 fix(repo): a zero$([char] 0x200B)width space") }
         @{ why = 'line 1, column 18 holds U+2060, a format character'; title = $true; msg = @("🐛 fix(repo): a w$([char] 0x2060)ord joiner") }
         @{ why = 'line 3, column 1 holds U+200F, a format character'; msg = @('Merge branch ''topic''', '', "$([char] 0x200F)Body.") }
         @{ why = 'line 3, column 1 holds U+FEFF, a format character'; msg = @('🐛 fix(repo): a subject', '', "$([char] 0xFEFF)Body.") }
-        # A byte-order mark on the first line but not first; and first, where one is allowed,
-        # another is not one.
+        # U+FEFF on the first line, first or not, in a message, after a comment line and in a
+        # title: no reader here hands the rule a byte-order mark, so none is allowed (Truls,
+        # 2026-12-06, PR #566's review, B route 1); and another character first.
         @{ why = 'line 1, column 18 holds U+FEFF, a format character'; msg = @("🐛 fix(repo): a w$([char] 0xFEFF)ord") }
+        @{ why = 'line 1, column 1 holds U+FEFF, a format character'; msg = @("$([char] 0xFEFF)🐛 fix(repo): a subject") }
+        @{ why = 'line 1, column 1 holds U+FEFF, a format character'; msg = @('# a comment git drops', "$([char] 0xFEFF)🐛 fix(repo): a subject") }
+        @{ why = 'line 1, column 1 holds U+FEFF, a format character'; title = $true; msg = @("$([char] 0xFEFF)🐛 fix(repo): a title") }
         @{ why = 'line 1, column 1 holds U+200B, a format character'; msg = @("$([char] 0x200B)🐛 fix(repo): a subject") }
         # A last line of a format character alone, which a culture comparison reads as empty and
         # would drop before the scan (PR #566's review, A).
@@ -513,11 +518,10 @@ if ($SelfTest) {
         @{ msg = @('💄 feat(graphics): a situational emoji takes any type') }
         @{ msg = @('🔀 chore(repo): merge something (#249)') }
         @{ msg = @('🐛 fix(repo): no scope is allowed') }
-        # Not a format character the rule refuses (#562): U+FE0F in ♻️ and ⏪️, U+200D inside an
-        # emoji, and U+FEFF first, a byte-order mark.
+        # Not a format character the rule refuses (#562): U+FE0F in ♻️ and ⏪️, and U+200D inside
+        # an emoji.
         @{ msg = @('♻️ refactor(repo): a subject', '', 'Undone with ⏪️ before.') }
         @{ msg = @('🐛 fix(repo): a subject', '', "A family, $([char]::ConvertFromUtf32(0x1F468))$([char] 0x200D)$([char]::ConvertFromUtf32(0x1F467)), in a body.") }
-        @{ msg = @("$([char] 0xFEFF)🐛 fix(repo): a byte-order mark first") }
         # Not a closing keyword before a reference (#472): Refs, a keyword with no reference, one
         # ending a longer word, and a word that is no keyword.
         @{ msg = @('🐛 fix(repo): cite a ticket', '', 'Body.', '', 'Refs #472') }
@@ -688,6 +692,26 @@ if ($SelfTest) {
     catch { $wrong = "the empty-range fixture threw: $($_.Exception.Message)" }
     finally { Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction SilentlyContinue }
     Write-Host "self-test: an empty range passes, and fails with -RequireCommits; -Range and -Title refuse a closing keyword, and -Range a format character -- $($wrong ? 'FAILED' : 'ok')"
+    if ($wrong) { $failures.Add($wrong) }
+
+    # A MESSAGE FILE SAVED WITH A BYTE-ORDER MARK passes: the reader takes the mark off before any
+    # rule runs. One whose mark is followed by a U+FEFF fails, naming it at line 1, column 1 (PR
+    # #566's review, B).
+    $checks++
+    $fileDir = Join-Path ([IO.Path]::GetTempPath()) "commit-check-bom-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    try {
+        $null = New-Item -ItemType Directory -Path $fileDir
+        $withMark = [Text.UTF8Encoding]::new($true)
+        $one = Join-Path $fileDir 'one'; $two = Join-Path $fileDir 'two'
+        [IO.File]::WriteAllText($one, "🐛 fix(repo): a message saved with a mark`n", $withMark)
+        [IO.File]::WriteAllText($two, "$([char] 0xFEFF)🐛 fix(repo): a mark and a U+FEFF after it`n", $withMark)
+        $oneRun = & pwsh -NoProfile -File $PSCommandPath $one 2>&1 | Out-String; $oneCode = $LASTEXITCODE
+        $twoRun = & pwsh -NoProfile -File $PSCommandPath $two 2>&1 | Out-String; $twoCode = $LASTEXITCODE
+        $wrong = if ($oneCode -ne 0) { "a message file saved with a byte-order mark exited $oneCode (want 0): $($oneRun.Trim())" }
+        elseif ($twoCode -ne 1 -or $twoRun -notmatch 'line 1, column 1 holds U\+FEFF') { "a file whose mark is followed by a U+FEFF exited $twoCode (want 1, naming line 1, column 1): $($twoRun.Trim())" }
+    }
+    finally { Remove-Item -LiteralPath $fileDir -Recurse -Force -ErrorAction SilentlyContinue }
+    Write-Host "self-test: a message file saved with a byte-order mark passes, and one with a U+FEFF after the mark fails at line 1, column 1 -- $($wrong ? 'FAILED' : 'ok')"
     if ($wrong) { $failures.Add($wrong) }
 
     # The floor, for the same reason ship-check carries one: this passes by finding nothing, so a

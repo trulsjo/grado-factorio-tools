@@ -11,9 +11,11 @@
     THE READING. Find-FormatCharacter -Line <lines> returns, for each character of Unicode category
     Cf on any line, its Line and Column, both from 1, and its CodePoint written as `U+FEFF`, in the
     lines' order. U+FEFF, U+200B to U+200F and U+2060 are Cf. Allowed: U+200D, the zero-width joiner
-    an emoji is made with, as in the rainbow flag; U+FEFF as the first character of the first line,
-    the byte-order mark; and U+FE0F, the variation selector in ♻️, ⚡️ and ⏪️, which is no Cf and is
-    named so that a later widening keeps it. The match is a regex, `\p{Cf}`, and so ordinal: a
+    an emoji is made with, as in the rainbow flag; and U+FE0F, the variation selector in ♻️, ⚡️ and
+    ⏪️, which is no Cf and is named so that a later widening keeps it. U+FEFF is refused wherever it
+    stands, first too: a file's byte-order mark is taken off by the reader before this runs, so one
+    left first is a character, not a mark (Truls, 2026-12-06, PR #566's review, B route 1). The
+    match is a regex, `\p{Cf}`, and so ordinal: a
     culture comparison skips U+FEFF, as `'abc'.IndexOf([string][char]0xFEFF)` gives 0 (by #530's
     account, 2026-11-22). A Column counts UTF-16 code units, not what a reader sees: an emoji
     before the character, as 🐛, counts two.
@@ -30,9 +32,6 @@ function Find-FormatCharacter {
     $pattern = "[\p{Cf}-[$([char] 0x200D)]]"
     for ($i = 0; $i -lt $Line.Count; $i++) {
         foreach ($m in [regex]::Matches($Line[$i], $pattern)) {
-            # By code point: -ceq compares by culture, which skips every one of these, so U+200B
-            # -ceq U+FEFF holds.
-            if ($i -eq 0 -and $m.Index -eq 0 -and [int] $m.Value[0] -eq 0xFEFF) { continue }
             [pscustomobject] @{ Line = $i + 1; Column = $m.Index + 1; CodePoint = 'U+{0:X4}' -f [int] $m.Value[0] }
         }
     }
