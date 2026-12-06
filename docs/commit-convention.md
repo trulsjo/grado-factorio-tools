@@ -61,9 +61,11 @@ A pull request title is a subject line, with one difference: **the scope is requ
 
 Say what changed and why, and cite the ticket where there is one. *What changed* is the change in
 a sentence, not a walk through what the diff already shows; the *why* is what the diff cannot
-show. A body may cite an earlier pull request or the session as its reason, in a sentence, read
-from the source or marked as an account. The account of what happened, step by step, is the
-ticket's.
+show. One list is not such a walk: a fix that rewrites a sentence about a set ends its body on the
+set's members, each with what the sentence now says of it, as step 8 of
+[`code-review-procedure.md`](code-review-procedure.md) asks (grado-factorio-tools#533). A body
+may cite an earlier pull request or the session as its reason, in a sentence, read from the source
+or marked as an account. The account of what happened, step by step, is the ticket's.
 
 Wrap at 72 — with two exemptions the check makes on purpose, both listed under *What the check is
 blind to*.
