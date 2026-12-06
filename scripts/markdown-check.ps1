@@ -197,8 +197,8 @@
     core.hooksPath, is not seen by it. A case that runs the check calls Invoke-MarkdownCheck in the
     self-test's own process (#551), where each of its 72 runs had started a pwsh. Those runs do not
     see how pwsh -File binds the arguments, as a comma list handed over as one string, nor that
-    the script exits with the code the function returns. Four cases still start a pwsh for each
-    run, 11 runs, and hold those. Nor does a case run in this process read what git writes to
+    the script exits with the code the function returns. Four cases still start a pwsh, for 11
+    runs in all, and hold those. Nor does a case run in this process read what git writes to
     stderr, which reaches the console, not the run's text. One case reads
     commonmark-examples.json beside this script: the examples of CommonMark 0.31.2's Emphasis and
     Raw HTML sections, under CC BY-SA 4.0 (grado-factorio-tools#167). It runs each through the check
