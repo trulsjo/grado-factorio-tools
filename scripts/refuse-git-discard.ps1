@@ -53,8 +53,9 @@
     IT FAILS OPEN, LOUDLY (Truls's ruling). Where it cannot tell, it lets the command run and
     prints, on stdout, JSON whose additionalContext tells the agent the command was NOT checked: a
     call that holds no command, a git call it would judge outside a repository or where git cannot
-    read the tree, one that names its repository with `--git-dir` or `--work-tree`, and a command
-    whose quotes it cannot pair. A command with no git call it judges is let through in silence.
+    read the tree, one that names its repository with `--git-dir` or `--work-tree`, a command whose
+    quotes it cannot pair, and any call where hook-matcher.ps1, beside it, cannot be loaded. A
+    command with no git call it judges is let through in silence.
 
     WHAT IT CANNOT SEE. A git call it does not read as one: through an alias, git's own or the
     shell's, through a variable, or from a script or program that runs git itself. A directory
@@ -116,8 +117,10 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 # ConvertFrom-GitBashPath, which refuse-pr-body.ps1 reads a path with too; and, for -SelfTest,
-# Get-HookWiring.
-. "$PSScriptRoot/hook-matcher.ps1"
+# Get-HookWiring. Loaded in a try, so that a missing or broken file is said as NOT checked below,
+# not lost in a bare error exit.
+$loadError = $null
+try { . "$PSScriptRoot/hook-matcher.ps1" } catch { $loadError = $_.Exception.Message }
 
 # The words of $Command, quotes taken off, with each operator that ends a command as a word of its
 # own, and $null where a quote is left open: what is left over is the open quote.
@@ -341,6 +344,15 @@ if ($SelfTest) {
         $toldNo = try { ($no.Text | ConvertFrom-Json).hookSpecificOutput.additionalContext -match 'NOT checked' } catch { $false }
         $toldOut = try { ($outRun.Text | ConvertFrom-Json).hookSpecificOutput.additionalContext -match 'NOT checked' } catch { $false }
         & $check 'run on a call that holds no command, and on one outside a repository: exit 0 and the NOT-checked JSON' ($no.Code -eq 0 -and $toldNo -and $outRun.Code -eq 0 -and $toldOut) "$($no.Code) $($no.Text) | $($outRun.Code) $($outRun.Text)"
+        # A copy with no hook-matcher.ps1 beside it fails open loudly too, on a call it would
+        # refuse (#529's pull request).
+        $alone = New-Item -ItemType Directory -Path (Join-Path $temp 'alone')
+        Copy-Item -LiteralPath $PSCommandPath -Destination $alone
+        & $dirty
+        $lone = (@{ cwd = $repo; tool_input = @{ command = 'git reset --hard' } } | ConvertTo-Json -Compress) | & pwsh -NoProfile -File (Join-Path $alone (Split-Path $PSCommandPath -Leaf)) 2>&1 | Out-String
+        $loneCode = $LASTEXITCODE
+        $toldLone = try { ($lone | ConvertFrom-Json).hookSpecificOutput.additionalContext -match '(?s)hook-matcher\.ps1, beside this script, could not be loaded.*NOT checked' } catch { $false }
+        & $check 'run from a copy with no hook-matcher.ps1 beside it: exit 0 and the NOT-checked JSON naming that file' ($loneCode -eq 0 -and $toldLone) "$loneCode $lone"
         # The wiring as the session runs it, through sh, for a project that holds this script and
         # for one that does not.
         # Read from the header's first example, so the command shown is the command run.
@@ -402,6 +414,7 @@ if ($SelfTest) {
     exit 0
 }
 
+if ($loadError) { Format-Unchecked "hook-matcher.ps1, beside this script, could not be loaded ($loadError)"; exit 0 }
 try {
     $call = [Console]::In.ReadToEnd() | ConvertFrom-Json
     $command = if ($call -and $call.PSObject.Properties['tool_input'] -and $call.tool_input.PSObject.Properties['command']) { [string] $call.tool_input.command } else { '' }
