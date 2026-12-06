@@ -1,23 +1,25 @@
 <#
 .SYNOPSIS
-    Checks a pull request body for four things: a commit it cites that is not on the main branch, a
-    closing keyword that is not a `Closes #N` line, the pr template's three headings, and its four
-    markers. Exit 0 means each word in the body that names a commit of this repository names one
-    that is an ancestor of origin/main, no line holds a closing keyword before an issue reference
-    unless the line is `Closes #N` alone, `## Summary`, `## Evidence` and `## Merge Danger` each
-    stand once, in that order, and **Before:** and **After:** stand under `## Evidence` and
-    **Door:** and **Blast Radius:** under `## Merge Danger`; exit 1 names each commit, each line,
-    each heading and each marker that fails that. With -CiteSiblings, a fifth: each statement about
-    a sibling repository carries a commit and an ISO date, and exit 1 names each sentence that does
-    not. With -RequireSummaryVisual, a sixth: `## Summary` holds a fenced or an indented code block,
-    and exit 1 says so where it holds none. With -CheckRuns and -Head, a seventh: each run of the
-    check workflow the body cites ran on the head and passed its check.ps1 step on every job, and
-    exit 1 names each run that did not. With -CheckClosing, an eighth: no other open pull request of
-    the repository closes an issue the body closes by a `Closes #N` line, and exit 1 names each that
-    does, or says the open pull requests could not be listed. With -MaxLineLength, a ninth: no
-    prose line of the body is longer than the limit, by markdown-check.ps1's rule, and exit 1 names
-    each line that is, and markdown-rewrap.ps1. With -Fragment, the template's headings, markers
-    and Summary are not checked, and exit 0 says nothing of them.
+    Checks a pull request body for five things: a commit it cites that is not on the main branch, a
+    closing keyword that is not a `Closes #N` line, a format character, the pr template's three
+    headings, and its four markers. Exit 0 means each word in the body that names a commit of this
+    repository names one that is an ancestor of origin/main, no line holds a closing keyword before
+    an issue reference unless the line is `Closes #N` alone, no line holds a character of Unicode
+    category Cf but those A FORMAT CHARACTER below allows, `## Summary`, `## Evidence` and
+    `## Merge Danger` each stand once, in that order, and **Before:** and **After:** stand under
+    `## Evidence` and **Door:** and **Blast Radius:** under `## Merge Danger`; exit 1 names each
+    commit, each line, each format character, each heading and each marker that fails that. With
+    -CiteSiblings, a sixth: each statement about a sibling repository carries a commit and an ISO
+    date, and exit 1 names each sentence that does not. With -RequireSummaryVisual, a seventh:
+    `## Summary` holds a fenced or an indented code block, and exit 1 says so where it holds none.
+    With -CheckRuns and -Head, an eighth: each run of the check workflow the body cites ran on the
+    head and passed its check.ps1 step on every job, and exit 1 names each run that did not. With
+    -CheckClosing, a ninth: no other open pull request of the repository closes an issue the body
+    closes by a `Closes #N` line, and exit 1 names each that does, or says the open pull requests
+    could not be listed. With -MaxLineLength, a tenth: no prose line of the body is longer than the
+    limit, by markdown-check.ps1's rule, and exit 1 names each line that is, and
+    markdown-rewrap.ps1. With -Fragment, the template's headings, markers and Summary are not
+    checked, and exit 0 says nothing of them.
 
 .DESCRIPTION
     WHY (grado-factorio-tools#96). Pull requests here are rebase-merged, which rewrites every SHA on
@@ -49,6 +51,18 @@
     commit-check.ps1 loads too (grado-factorio-tools#472). This half is a second job in one script,
     because CI and a session already hand this script every body; it reads the text alone and asks
     git nothing.
+
+    A FORMAT CHARACTER (grado-factorio-tools#563). On PR #522 a U+FEFF typed as a regex escape
+    landed as the character itself in the body's Commits line, and a reviewer found it a turn late:
+    it reads as nothing. Reported, with its line, its column in UTF-16 code units and its code
+    point, as `U+FEFF`: each character of Unicode category Cf, U+FEFF, U+200B to U+200F and U+2060
+    among them, on any line, prose, a heading or a code block, with no switch and with -Fragment
+    too. Allowed: U+200D, the joiner inside an emoji; U+FEFF as the body's first character, a
+    byte-order mark, which Get-Content drops from a file before this reads it; and U+FE0F, the
+    variation selector in ♻️, which is no Cf. The reading is format-character-lib.ps1's, which
+    commit-check.ps1 loads too (#562); its match is a regex, so ordinal, never a culture
+    comparison, which skips U+FEFF. It cannot see a format character outside the Basic
+    Multilingual Plane, as the tag characters of a subdivision flag.
 
     THE PR TEMPLATE'S THREE HEADINGS (grado-factorio-tools#171). Truls ruled on 2026-10-19, in
     grado-factorio-modpack#320, that a pull request body carries the `mattpocock-skills:pr`
@@ -180,12 +194,12 @@
     pasted into a body, or a comment, carries no template, so it failed on the headings and markers
     whatever else it held: in trulsjo/grado-factorio-modpack#437 a pre-PR reviewer's report named
     branch commits and quoted a closing keyword, and had no check to run on itself. With -Fragment
-    the third and fourth jobs are not run, nor -RequireSummaryVisual's, which reads the Summary;
-    every other job runs as without it, each switch given as asked. The summary line says the
-    template was not checked. The refuse-pr-body.ps1 hook does not give it: a comment there is held
-    to markdown-check.ps1 -Body alone, since a comment cites a branch commit by design, as a review
-    panel's does before its IDs are switched, and a closing keyword in a comment closes nothing
-    (Truls, 2026-11-20, on #509).
+    the template's headings and markers are not read, nor -RequireSummaryVisual's Summary; every
+    other job runs as without it, a format character's included, each switch given as asked. The
+    summary line says the template was not checked. The refuse-pr-body.ps1 hook does not give it: a
+    comment there is held to markdown-check.ps1 -Body alone, since a comment cites a branch commit
+    by design, as a review panel's does before its IDs are switched, and a closing keyword in a
+    comment closes nothing (Truls, 2026-11-20, on #509).
 
     A SHALLOW CLONE IS REFUSED, and nothing is checked: there an ancestor cannot be told from a
     commit whose history was cut off. CI therefore fetches the whole history for this. Whatever else
@@ -357,6 +371,8 @@ function Test-Body {
 . "$PSScriptRoot/closing-keyword-lib.ps1"
 # The length rule, markdown-check.ps1's own, read as that check reads a body (#483).
 . "$PSScriptRoot/markdown-lib.ps1"
+# What a format character is, read the same way for a commit message by commit-check.ps1 (#563).
+. "$PSScriptRoot/format-character-lib.ps1"
 
 function Get-LongLine {
     <#  Each line of $Text over $Max characters, as @{ Line; Message }, by the rule
@@ -382,6 +398,13 @@ function Get-ClosingKeyword {
         if ($line -cmatch $ClosesLine) { continue }
         foreach ($found in Find-ClosingKeyword -Line $line) { @{ Line = $n; Found = $found } }
     }
+}
+
+function Get-FormatCharacter {
+    <#  Each format character in $Text, as Find-FormatCharacter gives it, @{ Line; Column;
+        CodePoint }, on every line: prose, headings and code blocks alike (#563).  #>
+    param([Parameter(Mandatory)] [AllowEmptyString()] [string] $Text)
+    Find-FormatCharacter -Line @($Text -split '\r?\n')
 }
 
 function Get-ClosedIssue {
@@ -781,6 +804,29 @@ function Invoke-SelfTest {
             Write-Host ($passed.Text.TrimEnd() -replace '(?m)^', '    ')
             $refused.Code -eq 1 -and $refused.Text -match '(?m)^pr-body-check: line 4 says "closed: #103"' -and $refused.Text -match '(?m)^FAILED - pr-body-check: .*1 closing keyword' -and
                 $passed.Code -eq 0 -and $passed.Text -match '(?m)^OK - pr-body-check: ' } }
+        # Each character built from its code point, so none is typed here (#530).
+        @{ Name = 'a format character is found on every line with its column and code point, in prose, a heading and a code block, and U+FEFF first only where the body starts; U+FE0F and U+200D are not one (#563)'; Test = {
+            $feff = [string] [char] 0xFEFF; $zwsp = [string] [char] 0x200B; $wj = [string] [char] 0x2060; $zwj = [string] [char] 0x200D
+            $family = [char]::ConvertFromUtf32(0x1F468) + $zwj + [char]::ConvertFromUtf32(0x1F467)
+            $found = @(Get-FormatCharacter "## Sum${zwsp}mary`n`nA word,$feff then another.`n`n    a ${wj}visual`n${feff}Fourth.")
+            $said = @($found | ForEach-Object { "$($_.Line):$($_.Column):$($_.CodePoint)" }) -join ' '
+            $allowed = @(Get-FormatCharacter "${feff}## Summary`n`n♻️ and ⏪️ and $family, in a body.")
+            Write-Host "    found: $said; allowed: $(@($allowed).Count)"
+            $said -ceq '1:7:U+200B 3:8:U+FEFF 5:7:U+2060 6:1:U+FEFF' -and $allowed.Count -eq 0 } }
+        @{ Name = 'a body holding U+FEFF mid-line fails naming its line, column and code point, with -Fragment too; one holding ♻️ and an emoji joined by U+200D, saved with a byte-order mark, passes (#563)'; Test = {
+            $file = Join-Path $temp 'format.md'
+            $joined = [char]::ConvertFromUtf32(0x1F468) + [char] 0x200D + [char]::ConvertFromUtf32(0x1F467)
+            $utf8 = [Text.UTF8Encoding]::new($false)
+            [IO.File]::WriteAllText($file, "## Summary`n`n    a visual`n`nA word,$([char] 0xFEFF) then another.`n`n$marked`n", $utf8)
+            $refused = & $run @($file)
+            $fragment = & $run @($file, '-Fragment')
+            [IO.File]::WriteAllText($file, "## Summary`n`n    a visual`n`n♻️ and $joined, in a body.`n`n$marked`n", [Text.UTF8Encoding]::new($true))
+            $passed = & $run @($file)
+            ($refused, $fragment, $passed) | ForEach-Object { Write-Host ($_.Text.TrimEnd() -replace '(?m)^', '    ') }
+            $refused.Code -eq 1 -and $refused.Text -match '(?m)^pr-body-check: line 5, column 8 holds U\+FEFF, a format character' -and
+                $refused.Text -match '(?m)^FAILED - pr-body-check: .*1 format character\(s\)' -and
+                $fragment.Code -eq 1 -and $fragment.Text -match '(?m)^pr-body-check: line 5, column 8 holds U\+FEFF' -and
+                $passed.Code -eq 0 -and $passed.Text -match 'No line holds a format character\.' } }
         @{ Name = 'the three headings in order pass, with other sections before, between and after them, trailing whitespace, and CRLF line endings (whose carriage return the trim takes)'; Test = {
             $lf = @(Get-HeadingProblem "Closes #1`n`n## Why`n`n## Summary`n`nA change.`n`n## Notes`n`n## Evidence  `n`nRun.`n`n## Merge Danger`t`n`nNone.`n`n## Review`n")
             $crlf = @(Get-HeadingProblem "## Summary`r`n`r`n## Evidence`r`n`r`n## Merge Danger`r`n")
@@ -1172,6 +1218,12 @@ $closing = @(Get-ClosingKeyword -Text "$Body")
 foreach ($c in $closing) {
     Write-Host "pr-body-check: line $($c.Line) says `"$($c.Found)`", which GitHub reads as closing that issue when this merges. If it is meant, give it a line of its own, as Closes #N; if not, reword it."
 }
+# Every line, prose, heading and code block alike, and in a fragment too: the rule is about the
+# text, not the template (#563).
+$format = @(Get-FormatCharacter -Text "$Body")
+foreach ($f in $format) {
+    Write-Host "pr-body-check: line $($f.Line), column $($f.Column) holds $($f.CodePoint), a format character (Unicode category Cf) that reads as nothing. Delete it."
+}
 # A fragment carries no template, so neither its headings, its markers nor its Summary is
 # read (#509).
 $headings = @(if (-not $Fragment) { Get-HeadingProblem -Text "$Body" })
@@ -1234,14 +1286,15 @@ if ($CheckRuns) {
 $unchecked = if ($read.Unknown) { " $($read.Unknown) named no commit here and were NOT checked." } else { '' }
 $unchecked += $runNote + $closingNote
 if ($Fragment) { $unchecked += " Read as a fragment, so the pr template's headings, markers and Summary were NOT checked." }
-$found = @("$($read.Off.Count) word(s) of the body name a commit that is not on $Main", "$($closing.Count) closing keyword(s) stand outside a Closes #N line")
+$found = @("$($read.Off.Count) word(s) of the body name a commit that is not on $Main", "$($closing.Count) closing keyword(s) stand outside a Closes #N line",
+    "$($format.Count) format character(s)")
 if (-not $Fragment) { $found += "$($headings.Count) problem(s) with the pr template's three headings", "$($markers.Count) marker(s) of the pr template missing" }
 if ($RequireSummaryVisual -and -not $Fragment) { $found += "$($visual.Count) Summary with no visual" }
 if ($CiteSiblings) { $found += "$($siblings.Count) statement(s) about a sibling lack a commit or an ISO date" }
 if ($CheckRuns -and $Head) { $found += "$($runs.Count) problem(s) with the cited runs" }
 if ($CheckClosing) { $found += "$($overlaps.Count) problem(s) with the issues it closes and the other open pull requests" }
 if ($MaxLineLength) { $found += "$($long.Count) line(s) over $MaxLineLength characters" }
-if ($read.Off -or $closing -or $headings -or $markers -or $visual -or $siblings -or $runs -or $overlaps -or $long) {
+if ($read.Off -or $closing -or $format -or $headings -or $markers -or $visual -or $siblings -or $runs -or $overlaps -or $long) {
     Write-Host ''
     Write-Host "FAILED - pr-body-check: $(($found | Select-Object -SkipLast 1) -join ', '), and $($found[-1]).$unchecked$rewrapHint"
     exit 1
@@ -1250,5 +1303,5 @@ $cited = if ($CiteSiblings) { ' Each statement about a sibling carries a commit 
 $drawn = if ($RequireSummaryVisual -and -not $Fragment) { ' ## Summary holds a visual.' } else { '' }
 $short = if ($MaxLineLength) { " No prose line is over $MaxLineLength characters." } else { '' }
 $template = if ($Fragment) { '' } else { ", and the pr template's three headings stand once each, in order, with ## Evidence and ## Merge Danger each carrying its markers" }
-Write-Host "OK - pr-body-check: $($read.On) word(s) of the body name a commit, each on $Main$(if ($Fragment) { ', and' } else { ',' }) no closing keyword stands outside a Closes #N line$template.$drawn$cited$short$unchecked"
+Write-Host "OK - pr-body-check: $($read.On) word(s) of the body name a commit, each on $Main$(if ($Fragment) { ', and' } else { ',' }) no closing keyword stands outside a Closes #N line$template.$drawn$cited$short$unchecked No line holds a format character."
 exit 0
