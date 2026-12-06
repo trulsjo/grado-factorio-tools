@@ -249,8 +249,6 @@ function Get-MessageLines([string[]] $raw, [string] $comment = '#') {
         $comment = if ($own) { $own.Substring(0, 1) } else { '#' }
     }
     $kept = [System.Collections.Generic.List[string]]::new()
-    # A byte-order mark is the file's, not the author's: it would stand before the subject's emoji.
-    if ($raw.Count -and $raw[0].StartsWith([char] 0xFEFF)) { $raw = @($raw[0].Substring(1)) + @($raw | Select-Object -Skip 1) }
     foreach ($line in $raw) {
         if ($line -match ('^' + [regex]::Escape($comment) + '\s*-+\s*>8\s*-+')) { break }
         if ($line.StartsWith($comment, [StringComparison]::Ordinal)) { continue }
