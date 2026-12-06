@@ -562,6 +562,10 @@ commit reaches `main` as written and closes that issue, whatever the pull reques
 A ticket is cited with `Refs #N`. The reading is `scripts/closing-keyword-lib.ps1`'s, which
 `pr-body-check.ps1` loads too.
 
+A format character, Unicode category Cf, as U+FEFF, is refused in every mode too (#562): it reads
+as nothing, so only a close reader finds it. The joiner inside an emoji and a leading byte-order
+mark are allowed. The reading is `scripts/format-character-lib.ps1`'s.
+
 ## Rewording a commit below the tip
 
 A finding in a commit message is fixed by rewording that commit, and `git commit --amend` reaches
@@ -984,6 +988,8 @@ scripts/     PowerShell entry points, one job each, and the libraries they
              breaking-lib.ps1, the rule for a pin move's breaking commits pin-measure.ps1 loads,
              closing-keyword-lib.ps1, the reading of a closing keyword commit-check.ps1
              and pr-body-check.ps1 share,
+             format-character-lib.ps1, the reading of a format character, as U+FEFF,
+             commit-check.ps1 loads,
              self-test-halves.ps1, the runner a -SelfTest hands its halves to,
              and hook-matcher.ps1, which reads a session hook's matcher, and a Git Bash
              path, /c/..., for refuse-git-discard.ps1 and refuse-pr-body.ps1;
