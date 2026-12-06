@@ -254,7 +254,9 @@ function Get-MessageLines([string[]] $raw, [string] $comment = '#') {
         if ($line.StartsWith($comment, [StringComparison]::Ordinal)) { continue }
         $kept.Add($line.TrimEnd())
     }
-    while ($kept.Count -and $kept[$kept.Count - 1] -eq '') { $kept.RemoveAt($kept.Count - 1) }
+    # By length: -eq '' compares by culture, under which a format character alone, as U+200B,
+    # equals the empty string, and the line would go before the format rule reads it (#562).
+    while ($kept.Count -and $kept[$kept.Count - 1].Length -eq 0) { $kept.RemoveAt($kept.Count - 1) }
     return , $kept.ToArray()
 }
 
@@ -497,6 +499,9 @@ if ($SelfTest) {
         # another is not one.
         @{ why = 'line 1, column 18 holds U+FEFF, a format character'; msg = @("🐛 fix(repo): a w$([char] 0xFEFF)ord") }
         @{ why = 'line 1, column 1 holds U+200B, a format character'; msg = @("$([char] 0x200B)🐛 fix(repo): a subject") }
+        # A last line of a format character alone, which a culture comparison reads as empty and
+        # would drop before the scan (PR #566's review, A).
+        @{ why = 'line 3, column 1 holds U+200B, a format character'; msg = @('🐛 fix(repo): a subject', '', "$([char] 0x200B)") }
     )
 
     $mustPass = @(
@@ -660,8 +665,14 @@ if ($SelfTest) {
         [IO.File]::WriteAllText($msgFile, "🐛 fix(repo): hold a format character`n`nA word,$([char] 0xFEFF) then another.`n")
         git -C $repo -c user.name=t -c user.email=t@t commit --quiet --allow-empty --cleanup=verbatim -F $msgFile
         $cf = & $run @('-Range', 'HEAD~1..HEAD')
+        # And one whose last line is a format character alone (PR #566's review, A).
+        [IO.File]::WriteAllText($msgFile, "🐛 fix(repo): end on a format character`n`n$([char] 0x200B)`n")
+        git -C $repo -c user.name=t -c user.email=t@t commit --quiet --allow-empty --cleanup=verbatim -F $msgFile
+        $cfLast = & $run @('-Range', 'HEAD~1..HEAD')
         $wrong = if ($cf.Code -ne 1 -or $cf.Out -notmatch 'line 3, column 8 holds U\+FEFF') {
             "-Range over a commit with U+FEFF in its body exited $($cf.Code) (want 1, naming line 3, column 8): $($cf.Out.Trim())"
+        } elseif ($cfLast.Code -ne 1 -or $cfLast.Out -notmatch 'line 3, column 1 holds U\+200B') {
+            "-Range over a commit whose last line is U+200B alone exited $($cfLast.Code) (want 1, naming line 3, column 1): $($cfLast.Out.Trim())"
         } elseif ($ranged.Code -ne 1 -or $ranged.Out -notmatch 'line 3 holds the closing keyword "Fixes #4"') {
             "-Range over a commit with a Fixes footer exited $($ranged.Code) (want 1, naming line 3): $($ranged.Out.Trim())"
         } elseif ($titled.Code -ne 1 -or $titled.Out -notmatch 'line 1 holds the closing keyword "resolves #6"') {
