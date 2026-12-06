@@ -53,10 +53,11 @@
     review, finding J), until a `cd` or `pushd` to a whole path says where the session stands, or
     unless the call's `git -C` names a whole path; a relative one after the lost move is NOT
     checked too (finding N). The tree is read as it stands before the command runs, so
-    `git commit -am x && git switch main` on a dirty tree is refused: commit in one call and switch
-    in the next. A git call in a compound, after `&&`, `||`, `;`, `|`, `&` or a newline, or inside
-    parentheses or braces, is found, and so is one after the assignments that lead a command, as
-    `MSYS_NO_PATHCONV=1 git ...`; a `x=y` word later in the call is an argument.
+    `git commit -am x && git switch main` on a dirty tree is refused: the commit goes in a call of
+    its own, and the switch in the next. Every refusal says so, whatever the command holds (Truls,
+    2026-12-06, on #531). A git call in a compound, after `&&`, `||`, `;`, `|`, `&` or a newline, or
+    inside parentheses or braces, is found, and so is one after the assignments that lead a command,
+    as `MSYS_NO_PATHCONV=1 git ...`; a `x=y` word later in the call is an argument.
 
     IT FAILS OPEN, LOUDLY (Truls's ruling). Where it cannot tell, it lets the command run and
     prints, on stdout, JSON whose additionalContext tells the agent the command was NOT checked: a
@@ -479,10 +480,11 @@ if ($SelfTest) {
             $parsed.hookSpecificOutput.hookEventName -ceq 'PreToolUse' -and $parsed.hookSpecificOutput.additionalContext -match 'vendor/grado-factorio-tools/scripts/refuse-git-discard\.ps1 was not found' -and
                 $parsed.systemMessage -ceq $parsed.hookSpecificOutput.additionalContext
         } catch { $false }
-        # The advice leads with git show after committing, and names no git worktree, which a hook
-        # on the development machine blocks (Truls, 2026-10-26, on grado-factorio-tools#224).
-        $advice = $wRefused.Text -match 'Commit the work first\. To read another revision without leaving this one: git show ' -and $wRefused.Text -notmatch 'worktree add'
-        & $check 'the first example''s command refuses with exit 2, a reason and git show as the advice after committing, passes a plain command, and where the script is not there exits 0 and prints JSON naming the missing path to the agent' ($wRefused.Code -eq 2 -and $wRefused.Text -match 'Refused' -and $advice -and $wPlain.Code -eq 0 -and -not $wPlain.Text.Trim() -and $wAbsent.Code -eq 0 -and $toldAbsent) "refused: $($wRefused.Code) $($wRefused.Text) | plain: $($wPlain.Code) $($wPlain.Text) | absent: $($wAbsent.Code) $($wAbsent.Text)"
+        # The advice says the commit goes in a call of its own (#531), leads with git show after
+        # committing, and names no git worktree, which a hook on the development machine blocks
+        # (Truls, 2026-10-26, on grado-factorio-tools#224).
+        $advice = $wRefused.Text -match 'Commit the work first, in a call of its own: the tree is read before this command runs\.\r?\nTo read another revision without leaving this one: git show ' -and $wRefused.Text -notmatch 'worktree add'
+        & $check 'the first example''s command refuses with exit 2, a reason, the commit as a call of its own and git show as the advice after committing, passes a plain command, and where the script is not there exits 0 and prints JSON naming the missing path to the agent' ($wRefused.Code -eq 2 -and $wRefused.Text -match 'Refused' -and $advice -and $wPlain.Code -eq 0 -and -not $wPlain.Text.Trim() -and $wAbsent.Code -eq 0 -and $toldAbsent) "refused: $($wRefused.Code) $($wRefused.Text) | plain: $($wPlain.Code) $($wPlain.Text) | absent: $($wAbsent.Code) $($wAbsent.Text)"
         # The wiring a settings file holds, found by this script's name wherever it stands among
         # the PreToolUse entries (#315 ruling 3): this repository's own unless -Settings names one.
         # Read by hook-matcher.ps1's Get-HookWiring, which reads each key only where it stands, so
@@ -530,8 +532,9 @@ if ($verdict -and $verdict.ContainsKey('Unchecked')) { Format-Unchecked $verdict
 if ($verdict) {
     [Console]::Error.WriteLine(@"
 Refused: $($verdict.Refuse)
-Commit the work first. To read another revision without leaving this one: git show <rev>:<path>,
-git log -p, or git blame <rev> -- <path>.
+Commit the work first, in a call of its own: the tree is read before this command runs.
+To read another revision without leaving this one: git show <rev>:<path>, git log -p,
+or git blame <rev> -- <path>.
 "@)
     exit 2
 }
