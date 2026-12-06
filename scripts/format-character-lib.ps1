@@ -1,8 +1,9 @@
 #Requires -Version 7
 <#
-    The one reading of a format character in text a check reads (grado-factorio-tools#562):
-    commit-check.ps1 loads it to reject one in a commit message. Dot-source it; it has no -SelfTest
-    of its own: each script that loads it holds it in its own.
+    The one reading of a format character in text a check reads (grado-factorio-tools#562, #563):
+    commit-check.ps1 loads it to reject one in a commit message, and pr-body-check.ps1 to fail one
+    in a pull request's body. Dot-source it; it has no -SelfTest of its own: each of those two
+    scripts' self-tests holds it.
 
     WHY (#530). A U+FEFF typed as a regex escape landed as the character itself, through a session's
     Write and Edit tools, in `23796ec`'s commit message and in PR #522's body. The character reads

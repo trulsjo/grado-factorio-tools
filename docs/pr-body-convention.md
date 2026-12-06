@@ -13,9 +13,9 @@ rulings 1, 2 and 4. Gathered from three tracker pages, read 2026-11-06:
 trulsjo/grado-factorio-tools at `e70669f`, trulsjo/grado-factorio-modpack at `987e638` and
 trulsjo/realistic-fusion-refreshed at `9fd78b5`.
 
-## The four rules every run checks
+## The five rules every run checks
 
-A run with `-Fragment`, below, checks the first two alone.
+A run with `-Fragment`, below, checks the first three alone.
 
 1. **A commit the body cites is on `main`.** Pull requests are rebase-merged, which rewrites every
    commit on the branch, so a branch commit's hash names something the merge deletes. A hash may
@@ -25,10 +25,16 @@ A run with `-Fragment`, below, checks the first two alone.
    closes an issue on a closing keyword before a reference anywhere in the body, whether the
    author meant it or not: trulsjo/grado-factorio-tools's PR #105 said "No ticket is closed:
    #103" on 2026-10-11, and GitHub listed that issue as one the merge would close.
-3. **The `mattpocock-skills:pr` template's three headings**, `## Summary`, `## Evidence` and
+3. **No line holds a format character**, a character of Unicode category Cf, as U+FEFF, U+200B to
+   U+200F or U+2060, in prose, a heading or a code block alike (#563). Each reads as nothing:
+   trulsjo/grado-factorio-tools's PR #522 held a U+FEFF in its Commits line until a reviewer read
+   it closely. Allowed are U+200D, the joiner inside an emoji; U+FE0F, the variation selector in
+   ♻️, which is no Cf; and U+FEFF as the body's first character, a byte-order mark. The failure
+   names the line, the column and the code point.
+4. **The `mattpocock-skills:pr` template's three headings**, `## Summary`, `## Evidence` and
    `## Merge Danger`, stand once each and in that order. Other sections may stand before, between
    and after them.
-4. **The template's four markers**: `**Before:**` and `**After:**` under `## Evidence`, and
+5. **The template's four markers**: `**Before:**` and `**After:**` under `## Evidence`, and
    `**Door:**` and `**Blast Radius:**` under `## Merge Danger`.
 
 ## What each switch adds
@@ -49,7 +55,7 @@ A run with `-Fragment`, below, checks the first two alone.
   `markdown-check.ps1 -Body -MaxLineLength`'s rule, and a failure names `markdown-rewrap.ps1`
   (#483).
 - **`-Fragment`**, for text that is not a whole body, as a reviewer's report that goes into one:
-  the template's headings and markers, rules 3 and 4, are not checked, nor is
+  the template's headings and markers, rules 4 and 5, are not checked, nor is
   `-RequireSummaryVisual`; the rest run as asked, and the summary line says the template was not
   checked (#509).
 

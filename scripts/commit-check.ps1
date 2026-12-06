@@ -56,8 +56,9 @@
                 UTF-16, with its own mark, is read and passes as any other. With -Range the stored
                 message is read whole, comment and scissors lines too, which a commit made with
                 --cleanup=verbatim keeps on main; the line it names counts them. The reading is
-                format-character-lib.ps1's, by whole character and by code point, never a culture
-                comparison, which skips U+FEFF.
+                format-character-lib.ps1's, the one pr-body-check.ps1 fails a body by (#563), by
+                whole character and by code point, never a culture comparison, which skips
+                U+FEFF.
       scope     Only with -ScopeFile: the scope has to be one the file lists. A commit on
                 grado-factorio-tools#53 used `load-harness`, which that repository does not
                 list, and nothing said so. A message with no scope still passes.
@@ -218,7 +219,7 @@ if ($ScopeFile) {
 
 # What a closing keyword before an issue reference is, read as pr-body-check.ps1 reads one (#472).
 . "$PSScriptRoot/closing-keyword-lib.ps1"
-# What a format character is (#562).
+# What a format character is, read as pr-body-check.ps1 reads one (#562).
 . "$PSScriptRoot/format-character-lib.ps1"
 
 # ♻️, ⚡️ and ⏪️ carry a variation selector (U+FE0F) and are also legible without one. Comparing

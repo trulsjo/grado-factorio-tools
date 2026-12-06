@@ -566,7 +566,8 @@ A format character, Unicode category Cf, as U+FEFF, is refused in every mode too
 as nothing, so only a close reader finds it. The joiner inside an emoji, between two characters
 outside ASCII, is allowed. A message file that opens with a UTF-8 byte-order mark, EF BB BF, is
 refused too, as git keeps the mark in the commit. The reading is
-`scripts/format-character-lib.ps1`'s.
+`scripts/format-character-lib.ps1`'s, which `pr-body-check.ps1` loads too, to fail a body holding
+one (#563).
 
 ## Rewording a commit below the tip
 
@@ -692,7 +693,9 @@ session, as CI calls it, either form passes. `-Main` names the branch a cited co
 
 It also fails on a closing keyword before an issue reference, such as `fixed` and then a colon
 and an issue's number, on any line that is not `Closes #N` alone: GitHub closes that issue when
-the pull request merges, whether or not the sentence meant it. And it fails a body that lacks
+the pull request merges, whether or not the sentence meant it. It fails on a format character, as
+U+FEFF, on any line, naming its line, column and code point (#563): it reads as nothing. And it
+fails a body that lacks
 the `mattpocock-skills:pr` template's `## Summary`, `## Evidence` and `## Merge Danger`, once
 each and in that order: Truls's ruling of 2026-10-19 (grado-factorio-modpack#320), held here
 since #171 (2026-10-20). The rule is ported from that repository's `Get-DraftProblem`
@@ -991,7 +994,7 @@ scripts/     PowerShell entry points, one job each, and the libraries they
              closing-keyword-lib.ps1, the reading of a closing keyword commit-check.ps1
              and pr-body-check.ps1 share,
              format-character-lib.ps1, the reading of a format character, as U+FEFF,
-             commit-check.ps1 loads,
+             the same two share,
              self-test-halves.ps1, the runner a -SelfTest hands its halves to,
              and hook-matcher.ps1, which reads a session hook's matcher, and a Git Bash
              path, /c/..., for refuse-git-discard.ps1 and refuse-pr-body.ps1;
