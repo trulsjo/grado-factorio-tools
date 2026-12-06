@@ -952,11 +952,11 @@ alone, so a finding in a script not changed waits for CI (#550). Two pushes give
 instead: one where a changed script's name holds a comma, which the list cannot carry, gives it to
 all four, and one that changes one of the four's own script gives it to that one, as a changed
 rule judges every script anew. Where no changed script remains on disk, as when only Markdown
-changed or the one changed script was deleted, none of the four runs, and where no changed
-script sets strict mode, `strict-list-check.ps1` does not; the notice names each not run, and
-why. With no record, it compares the
-tree with `origin/main` instead, and with no `origin/main` either it runs the whole check (#539). CI
-runs every self-test but those that need the game. What it cannot see is in its header.
+changed or the one changed script was deleted, none of the four runs, and where the changed
+scripts are given alone and none sets strict mode, `strict-list-check.ps1` does not run; the notice
+names each not run, and why. With no record, it compares the tree with `origin/main` instead, and
+with no `origin/main` either it runs the whole check (#539). CI runs every self-test but those that
+need the game. What it cannot see is in its header.
 
     pwsh -File scripts/check.ps1
 
