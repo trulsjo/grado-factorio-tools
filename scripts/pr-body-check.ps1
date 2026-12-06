@@ -57,7 +57,8 @@
     it reads as nothing. Reported, with its line, its column in UTF-16 code units and its code
     point, as `U+FEFF`: each character of Unicode category Cf, U+FEFF, U+200B to U+200F and U+2060
     among them, on any line, prose, a heading or a code block, with no switch and with -Fragment
-    too. Allowed: U+200D, the joiner inside an emoji; and U+FE0F, the variation selector in ♻️,
+    too. Allowed: U+200D, the joiner inside an emoji, only between two characters outside ASCII
+    (Truls, 2026-12-06, PR #567's review, D); and U+FE0F, the variation selector in ♻️,
     which is no Cf. U+FEFF is refused first too: Get-Content takes a file's byte-order mark off
     before this reads it, so a file saved with one passes, and a U+FEFF left first is a character
     (Truls, 2026-12-06, PR #567's review, A). The reading is format-character-lib.ps1's, which
@@ -851,6 +852,14 @@ function Invoke-SelfTest {
             ($tag, $flag) | ForEach-Object { Write-Host ($_.Text.TrimEnd() -replace '(?m)^', '    ') }
             $tag.Code -eq 1 -and $tag.Text -match '(?m)^pr-body-check: line 5, column 6 holds U\+E0067, a format character' -and
                 $flag.Code -eq 0 } }
+        # U+200D between two ASCII letters, just outside an emoji (Truls, 2026-12-06, PR #567's
+        # review, D, as #566's F route 2).
+        @{ Name = 'a body holding U+200D between two letters fails naming line 5, column 6 (PR #567''s review, D)'; Test = {
+            $file = Join-Path $temp 'format-zwj.md'
+            [IO.File]::WriteAllText($file, "## Summary`n`n    a visual`n`nA sub$([char] 0x200D)ject here.`n`n$marked`n", [Text.UTF8Encoding]::new($false))
+            $zwj = & $run @($file)
+            Write-Host ($zwj.Text.TrimEnd() -replace '(?m)^', '    ')
+            $zwj.Code -eq 1 -and $zwj.Text -match '(?m)^pr-body-check: line 5, column 6 holds U\+200D, a format character' } }
         @{ Name = 'the three headings in order pass, with other sections before, between and after them, trailing whitespace, and CRLF line endings (whose carriage return the trim takes)'; Test = {
             $lf = @(Get-HeadingProblem "Closes #1`n`n## Why`n`n## Summary`n`nA change.`n`n## Notes`n`n## Evidence  `n`nRun.`n`n## Merge Danger`t`n`nNone.`n`n## Review`n")
             $crlf = @(Get-HeadingProblem "## Summary`r`n`r`n## Evidence`r`n`r`n## Merge Danger`r`n")
