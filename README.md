@@ -351,10 +351,10 @@ again, and one with a string that is not raw changes a regex's or a path's backs
 unseen (#240). `scripts/refuse-python-heredoc.ps1` is a hook that refuses a shell command
 running `python`, `python3`, `py` or another Python with its script read from a heredoc. It
 says to write the script to a file with the Write tool, with raw strings, and run
-`python -I -X utf8 <file>`, or to use the Edit tool. `-X utf8` is there because `-I` ignores
-every `PYTHON*` variable, `PYTHONUTF8` among them, so a session that sets it still gets UTF-8
-output (#535). `python -c`, `python -m`, a script file given a heredoc as its input,
-`python - < edit.py`, and a here-string, `<<<`, pass.
+`python -I -X utf8 <file>`, or to use the Edit tool. `-I` ignores every `PYTHON*` variable,
+`PYTHONUTF8` among them; `-X utf8`, a command-line option, gives UTF-8 mode all the same (#535).
+`python -c`, `python -m`, a script file given a heredoc as its input, `python - < edit.py`, and a
+here-string, `<<<`, pass.
 
 This repository wires it for its own sessions in its tracked `.claude/settings.json`, beside the
 hook-skip hook. A consumer's line is the first `.EXAMPLE` in
