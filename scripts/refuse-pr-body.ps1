@@ -7,7 +7,7 @@
     stderr; exit 0 lets it run, and means only that each body file this checked passed: a call with
     `--help` or `-h` is not checked. Exit 1 says on stderr that the command could not be checked, as
     where the tool call cannot be read or hook-matcher.ps1, beside it, cannot be loaded; the
-    command still runs.
+    command still runs. -SelfTest with that file not loaded fails at once, exit 1, naming it.
 
 .DESCRIPTION
     WHY (grado-factorio-tools#259). PR #252 was opened with a body the check failed. The session ran
@@ -255,6 +255,8 @@ function Get-PrBodyRefusal {
 }
 
 if ($SelfTest) {
+    # Said first, not lost in the error of the first case that calls into it.
+    if ($loadError) { Write-Host "FAILED - self-test: hook-matcher.ps1, beside this script, could not be loaded ($loadError)."; exit 1 }
     $root = Split-Path $PSScriptRoot -Parent
     # A name without "pr", so the wired case's gh issue command reaches the hook by the wiring's
     # pattern for gh issue, not by its path.
@@ -475,9 +477,13 @@ if ($SelfTest) {
     $alone = New-Item -ItemType Directory -Path (Join-Path $tmp 'alone') -Force
     Copy-Item -LiteralPath $PSCommandPath -Destination $alone
     $lone = '{"tool_input":{"command":"gh pr create --body x"}}' | pwsh -NoProfile -File (Join-Path $alone (Split-Path $PSCommandPath -Leaf)) 2>&1 | Out-String
-    $ok = $LASTEXITCODE -eq 1 -and $lone -match '(?s)NOT checked.*hook-matcher\.ps1, beside this script, could not be loaded'
-    if (-not $ok) { Write-Host "    $LASTEXITCODE $lone" }
-    Write-Host ("self-test {0}/{1}: run from a copy with no hook-matcher.ps1 beside it, it exits 1 and says it was not checked, naming that file -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
+    $loneCode = $LASTEXITCODE
+    $loneTest = pwsh -NoProfile -File (Join-Path $alone (Split-Path $PSCommandPath -Leaf)) -SelfTest 2>&1 | Out-String
+    $loneTestCode = $LASTEXITCODE
+    $ok = $loneCode -eq 1 -and $lone -match '(?s)NOT checked.*hook-matcher\.ps1, beside this script, could not be loaded' -and
+        $loneTestCode -eq 1 -and $loneTest -match 'FAILED - self-test: hook-matcher\.ps1, beside this script, could not be loaded'
+    if (-not $ok) { Write-Host "    $loneCode $lone | -SelfTest: $loneTestCode $loneTest" }
+    Write-Host ("self-test {0}/{1}: run from a copy with no hook-matcher.ps1 beside it, it exits 1 and says it was not checked, naming that file; its -SelfTest exits 1 naming that file -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
     if (-not $ok) { $failures++ }
     # Which tools the session starts that command for: the matchers of the entries that wire it.
     $n++

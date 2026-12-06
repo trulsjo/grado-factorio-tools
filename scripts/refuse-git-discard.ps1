@@ -58,7 +58,8 @@
     call that holds no command, a git call it would judge outside a repository or where git cannot
     read the tree, one that names its repository with `--git-dir` or `--work-tree`, a command whose
     quotes it cannot pair, and any call where hook-matcher.ps1, beside it, cannot be loaded. A
-    command with no git call it judges is let through in silence.
+    command with no git call it judges is let through in silence. -SelfTest with that file not
+    loaded fails at once, exit 1, naming it.
 
     WHAT IT CANNOT SEE. A git call it does not read as one: through an alias, git's own or the
     shell's, through a variable, or from a script or program that runs git itself. A directory
@@ -246,6 +247,8 @@ function Format-Unchecked {
 }
 
 if ($SelfTest) {
+    # Said first, not lost in the error of the first case that calls into it.
+    if ($loadError) { Write-Host "FAILED - self-test: hook-matcher.ps1, beside this script, could not be loaded ($loadError)."; exit 1 }
     $temp = Join-Path ([IO.Path]::GetTempPath()) "refuse-git-discard-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     $repo = Join-Path $temp 'repo'; $clean = Join-Path $temp 'clean'; $outside = Join-Path $temp 'outside'
     New-Item -ItemType Directory -Path $repo, $clean, $outside -Force | Out-Null
@@ -380,7 +383,10 @@ if ($SelfTest) {
         $lone = (@{ cwd = $repo; tool_input = @{ command = 'git reset --hard' } } | ConvertTo-Json -Compress) | & pwsh -NoProfile -File (Join-Path $alone (Split-Path $PSCommandPath -Leaf)) 2>&1 | Out-String
         $loneCode = $LASTEXITCODE
         $toldLone = try { ($lone | ConvertFrom-Json).hookSpecificOutput.additionalContext -match '(?s)hook-matcher\.ps1, beside this script, could not be loaded.*NOT checked' } catch { $false }
-        & $check 'run from a copy with no hook-matcher.ps1 beside it: exit 0 and the NOT-checked JSON naming that file' ($loneCode -eq 0 -and $toldLone) "$loneCode $lone"
+        $loneTest = & pwsh -NoProfile -File (Join-Path $alone (Split-Path $PSCommandPath -Leaf)) -SelfTest 2>&1 | Out-String
+        $loneTestCode = $LASTEXITCODE
+        $saidLoneTest = $loneTest -match 'FAILED - self-test: hook-matcher\.ps1, beside this script, could not be loaded'
+        & $check 'run from a copy with no hook-matcher.ps1 beside it: exit 0 and the NOT-checked JSON naming that file; its -SelfTest exits 1 naming that file' ($loneCode -eq 0 -and $toldLone -and $loneTestCode -eq 1 -and $saidLoneTest) "$loneCode $lone | -SelfTest: $loneTestCode $loneTest"
         # The wiring as the session runs it, through sh, for a project that holds this script and
         # for one that does not.
         # Read from the header's first example, so the command shown is the command run.
