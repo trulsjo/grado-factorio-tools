@@ -244,6 +244,18 @@ function Invoke-SelfTest {
             $both.Code -eq 1 -and $both.Text -match '(?m)^variable-case-check: clash\.ps1 spells one variable 2 ways' -and
                 $both.Text -match '(?m)^FAILED - variable-case-check: 1 variable\(s\) in 2 script\(s\)' -and
                 $beside.Code -eq 1 -and $beside.Text -match '(?m)^FAILED - variable-case-check: no \*\.ps1 in .*no-such\.' } }
+        @{ Name = 'a file named that is not a *.ps1 is not read, and fails as holding none; a script named twice, by its folder and by itself, is read once (PR #556''s review)'; Test = {
+            $plain = Join-Path $temp 'plain.ps1'; $notes = Join-Path $temp 'notes.txt'; $once = Join-Path $temp 'once'
+            New-Item -ItemType Directory -Path $once -Force | Out-Null
+            Set-Content -LiteralPath $plain -Value '$x = 1'
+            Set-Content -LiteralPath $notes -Value '$x = 1'
+            Set-Content -LiteralPath (Join-Path $once 'clash.ps1') -Value "`$Out = 1`n`$out = 2"
+            $text = & $run "$plain,$notes"
+            $twice = & $run "$once,$(Join-Path $once 'clash.ps1')"
+            Write-Host ($text.Text.TrimEnd() -replace '(?m)^', '    ')
+            Write-Host ($twice.Text.TrimEnd() -replace '(?m)^', '    ')
+            $text.Code -eq 1 -and $text.Text -match '(?m)^FAILED - variable-case-check: no \*\.ps1 in .*notes\.txt\.' -and
+                $twice.Code -eq 1 -and $twice.Text -match '(?m)^FAILED - variable-case-check: 1 variable\(s\) in 1 script\(s\)' } }
         @{ Name = 'a script that does not parse fails, named as such, and so does a directory with no script in it'; Test = {
             $broken = Join-Path $temp 'broken'; $empty = Join-Path $temp 'empty'
             New-Item -ItemType Directory -Path $broken, $empty -Force | Out-Null
