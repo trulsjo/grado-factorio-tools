@@ -796,7 +796,7 @@ function Get-ChangedScriptStep {
     $whole = [System.Collections.Generic.List[string]]::new()
     $kept = foreach ($step in $Steps) {
         if (-not $step.Changed) { $step; continue }
-        if (-not $files.Count) { $unlinted.Add("$($step.Script) (no script changed)"); continue }
+        if (-not $files.Count) { $unlinted.Add("$($step.Script) (no changed script remains on disk)"); continue }
         if ($comma.Count) { $whole.Add("$($step.Script) (a changed script's name holds a comma)"); $step; continue }
         if ("scripts/$($step.Script)" -cin $files) { $whole.Add("$($step.Script) (its own script changed)"); $step; continue }
         if ($step.Strict -and -not $strict.Count) { $unlinted.Add("$($step.Script) (none of the changed scripts sets strict mode)"); continue }
@@ -1595,7 +1595,7 @@ if ($SelfTest) {
                     $self.Notice -clike '*only scripts and Markdown changed: scripts/check.ps1. *check.ps1 (changed).*' -and
                     ($lib.Subset -join '|') -ceq 'lib.ps1' -and ($lib.Plan.SelfTests -join '|') -ceq 'lib.ps1' -and ($lib.LeftToCi -join '|') -ceq 'check.ps1' -and
                     $lib.Notice -clike '*Left to CI, each naming a changed file, in turn: check.ps1 (names lib.ps1).*' }
-            'the four checks that judge a script by its own text read the changed scripts alone where only scripts and Markdown changed, not the folder; strict-list-check.ps1 is not run where none of them sets strict mode, and none is where no script changed or one was deleted, each named; a changed name holding a comma gives each the folder, and a change of its own script one, named; the whole check gives each the folder (#550)' = {
+            'the four checks that judge a script by its own text read the changed scripts alone where only scripts and Markdown changed, not the folder; strict-list-check.ps1 is not run where none of them sets strict mode, and none is where no changed script remains on disk, as when none changed or one was deleted, each named; a changed name holding a comma gives each the folder, and a change of its own script one, named; the whole check gives each the folder (#550)' = {
                 $dir = Join-Path $repo 'scripts'; New-Item -ItemType Directory -Path $dir | Out-Null
                 $put = { param($name, $text) [IO.File]::WriteAllText((Join-Path $dir $name), $text) }
                 # plain.ps1 runs a command, so only Set-StrictMode by name makes a script strict.
@@ -1632,7 +1632,7 @@ if ($SelfTest) {
                 # Each step marked Changed that a start's plan runs, with what it is given.
                 $given = { param($plan) @($plan.Steps | Where-Object { $_.Changed } | ForEach-Object { "$($_.Script) $($_.Args -join ' ')" }) -join '|' }
                 $folder = 'param-check.ps1 scripts|variable-case-check.ps1 scripts|help-check.ps1 scripts|strict-list-check.ps1 scripts'
-                $none = 'param-check.ps1 (no script changed)|variable-case-check.ps1 (no script changed)|help-check.ps1 (no script changed)|strict-list-check.ps1 (no script changed)'
+                $none = 'param-check.ps1 (no changed script remains on disk)|variable-case-check.ps1 (no changed script remains on disk)|help-check.ps1 (no changed script remains on disk)|strict-list-check.ps1 (no changed script remains on disk)'
                 (& $given $plain.Plan) -ceq 'param-check.ps1 scripts/plain.ps1|variable-case-check.ps1 scripts/plain.ps1|help-check.ps1 scripts/plain.ps1' -and
                     ($plain.Unlinted -join '|') -ceq 'strict-list-check.ps1 (none of the changed scripts sets strict mode)' -and
                     $plain.Notice -clike '*so a finding in a script not changed waits for CI: param-check.ps1, variable-case-check.ps1, help-check.ps1, over scripts/plain.ps1; read the folder instead: none; not run: strict-list-check.ps1 (none of the changed scripts sets strict mode). The rest runs.' -and
