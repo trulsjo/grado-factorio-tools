@@ -274,13 +274,17 @@ if ($SelfTest) {
         if (-not $ok) { $failures++ }
     }
     # An absolute path whose first directory is one letter, which is what Git Bash's drive form
-    # looks like: off Windows it is that directory, and must not be read as a drive.
+    # looks like: off Windows it is that directory, and must not be read as a drive, nor /mnt/t/...
+    # lose its /mnt. Each is a Bash call, the one that converts on Windows.
     $n++
     $letter = if ($IsWindows) { $fixture -replace '\\', '/' } else { '/t/refuse-cd-selftest/repo' }
-    $ok = (Test-EntersCache -Command "cd `"$letter/.mod-cache`"" -Cwd $letter -Root $letter) -and
-        (Test-EntersCache -Command 'ls' -Cwd "$letter/.mod-cache/Grado_ABC" -Root $letter) -and
-        -not (Test-EntersCache -Command "cd `"$letter/docs`"" -Cwd $letter -Root $letter)
-    Write-Host ("self-test {0}/{1}: refused from {2}: cd {2}/.mod-cache, and ls from inside it; allowed: cd {2}/docs -- {3}" -f $n, $total, $letter, $(if ($ok) { 'ok' } else { 'FAILED' }))
+    $ok = (Test-EntersCache -Command "cd `"$letter/.mod-cache`"" -Cwd $letter -Root $letter -GitBash) -and
+        (Test-EntersCache -Command 'ls' -Cwd "$letter/.mod-cache/Grado_ABC" -Root $letter -GitBash) -and
+        -not (Test-EntersCache -Command "cd `"$letter/docs`"" -Cwd $letter -Root $letter -GitBash)
+    if (-not $IsWindows) {
+        $ok = $ok -and (Test-EntersCache -Command "cd /mnt$letter/.mod-cache" -Cwd "/mnt$letter" -Root "/mnt$letter" -GitBash)
+    }
+    Write-Host ("self-test {0}/{1}: refused from {2}: cd {2}/.mod-cache, and ls from inside it; allowed: cd {2}/docs{3}, under the Bash tool -- {4}" -f $n, $total, $letter, $(if ($IsWindows) { '' } else { "; refused from /mnt{0}: cd /mnt{0}/.mod-cache" -f $letter }), $(if ($ok) { 'ok' } else { 'FAILED' }))
     if (-not $ok) { $failures++ }
     # ~ is expanded for both tools, as Git Bash and pwsh each expand it: the cd hook's own reading,
     # which the shared ConvertFrom-GitBashPath does not hold (#568).
