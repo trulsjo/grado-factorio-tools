@@ -43,13 +43,15 @@
     Bash's /c/... is read as C:/..., by hook-matcher.ps1's ConvertFrom-GitBashPath, as
     refuse-git-discard.ps1 and refuse-pr-body.ps1 read it, and WSL's /mnt/c/... is too, by this
     script alone: Git Bash has no /mnt/c, so the cd it refuses would fail, where a discard hook's
-    git call read so would be judged where it does not run. In a call the PowerShell tool makes, or
-    one that names no tool, each is read as written, as pwsh reads it, C:\c\... (#568, ruled at
-    triage 2026-12-07). A leading ~ is the home directory under either. Where hook-matcher.ps1
-    cannot be loaded, the command runs and is said to be NOT checked, as for a call it cannot read:
-    on stderr, exit 1. A relative target is resolved from where the earlier ones in the command left
-    the shell, and from where it started, since one in a subshell does not last. A target it cannot
-    resolve - one holding a variable, a substitution or a wildcard
+    git call read so would be judged where it does not run. A /mnt/c/... the shared reading would
+    decline without its /mnt, as one with a line break in it, is read as written, and so is
+    /MNT/c/.... In a call the PowerShell tool makes, or one that names no tool, each is read as
+    written, as pwsh reads it, C:\c\... (#568, ruled at triage 2026-12-07). A leading ~ is the home
+    directory under either. Where hook-matcher.ps1 cannot be loaded, the command runs and is said to
+    be NOT checked, as for a call it cannot read: on stderr, exit 1. A relative target is resolved
+    from where the earlier ones in the command left the shell, and from where it started, since one
+    in a subshell does not last. A target it cannot resolve - one holding a variable, a substitution
+    or a wildcard
     - is refused if it holds the cache's name. And any command at all while the shell already stands
     in the cache, unless it begins by changing directory out.
 
@@ -157,14 +159,15 @@ function Test-EntersCache {
     # ~ becomes what .NET resolves, under either tool. In a Bash call on Windows, Git Bash's
     # /c/... becomes C:/... by hook-matcher.ps1's ConvertFrom-GitBashPath, and so does WSL's
     # /mnt/c/..., read here alone: Git Bash has no /mnt/c, so a cd there fails, and the shared
-    # reading would put a discard hook's git call where it does not run (#568). pwsh roots /c/...
-    # on the current drive, so a PowerShell call's path is read as written. Off Windows /c/... is
-    # the directory it says.
+    # reading would put a discard hook's git call where it does not run (#568). /mnt is taken off
+    # only where the shared reading then converts the rest, so a path it declines, as one with a
+    # line break, is read as written, /mnt and all. pwsh roots /c/... on the current drive, so a
+    # PowerShell call's path is read as written. Off Windows /c/... is the directory it says.
     $native = {
         param($p)
         $p = $p -replace '^~(?=$|[\\/])', $HOME
         if (-not $GitBash) { return $p }
-        if ($IsWindows) { $p = $p -replace '\A/mnt(?=/[a-zA-Z](?:/|\z))', '' }
+        if ($IsWindows -and $p -cmatch '\A/mnt(/[a-zA-Z](?:/.*)?)\z') { $p = $Matches[1] }
         ConvertFrom-GitBashPath $p
     }
     $cache = [IO.Path]::GetFullPath((Join-Path $Root $CacheName))
@@ -205,6 +208,8 @@ if ($SelfTest) {
         @("cd `"$fixture\.mod-cache\Grado_ABC`"", '.', $true, 'windows'),
         @("cd '$posix/.mod-cache' && pwd", '.', $true, 'windows'),
         @("cd /mnt$posix/.mod-cache", '.', $true, 'windows'),
+        # WSL's mount point is /mnt, in lower case; /MNT/c/... is read as written.
+        @("cd /MNT$posix/.mod-cache", '.', $false, 'windows'),
         # Git Bash's /c/... and WSL's /mnt/c/... are read as drives in a Bash call alone: pwsh
         # roots /c/... on the current drive, as C:\c\... (#568, ruled at triage 2026-12-07).
         @("Set-Location '$posix/.mod-cache'", '.', $false, 'windows', 'PowerShell'),
@@ -246,7 +251,7 @@ if ($SelfTest) {
     $skipped = 0
     $n = 0
     # The last case reads a settings file, and without -Settings there is none.
-    $total = $cases.Count + 9 + [bool] $Settings
+    $total = $cases.Count + 10 + [bool] $Settings
     foreach ($c in $cases) {
         $n++
         if ($c.Count -gt 3 -and -not $IsWindows) {
@@ -277,6 +282,20 @@ if ($SelfTest) {
     $ok = (& $tilde 'cd ~/.mod-cache' $true) -and (& $tilde 'cd ~/.mod-cache' $false) -and -not (& $tilde 'cd ~' $true) -and -not (& $tilde 'cd ~' $false)
     Write-Host ("self-test {0}/{1}: with the root at the home directory, cd ~/.mod-cache refused and cd ~ allowed, under the Bash tool and under PowerShell -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
     if (-not $ok) { $failures++ }
+    # A /mnt path the shared reading declines, as one with a line break, keeps its /mnt: with the
+    # root at <drive>:\c\..., the path with /mnt taken off and read as written would be the cache.
+    $n++
+    if ($IsWindows) {
+        $atC = "$($fixture.Substring(0, 2))\c\refuse-cd-selftest"
+        $broken = "cd `"/mnt/c/refuse-cd-selftest/a`n/../.mod-cache`""
+        $ok = -not (Test-EntersCache -Command $broken -Cwd $atC -Root $atC -GitBash)
+        Write-Host ("self-test {0}/{1}: with the root at {2}, cd /mnt/c/refuse-cd-selftest/a<line break>/../.mod-cache allowed, read with its /mnt -- {3}" -f $n, $total, $atC, $(if ($ok) { 'ok' } else { 'FAILED' }))
+        if (-not $ok) { $failures++ }
+    }
+    else {
+        $skipped++
+        Write-Host ("self-test {0}/{1}: a /mnt/c/... path with a line break in it -- skipped: a Windows way of writing a path, not run off Windows" -f $n, $total)
+    }
     # hook-matcher.ps1, which holds ConvertFrom-GitBashPath, not beside the script: a call is let
     # through and said to be NOT checked, on stderr with exit 1 as for a call it cannot read, and
     # the copy's -SelfTest fails at once, naming the file. The copy never reaches this case: its
