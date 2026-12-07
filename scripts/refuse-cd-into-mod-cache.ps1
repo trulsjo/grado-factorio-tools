@@ -45,8 +45,9 @@
     script alone: Git Bash has no /mnt/c, so the cd it refuses would fail, where a discard hook's
     git call read so would be judged where it does not run. A /mnt/c/... the shared reading would
     decline without its /mnt, as one with a line break in it, is read as written, and so is
-    /MNT/c/.... In a call the PowerShell tool makes, or one that names no tool, each is read as
-    written, as pwsh reads it, C:\c\... (#568, ruled at triage 2026-12-07). A leading ~ is the home
+    /MNT/c/.... In a call the PowerShell tool makes, each is read as written, as pwsh reads it,
+    C:\c\... (#568, ruled at triage 2026-12-07); and so in a call that names no tool, as
+    refuse-git-discard.ps1 reads one (PR #564's review, finding A). A leading ~ is the home
     directory under either. Where hook-matcher.ps1 cannot be loaded, the command runs and is said to
     be NOT checked, as for a call it cannot read: on stderr, exit 1. A relative target is resolved
     from where the earlier ones in the command left the shell, and from where it started, since one
