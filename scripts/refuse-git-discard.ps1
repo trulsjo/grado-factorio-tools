@@ -618,6 +618,8 @@ if ($SelfTest) {
             @("(Set-Location '$clean'); git restore a.txt", $repo, 'PowerShell', 'through', ''),
             @("{ cd '$clean'; }; git restore a.txt", $repo, 'Bash', 'through', ''),
             @("false && (cd '$clean'; ls); git restore a.txt", $repo, 'Bash', 'refused', ''),
+            # A group skipped whole, not its first command alone: else the move after it is run.
+            @("false && { ls; cd '$clean'; }; git restore a.txt", $repo, 'Bash', 'refused', ''),
             @("pushd '$clean'; pushd '$repo'; popd; git restore a.txt", $temp, 'Bash', 'through', ''),
             @("popd; git restore a.txt", $repo, 'Bash', 'unchecked', '`popd` has no `pushd` before it'),
             @("Pop-Location; git restore a.txt", $repo, 'PowerShell', 'unchecked', '`Pop-Location` has no `Push-Location` before it'),
