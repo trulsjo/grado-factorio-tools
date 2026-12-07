@@ -50,8 +50,9 @@
                 emoji, only between two characters outside ASCII; a subdivision flag's tags,
                 one to six tag digits or small letters after U+1F3F4, then the cancel tag, as in
                 England's flag; and U+FE0F, the variation selector in ♻️, which is no Cf. U+FEFF
-                is refused first too: a message file's byte-order mark is taken off as it is
-                read, and a title or a stored commit holds none. With -Range the stored message
+                is refused first too, and so is a message file that opens with a byte-order
+                mark, named at line 1, column 1: the file's reader takes the mark off, but git
+                stores it as U+FEFF, which -Range refuses. With -Range the stored message
                 is read whole, comment and scissors lines too, which a commit made with
                 --cleanup=verbatim keeps on main; the line it names counts them. The reading is
                 format-character-lib.ps1's, by whole character and by code point, never a
@@ -734,24 +735,37 @@ if ($SelfTest) {
     Write-Host "self-test: an empty range passes, and fails with -RequireCommits; -Range and -Title refuse a closing keyword, and -Range a format character -- $($wrong ? 'FAILED' : 'ok')"
     if ($wrong) { $failures.Add($wrong) }
 
-    # A MESSAGE FILE SAVED WITH A BYTE-ORDER MARK passes: the reader takes the mark off before any
-    # rule runs. One whose mark is followed by a U+FEFF fails, naming it at line 1, column 1 (PR
-    # #566's review, B).
+    # A MESSAGE FILE SAVED WITH A BYTE-ORDER MARK fails, naming its mark at line 1, column 1: git
+    # stores the mark as the message's first character, which -Range then refuses, so the hook
+    # refuses it first (Truls, 2026-12-07, PR #566's review, J route 1). The commit is made here,
+    # and -Range read on it. One whose mark is followed by a U+FEFF fails too, and one with no mark
+    # passes (PR #566's review, B).
     $checks++
     $fileDir = Join-Path ([IO.Path]::GetTempPath()) "commit-check-bom-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     try {
         $null = New-Item -ItemType Directory -Path $fileDir
         $withMark = [Text.UTF8Encoding]::new($true)
-        $one = Join-Path $fileDir 'one'; $two = Join-Path $fileDir 'two'
+        $one = Join-Path $fileDir 'one'; $two = Join-Path $fileDir 'two'; $none = Join-Path $fileDir 'none'
         [IO.File]::WriteAllText($one, "🐛 fix(repo): a message saved with a mark`n", $withMark)
         [IO.File]::WriteAllText($two, "$([char] 0xFEFF)🐛 fix(repo): a mark and a U+FEFF after it`n", $withMark)
+        [IO.File]::WriteAllText($none, "🐛 fix(repo): a message saved with no mark`n", [Text.UTF8Encoding]::new($false))
         $oneRun = & pwsh -NoProfile -File $PSCommandPath $one 2>&1 | Out-String; $oneCode = $LASTEXITCODE
         $twoRun = & pwsh -NoProfile -File $PSCommandPath $two 2>&1 | Out-String; $twoCode = $LASTEXITCODE
-        $wrong = if ($oneCode -ne 0) { "a message file saved with a byte-order mark exited $oneCode (want 0): $($oneRun.Trim())" }
+        $noneRun = & pwsh -NoProfile -File $PSCommandPath $none 2>&1 | Out-String; $noneCode = $LASTEXITCODE
+        $bomRepo = Join-Path $fileDir 'repo'
+        git init -q $bomRepo
+        git -C $bomRepo -c user.name=t -c user.email=t@t commit --quiet --allow-empty -m '🐛 fix(repo): hold one commit'
+        git -C $bomRepo -c user.name=t -c user.email=t@t commit --quiet --allow-empty -F $one
+        Push-Location $bomRepo
+        try { $rangeRun = & pwsh -NoProfile -File $PSCommandPath -Range 'HEAD~1..HEAD' 2>&1 | Out-String; $rangeCode = $LASTEXITCODE }
+        finally { Pop-Location }
+        $wrong = if ($oneCode -ne 1 -or $oneRun -notmatch 'line 1, column 1 holds a byte-order mark') { "a message file saved with a byte-order mark exited $oneCode (want 1, naming its mark at line 1, column 1): $($oneRun.Trim())" }
+        elseif ($rangeCode -ne 1 -or $rangeRun -notmatch 'line 1, column 1 holds U\+FEFF') { "-Range on the commit made from that file exited $rangeCode (want 1, naming line 1, column 1): $($rangeRun.Trim())" }
         elseif ($twoCode -ne 1 -or $twoRun -notmatch 'line 1, column 1 holds U\+FEFF') { "a file whose mark is followed by a U+FEFF exited $twoCode (want 1, naming line 1, column 1): $($twoRun.Trim())" }
+        elseif ($noneCode -ne 0) { "a message file saved with no mark exited $noneCode (want 0): $($noneRun.Trim())" }
     }
     finally { Remove-Item -LiteralPath $fileDir -Recurse -Force -ErrorAction SilentlyContinue }
-    Write-Host "self-test: a message file saved with a byte-order mark passes, and one with a U+FEFF after the mark fails at line 1, column 1 -- $($wrong ? 'FAILED' : 'ok')"
+    Write-Host "self-test: a message file saved with a byte-order mark fails, as -Range fails the commit git makes from it, one with a U+FEFF after the mark fails, and one with no mark passes -- $($wrong ? 'FAILED' : 'ok')"
     if ($wrong) { $failures.Add($wrong) }
 
     # The floor, for the same reason ship-check carries one: this passes by finding nothing, so a
@@ -809,6 +823,13 @@ if ($isTitle) {
     if (-not $Path) { throw 'give a message file to check, or -Range, -Title or -SelfTest.' }
     if (-not (Test-Path -LiteralPath $Path)) { throw "no such message file: $Path" }
     $problems = Test-CommitMessage @(Get-Content -LiteralPath $Path -Encoding utf8) $SCOPES $false (Get-CommentChar)
+    # Get-Content takes a byte-order mark off, but git stores it as the message's first character,
+    # which -Range then refuses: so a file that opens with one is refused here (PR #566's review,
+    # J).
+    $head = @(Get-Content -LiteralPath $Path -AsByteStream -TotalCount 3)
+    if ($head.Count -eq 3 -and $head[0] -eq 0xEF -and $head[1] -eq 0xBB -and $head[2] -eq 0xBF) {
+        $problems = @('line 1, column 1 holds a byte-order mark, which git keeps in the commit as U+FEFF, a format character (Unicode category Cf) that reads as nothing: save the message without one') + @($problems)
+    }
 }
 if ($problems.Count) {
     # WHERE THE RULES ARE WRITTEN, derived from this script's own location rather than printed as

@@ -564,8 +564,8 @@ A ticket is cited with `Refs #N`. The reading is `scripts/closing-keyword-lib.ps
 
 A format character, Unicode category Cf, as U+FEFF, is refused in every mode too (#562): it reads
 as nothing, so only a close reader finds it. The joiner inside an emoji, between two characters
-outside ASCII, is allowed; a message file's byte-order mark is taken off as it is read. The
-reading is `scripts/format-character-lib.ps1`'s.
+outside ASCII, is allowed. A message file that opens with a byte-order mark is refused too, as
+git keeps the mark in the commit. The reading is `scripts/format-character-lib.ps1`'s.
 
 ## Rewording a commit below the tip
 
