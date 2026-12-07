@@ -80,9 +80,10 @@ Each reads as nothing, so only a close reader finds it, and a commit below the t
 message, and no check saw it (#530). Allowed are U+200D, the joiner inside an emoji, only between
 two characters outside ASCII, and U+FE0F, the variation selector in ♻️, which is no Cf. U+FEFF is
 refused as the first character too (Truls, 2026-12-06, on #562), and so is a message file that
-opens with a byte-order mark: the check takes the mark off when it reads the file, but git stores
-it as the message's first character, U+FEFF, which `-Range` then refuses (Truls, 2026-12-07, PR
-#566's review, J). The check reads a format character by `scripts/format-character-lib.ps1`.
+opens with a UTF-8 byte-order mark, EF BB BF: the check takes the mark off when it reads the file,
+but git stores it as the message's first character, U+FEFF, which `-Range` then refuses (Truls,
+2026-12-07, PR #566's review, J). The check reads a format character by
+`scripts/format-character-lib.ps1`.
 
 ## Citing a ticket
 
