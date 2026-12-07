@@ -61,9 +61,10 @@
     (Truls, 2026-12-06, PR #567's review, D); and U+FE0F, the variation selector in ♻️,
     which is no Cf. U+FEFF is refused first too: Get-Content takes a file's byte-order mark off
     before this reads it, so a U+FEFF left first is a character (Truls, 2026-12-06, PR #567's
-    review, A). A body file that opens with a byte-order mark fails too, the mark named at line 1,
-    column 1: whether gh sends it before the body is not shown (Truls, 2026-12-07, PR #567's
-    review, K route 1). The reading is format-character-lib.ps1's, which commit-check.ps1 loads
+    review, A). A body file that opens with a UTF-8 byte-order mark, EF BB BF, fails too, the mark
+    named at line 1, column 1: whether gh sends it before the body is not shown (Truls, 2026-12-07,
+    PR #567's review, K route 1). A file saved as UTF-16, with its own mark, is read and passes as
+    any other. The reading is format-character-lib.ps1's, which commit-check.ps1 loads
     too (#562), by whole character and by code point, never a culture comparison, which skips
     U+FEFF. So a format character outside the Basic Multilingual Plane is seen too, as U+E0067,
     but for the tags of a subdivision flag (Truls, 2026-12-06, PR #567's review, B): just after
