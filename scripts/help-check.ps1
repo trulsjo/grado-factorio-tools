@@ -31,9 +31,16 @@
     -Path given that is no *.ps1 and holds none, beside others that do.
 
     WHAT IT CANNOT SEE. Help written as # line comments. A script whose help block has no .SYNOPSIS,
-    which is not read as one, so a script that should have help and has none passes. Whether the
-    help says anything true. -SelfTest runs the rule on strings and a scratch folder; the script's
-    own call of it, and its exit, are not run.
+    which is not read as one, so a script that should have help and has none passes. That floor is
+    left out on purpose (#573, Truls, 2026-12-07): a dot-sourced library may open with a comment
+    block that describes it and is no help, and this cannot tell that block from help that lost its
+    synopsis keyword and is not read. Of the 62 tracked *.ps1 here at 2d4533f (2026-12-07), one
+    opens with a block comment and has no synopsis keyword, game-mods.ps1, a library dot-sourced by
+    resolve-modpack.ps1 and by grado-factorio-modpack's stage-pack.ps1 at ca7aee6 (read 2026-12-11);
+    a floor would fail it. A consumer that wants the floor keeps it as a check of its own, as
+    realistic-fusion-refreshed's ship-check.ps1 section 5 does at 028d385 (read 2026-12-11). Whether
+    the help says anything true. -SelfTest runs the rule on strings and a scratch folder; the
+    script's own call of it, and its exit, are not run.
 
 .PARAMETER Path
     The scripts, or directories of scripts, to read.

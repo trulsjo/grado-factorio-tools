@@ -821,9 +821,13 @@ script that does not parse.
 
     pwsh -File scripts/help-check.ps1 scripts
 
-`scripts/check.ps1` runs it on `scripts/`. It finds a help block by its `.SYNOPSIS` line, so a
-script with no help passes; the rest it cannot see is in its header. `-SelfTest` proves it can
-fail.
+`scripts/check.ps1` runs it on `scripts/`. A sibling's CI can run the same form over its whole
+tree, `help-check.ps1 <directory>`, beside any run of the staged files in its `pre-commit` hook
+(#573): realistic-fusion-refreshed's `.github/workflows/gates.yml` runs `line-cite-check.ps1` and
+`cited-commit-check.ps1` so at `028d385` (read 2026-12-11). It finds a help block by its
+`.SYNOPSIS` line, so a script with no help passes, and it does not fail a script that opens with a
+comment block and no `.SYNOPSIS`, for the reason its header gives; the rest it cannot see is there
+too. `-SelfTest` proves it can fail.
 
 ## Checking comment line widths
 
