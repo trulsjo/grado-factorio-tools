@@ -64,14 +64,16 @@
     review, A). A body file that opens with a UTF-8 byte-order mark, EF BB BF, fails too, the mark
     named at line 1, column 1: whether gh sends it before the body is not shown (Truls, 2026-12-07,
     PR #567's review, K route 1). A file saved as UTF-16, with its own mark, is read and passes as
-    any other. The reading is format-character-lib.ps1's, which commit-check.ps1 loads
-    too (#562), by whole character and by code point, never a culture comparison, which skips
-    U+FEFF. So a format character outside the Basic Multilingual Plane is seen too, as U+E0067,
-    but for the tags of a subdivision flag (Truls, 2026-12-06, PR #567's review, B): just after
-    U+1F3F4, one to six tag digits or small tag letters, then the cancel tag, U+E007F, as in
-    England's flag; a tag after the cancel tag, or in a run with no cancel tag, is refused (Truls,
-    2026-12-07, PR #567's review, I, as #566's). The passing report says "No line holds a format
-    character this rule refuses.", as an allowed one may stand there.
+    any other, but that is this check's reading alone: what gh sends of such a file, its bytes as
+    they are or the text read, is not shown, so the body posted may not be the text that passed
+    (Truls, 2026-12-07, PR #567's review, P route 1). The reading is format-character-lib.ps1's,
+    which commit-check.ps1 loads too (#562), by whole character and by code point, never a culture
+    comparison, which skips U+FEFF. So a format character outside the Basic Multilingual Plane is
+    seen too, as U+E0067, but for the tags of a subdivision flag (Truls, 2026-12-06, PR #567's
+    review, B): just after U+1F3F4, one to six tag digits or small tag letters, then the cancel tag,
+    U+E007F, as in England's flag; a tag after the cancel tag, or in a run with no cancel tag, is
+    refused (Truls, 2026-12-07, PR #567's review, I, as #566's). The passing report says "No line
+    holds a format character this rule refuses.", as an allowed one may stand there.
 
     THE PR TEMPLATE'S THREE HEADINGS (grado-factorio-tools#171). Truls ruled on 2026-10-19, in
     grado-factorio-modpack#320, that a pull request body carries the `mattpocock-skills:pr`
