@@ -33,8 +33,9 @@ A run with `-Fragment`, below, checks the first three alone.
    character too (Truls, 2026-12-06, on #563), and a body file that opens with a byte-order mark
    fails, the mark named at line 1, column 1: the check takes the mark off when it reads the file,
    but whether gh sends it is not shown (Truls, 2026-12-07, PR #567's review, K). A tag character,
-   as U+E0067, is refused, but for the tags of a subdivision flag after U+1F3F4, as in England's
-   flag. The failure names the line, the column and the code point.
+   as U+E0067, is refused, but for the tags of a subdivision flag: just after U+1F3F4, one to six
+   tag digits or small tag letters, then the cancel tag, U+E007F, as in England's flag. The failure
+   names the line, the column and the code point.
 4. **The `mattpocock-skills:pr` template's three headings**, `## Summary`, `## Evidence` and
    `## Merge Danger`, stand once each and in that order. Other sections may stand before, between
    and after them.
