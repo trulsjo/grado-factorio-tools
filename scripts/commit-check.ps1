@@ -47,13 +47,15 @@
                 message too, as for a closing keyword (grado-factorio-tools#562): U+FEFF and
                 U+200B to U+200F and U+2060 among them, which read as nothing. The report names
                 the line, the column and the code point. Allowed: U+200D, the joiner inside an
-                emoji, only between two characters outside ASCII; and U+FE0F, the variation
-                selector in ♻️, which is no Cf. U+FEFF is refused first too: a message file's
-                byte-order mark is taken off as it is read, and a title or a stored commit holds
-                none. With -Range the stored message is read whole, comment and scissors lines
-                too, which a commit made with --cleanup=verbatim keeps on main; the line it names
-                counts them. The reading is format-character-lib.ps1's, by whole character and
-                by code point, never a culture comparison, which skips U+FEFF.
+                emoji, only between two characters outside ASCII; a subdivision flag's tags,
+                one to six tag digits or small letters after U+1F3F4, then the cancel tag, as in
+                England's flag; and U+FE0F, the variation selector in ♻️, which is no Cf. U+FEFF
+                is refused first too: a message file's byte-order mark is taken off as it is
+                read, and a title or a stored commit holds none. With -Range the stored message
+                is read whole, comment and scissors lines too, which a commit made with
+                --cleanup=verbatim keeps on main; the line it names counts them. The reading is
+                format-character-lib.ps1's, by whole character and by code point, never a
+                culture comparison, which skips U+FEFF.
       scope     Only with -ScopeFile: the scope has to be one the file lists. A commit on
                 grado-factorio-tools#53 used `load-harness`, which that repository does not
                 list, and nothing said so. A message with no scope still passes.
@@ -518,6 +520,14 @@ if ($SelfTest) {
         @{ why = 'line 3, column 6 holds U+E0067, a format character'; msg = @('🐛 fix(repo): a subject', '', "A tag$([char]::ConvertFromUtf32(0xE0067)) here.") }
         @{ why = 'line 3, column 5 holds U+E0067, a format character'; msg = @('🐛 fix(repo): a subject', '', "A $([char]::ConvertFromUtf32(0x1F41B))$([char]::ConvertFromUtf32(0xE0067)) bug.") }
         @{ why = 'line 3, column 7 holds U+1D173, a format character'; msg = @('🐛 fix(repo): a subject', '', "A beam$([char]::ConvertFromUtf32(0x1D173)) here.") }
+        # Just outside a flag's tags (Truls, 2026-12-07, PR #566's review, I route 1): a tag after
+        # England's cancel tag; tags with no cancel tag; seven tag letters; a cancel tag alone; and
+        # a capital tag letter.
+        @{ why = 'line 3, column 23 holds U+E0067, a format character'; msg = @('🐛 fix(repo): a subject', '', "A flag, $(-join (0x1F3F4, 0xE0067, 0xE0062, 0xE0065, 0xE006E, 0xE0067, 0xE007F, 0xE0067 | ForEach-Object { [char]::ConvertFromUtf32($_) })), in a body.") }
+        @{ why = 'line 3, column 11 holds U+E0067, a format character'; msg = @('🐛 fix(repo): a subject', '', "A flag, $(-join (0x1F3F4, 0xE0067, 0xE0062 | ForEach-Object { [char]::ConvertFromUtf32($_) })), in a body.") }
+        @{ why = 'line 3, column 11 holds U+E0061, a format character'; msg = @('🐛 fix(repo): a subject', '', "A flag, $(-join (@(0x1F3F4) + @(0xE0061) * 7 + @(0xE007F) | ForEach-Object { [char]::ConvertFromUtf32($_) })), in a body.") }
+        @{ why = 'line 3, column 11 holds U+E007F, a format character'; msg = @('🐛 fix(repo): a subject', '', "A flag, $(-join (0x1F3F4, 0xE007F | ForEach-Object { [char]::ConvertFromUtf32($_) })), in a body.") }
+        @{ why = 'line 3, column 11 holds U+E0047, a format character'; msg = @('🐛 fix(repo): a subject', '', "A flag, $(-join (0x1F3F4, 0xE0047, 0xE0042, 0xE007F | ForEach-Object { [char]::ConvertFromUtf32($_) })), in a body.") }
         # U+200D outside an emoji (Truls, 2026-12-06, PR #566's review, F route 2): between two
         # ASCII letters, after an emoji but before a letter, first, and last.
         @{ why = 'line 1, column 20 holds U+200D, a format character'; msg = @("🐛 fix(repo): a sub$([char] 0x200D)ject") }
@@ -543,6 +553,8 @@ if ($SelfTest) {
         @{ msg = @('🐛 fix(repo): a subject', '', "A flag, $(-join (0x1F3F3, 0xFE0F, 0x200D, 0x1F308 | ForEach-Object { [char]::ConvertFromUtf32($_) })), in a body.") }
         # England's flag: U+1F3F4, then the tags g b e n g, then the cancel tag, U+E007F.
         @{ msg = @('🐛 fix(repo): a subject', '', "A flag, $(-join (0x1F3F4, 0xE0067, 0xE0062, 0xE0065, 0xE006E, 0xE0067, 0xE007F | ForEach-Object { [char]::ConvertFromUtf32($_) })), in a body.") }
+        # The most a flag's tags may be: six tag digits or letters, then the cancel tag.
+        @{ msg = @('🐛 fix(repo): a subject', '', "A flag, $(-join (0x1F3F4, 0xE0075, 0xE0073, 0xE0063, 0xE0061, 0xE0031, 0xE0032, 0xE007F | ForEach-Object { [char]::ConvertFromUtf32($_) })), in a body.") }
         # Not a closing keyword before a reference (#472): Refs, a keyword with no reference, one
         # ending a longer word, and a word that is no keyword.
         @{ msg = @('🐛 fix(repo): cite a ticket', '', 'Body.', '', 'Refs #472') }
