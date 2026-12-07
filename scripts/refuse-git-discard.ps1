@@ -45,16 +45,16 @@
     `git -C <path>` the git call names. On Windows, in a call the Bash tool makes, a Git Bash path
     there, `/c` or `/c/...`, is read as `C:/...`, by hook-matcher.ps1's ConvertFrom-GitBashPath, as
     refuse-pr-body.ps1 reads a body file's path (#529). In a call the PowerShell tool makes, or one
-    that names no tool, it is read as written, as pwsh reads it, so git finds no tree there and the
-    command is NOT checked (Truls, 2026-12-06, PR #564's review, finding A); elsewhere a path is
-    read as written. In a call the Bash tool makes, a move Git Bash has no command for,
-    `Set-Location`, `sl`, `Push-Location` or `chdir`, fails there, so a git call after it that this
-    would judge is NOT checked (Truls, 2026-12-07, PR #564's review, finding J). The tree is read as
-    it stands before the command runs, so `git commit -am x && git switch main` on a dirty tree is
-    refused: commit in one call and switch in the next. A git call in a compound, after `&&`, `||`,
-    `;`, `|`, `&` or a newline, or inside parentheses or braces, is found, and so is one after the
-    assignments that lead a command, as `MSYS_NO_PATHCONV=1 git ...`; a `x=y` word later in the call
-    is an argument.
+    that names no tool, it is read as written, as pwsh reads it, `<drive>:\c\...`, and judged there:
+    where git finds no tree there, as is usual, the command is NOT checked (Truls, 2026-12-06, PR
+    #564's review, finding A); elsewhere a path is read as written. In a call the Bash tool makes, a
+    move Git Bash has no command for, `Set-Location`, `sl`, `Push-Location` or `chdir`, fails there,
+    so a git call after it that this would judge is NOT checked (Truls, 2026-12-07, PR #564's
+    review, finding J). The tree is read as it stands before the command runs, so
+    `git commit -am x && git switch main` on a dirty tree is refused: commit in one call and switch
+    in the next. A git call in a compound, after `&&`, `||`, `;`, `|`, `&` or a newline, or inside
+    parentheses or braces, is found, and so is one after the assignments that lead a command, as
+    `MSYS_NO_PATHCONV=1 git ...`; a `x=y` word later in the call is an argument.
 
     IT FAILS OPEN, LOUDLY (Truls's ruling). Where it cannot tell, it lets the command run and
     prints, on stdout, JSON whose additionalContext tells the agent the command was NOT checked: a
