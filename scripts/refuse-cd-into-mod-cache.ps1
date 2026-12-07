@@ -247,7 +247,7 @@ if ($SelfTest) {
     $skipped = 0
     $n = 0
     # The last case reads a settings file, and without -Settings there is none.
-    $total = $cases.Count + 8 + [bool] $Settings
+    $total = $cases.Count + 9 + [bool] $Settings
     foreach ($c in $cases) {
         $n++
         if ($c.Count -gt 3 -and -not $IsWindows) {
@@ -316,6 +316,29 @@ if ($SelfTest) {
         $neither.Code -eq 0 -and -not $neither.Text.Trim()
     Write-Host ("self-test {0}/{1}: run with -CacheName '.mod-cache,kept-mods', a cd into either is refused and names it, and a cd elsewhere passes -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
     if (-not $ok) { $failures++; foreach ($r in $first, $second, $neither) { Write-Host "    $($r.Code) $($r.Text)" } }
+    # The tool the call names, as the script reads it from the JSON: Git Bash's /c/... into the
+    # cache is refused from the Bash tool, and let through from the PowerShell tool and from a
+    # call naming none (#568).
+    $n++
+    if ($IsWindows) {
+        $byTool = {
+            param($tool)
+            $call = @{ cwd = $fixture; tool_input = @{ command = "cd '$posix/.mod-cache'" } }
+            if ($tool) { $call.tool_name = $tool }
+            $text = ($call | ConvertTo-Json -Compress) | pwsh -NoProfile -File $PSCommandPath -Root $fixture 2>&1 | Out-String
+            @{ Code = $LASTEXITCODE; Text = $text }
+        }
+        $asBash = & $byTool 'Bash'
+        $asPwsh = & $byTool 'PowerShell'
+        $asNone = & $byTool $null
+        $ok = $asBash.Code -eq 2 -and $asPwsh.Code -eq 0 -and -not $asPwsh.Text.Trim() -and $asNone.Code -eq 0 -and -not $asNone.Text.Trim()
+        Write-Host ("self-test {0}/{1}: run on cd '{2}/.mod-cache', refused from the Bash tool, let through from PowerShell and from a call naming no tool -- {3}" -f $n, $total, $posix, $(if ($ok) { 'ok' } else { 'FAILED' }))
+        if (-not $ok) { $failures++; foreach ($r in $asBash, $asPwsh, $asNone) { Write-Host "    $($r.Code) $($r.Text)" } }
+    }
+    else {
+        $skipped++
+        Write-Host ("self-test {0}/{1}: run on cd '{2}/.mod-cache' by the tool named -- skipped: a Windows way of writing a path, not run off Windows" -f $n, $total, $posix)
+    }
     # The wiring as the session runs it: a hook's command, through sh, with the tool call on
     # stdin. Exit 2 and the reason for one, exit 0 and silence for the others. The command is the
     # consumer's when -Settings names its file, and otherwise the one the header shows, with
