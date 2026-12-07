@@ -39,9 +39,17 @@
 
     WHAT IT REFUSES. A cd, chdir, pushd, sl, Set-Location or Push-Location, standing where a command
     can stand, whose target resolves to the cache or anything under it: relative or absolute, and on
-    Windows with either slash, as /c/... or C:\.... A relative target is resolved from where the
-    earlier ones in the command left the shell, and from where it started, since one in a subshell
-    does not last. A target it cannot resolve - one holding a variable, a substitution or a wildcard
+    Windows with either slash, as C:\... or C:/.... In a call the Bash tool makes on Windows, Git
+    Bash's /c/... is read as C:/..., by hook-matcher.ps1's ConvertFrom-GitBashPath, as
+    refuse-git-discard.ps1 and refuse-pr-body.ps1 read it, and WSL's /mnt/c/... is too, by this
+    script alone: Git Bash has no /mnt/c, so the cd it refuses would fail, where a discard hook's
+    git call read so would be judged where it does not run. In a call the PowerShell tool makes, or
+    one that names no tool, each is read as written, as pwsh reads it, C:\c\... (#568, ruled at
+    triage 2026-12-07). A leading ~ is the home directory under either. Where hook-matcher.ps1
+    cannot be loaded, the command runs and is said to be NOT checked, as for a call it cannot read:
+    on stderr, exit 1. A relative target is resolved from where the earlier ones in the command left
+    the shell, and from where it started, since one in a subshell does not last. A target it cannot
+    resolve - one holding a variable, a substitution or a wildcard
     - is refused if it holds the cache's name. And any command at all while the shell already stands
     in the cache, unless it begins by changing directory out.
 
@@ -59,9 +67,9 @@
     text and does not parse the shell, so `cd .mod-cache` where a command could stand is refused
     inside a quoted string too: after a `;`, `&`, `|`, `(` or `{`, or at the start of a line. And
     whether a consumer's settings still reach it, unless -SelfTest is given them. That reads the
-    wired command and the matchers of the entries that run it, and nothing else of the
-    settings: not a handler's `if`, which narrows further, and not whether a session reads a
-    matcher as hook-matcher.ps1 does.
+    wired command and the matchers of the entries that run it, and nothing else of the settings: not
+    a handler's `if`, which narrows further, and not whether a session reads a matcher as
+    hook-matcher.ps1 does.
 
     TO CHECK IT, run the second example below.
 
@@ -77,12 +85,16 @@
 
 .PARAMETER SelfTest
     Prove it refuses what it should and lets the rest through, that a wired command reaches it, and
-    that the wiring tells the agent where the script is not there. With -Settings, also that the
-    matcher beside that command starts the hook for both shell tools. The cases that run the wiring
-    need sh: the one on the path, or the one Git for Windows ships. Off Windows the cases that are a
-    Windows way of writing a path are not run, and each says so on its line: a backslash as
-    separator, Git Bash's /c/... and WSL's /mnt/c/.... What each platform printed, and when, is in
-    docs/measurements.md.
+    that the wiring tells the agent where the script is not there. A cd to the cache by /c/... or
+    /mnt/c/... is refused in a Bash call, and let through in a PowerShell call or one naming no
+    tool; ~ is read under both; and with hook-matcher.ps1 not beside a copy of the script, a call is
+    NOT checked, exit 1 naming it. Where that file cannot be loaded, -SelfTest fails at once, naming
+    it, a branch no case runs: a copy's own -SelfTest would run that copy's case again. With
+    -Settings, also that the matcher beside that command starts the hook for both shell tools. The
+    cases that run the wiring need sh: the one on the path, or the one Git for Windows ships. Off
+    Windows the cases that are a Windows way of writing a path are not run, and each says so on its
+    line: a backslash as separator, Git Bash's /c/... and WSL's /mnt/c/.... What each platform
+    printed, and when, is in docs/measurements.md.
 
 .PARAMETER Settings
     With -SelfTest: a consumer's .claude/settings.json. The cases that run the wiring then run the
@@ -124,6 +136,12 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# ConvertFrom-GitBashPath, which refuse-git-discard.ps1 and refuse-pr-body.ps1 read a path with
+# too, and Get-HookWiring and Get-UnstartedShellTool for -SelfTest. Loaded here so that a file
+# not there is said, not thrown.
+$loadError = $null
+try { . "$PSScriptRoot/hook-matcher.ps1" } catch { $loadError = $_.Exception.Message }
+
 # Under pwsh -File, -CacheName a,b arrives as one string.
 $CacheName = @($CacheName | ForEach-Object { $_ -split ',' } | ForEach-Object Trim | Where-Object { $_ })
 
@@ -133,15 +151,22 @@ function Test-EntersCache {
         [Parameter(Mandatory)] [AllowEmptyString()] [string] $Command,
         [Parameter(Mandatory)] [string] $Cwd,
         [Parameter(Mandatory)] [string] $Root,
-        [string] $CacheName = '.mod-cache'
+        [string] $CacheName = '.mod-cache',
+        [switch] $GitBash
     )
 
-    # ~ becomes what .NET resolves, and on Windows so do Git Bash's /c/... and WSL's /mnt/c/....
-    # Off Windows /c/... is the directory it says, and c:/... would be read as a relative path.
+    # ~ becomes what .NET resolves, under either tool. In a Bash call on Windows, Git Bash's
+    # /c/... becomes C:/... by hook-matcher.ps1's ConvertFrom-GitBashPath, and so does WSL's
+    # /mnt/c/..., read here alone: Git Bash has no /mnt/c, so a cd there fails, and the shared
+    # reading would put a discard hook's git call where it does not run (#568). pwsh roots /c/...
+    # on the current drive, so a PowerShell call's path is read as written. Off Windows /c/... is
+    # the directory it says.
     $native = {
         param($p)
         $p = $p -replace '^~(?=$|[\\/])', $HOME
-        if ($IsWindows) { $p -replace '^/(?:mnt/)?([a-zA-Z])(?=$|/)', '$1:' } else { $p }
+        if (-not $GitBash) { return $p }
+        if ($IsWindows) { $p = $p -replace '\A/mnt(?=/[a-zA-Z](?:/|\z))', '' }
+        ConvertFrom-GitBashPath $p
     }
     $cache = [IO.Path]::GetFullPath((Join-Path $Root $CacheName))
     $inside = { param($p) $p -eq $cache -or $p.StartsWith($cache + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) }
@@ -163,12 +188,14 @@ function Test-EntersCache {
 }
 
 if ($SelfTest) {
-    $fixture = Join-Path ([IO.Path]::GetTempPath()) 'refuse-cd-selftest/repo'
+    if ($loadError) { Write-Host "FAILED - self-test: hook-matcher.ps1, beside this script, could not be loaded ($loadError)."; exit 1 }
+    $fixture =Join-Path ([IO.Path]::GetTempPath()) 'refuse-cd-selftest/repo'
     # The fixture as Git Bash writes it. Off Windows there is no drive to name, and the cases
     # that use this are not run: /c stands in so that their lines still show the form.
     $posix = if ($IsWindows) { "/$($fixture.Substring(0, 1).ToLower())" + ($fixture.Substring(2) -replace '\\', '/') } else { "/c$fixture" }
     # Each: the command, where the shell stands (relative to the root), whether it is refused,
-    # and, on one that is a Windows way of writing a path, a mark that it is.
+    # and, on one that is a Windows way of writing a path, a mark that it is. A case is the Bash
+    # tool's unless its fifth item names the tool: PowerShell, or '' for a call naming none.
     $cases = @(
         @('cd .mod-cache', '.', $true),
         @('cd .mod-cache/Grado_ABC/flib/prototypes && ls', '.', $true),
@@ -179,6 +206,14 @@ if ($SelfTest) {
         @("cd `"$fixture\.mod-cache\Grado_ABC`"", '.', $true, 'windows'),
         @("cd '$posix/.mod-cache' && pwd", '.', $true, 'windows'),
         @("cd /mnt$posix/.mod-cache", '.', $true, 'windows'),
+        # Git Bash's /c/... and WSL's /mnt/c/... are read as drives in a Bash call alone: pwsh
+        # roots /c/... on the current drive, as C:\c\... (#568, ruled at triage 2026-12-07).
+        @("Set-Location '$posix/.mod-cache'", '.', $false, 'windows', 'PowerShell'),
+        @("Set-Location /mnt$posix/.mod-cache", '.', $false, 'windows', 'PowerShell'),
+        @("cd '$posix/.mod-cache'", '.', $false, 'windows', ''),
+        @("cd /mnt$posix/.mod-cache", '.', $false, 'windows', ''),
+        @('ls', "$posix/.mod-cache/Grado_ABC", $true, 'windows'),
+        @('ls', "$posix/.mod-cache/Grado_ABC", $false, 'windows', 'PowerShell'),
         @('git status; cd .mod-cache', '.', $true),
         @('ls && (cd .mod-cache/Grado_ABC; ls)', '.', $true),
         @('Set-Location -LiteralPath .mod-cache\Grado_ABC', '.', $true, 'windows'),
@@ -212,7 +247,7 @@ if ($SelfTest) {
     $skipped = 0
     $n = 0
     # The last case reads a settings file, and without -Settings there is none.
-    $total = $cases.Count + 6 + [bool] $Settings
+    $total = $cases.Count + 8 + [bool] $Settings
     foreach ($c in $cases) {
         $n++
         if ($c.Count -gt 3 -and -not $IsWindows) {
@@ -220,9 +255,11 @@ if ($SelfTest) {
             Write-Host ("self-test {0}/{1}: refused from {2}: `{3}` -- skipped: a Windows way of writing a path, not run off Windows" -f $n, $total, $c[1], $c[0])
             continue
         }
-        $got = Test-EntersCache -Command $c[0] -Cwd (Join-Path $fixture $c[1]) -Root $fixture
+        $tool = if ($c.Count -gt 4) { $c[4] } else { 'Bash' }
+        $cwd = if ($c[1].StartsWith('/')) { $c[1] } else { Join-Path $fixture $c[1] }
+        $got = Test-EntersCache -Command $c[0] -Cwd $cwd -Root $fixture -GitBash:($tool -ceq 'Bash')
         $ok = $got -eq $c[2]
-        Write-Host ("self-test {0}/{1}: {2} from {3}: `{4}` -- {5}" -f $n, $total, $(if ($c[2]) { 'refused' } else { 'allowed' }), $c[1], $c[0], $(if ($ok) { 'ok' } else { 'FAILED' }))
+        Write-Host ("self-test {0}/{1}: {2} from {3}, {4}: `{5}` -- {6}" -f $n, $total, $(if ($c[2]) { 'refused' } else { 'allowed' }), $c[1], $(if ($tool) { "the $tool tool" } else { 'no tool named' }), $c[0], $(if ($ok) { 'ok' } else { 'FAILED' }))
         if (-not $ok) { $failures++ }
     }
     # An absolute path whose first directory is one letter, which is what Git Bash's drive form
@@ -234,6 +271,30 @@ if ($SelfTest) {
         -not (Test-EntersCache -Command "cd `"$letter/docs`"" -Cwd $letter -Root $letter)
     Write-Host ("self-test {0}/{1}: refused from {2}: cd {2}/.mod-cache, and ls from inside it; allowed: cd {2}/docs -- {3}" -f $n, $total, $letter, $(if ($ok) { 'ok' } else { 'FAILED' }))
     if (-not $ok) { $failures++ }
+    # ~ is expanded for both tools, as Git Bash and pwsh each expand it: the cd hook's own reading,
+    # which the shared ConvertFrom-GitBashPath does not hold (#568).
+    $n++
+    $tilde = { param($c, $bash) Test-EntersCache -Command $c -Cwd $HOME -Root $HOME -GitBash:$bash }
+    $ok = (& $tilde 'cd ~/.mod-cache' $true) -and (& $tilde 'cd ~/.mod-cache' $false) -and -not (& $tilde 'cd ~' $true) -and -not (& $tilde 'cd ~' $false)
+    Write-Host ("self-test {0}/{1}: with the root at the home directory, cd ~/.mod-cache refused and cd ~ allowed, under the Bash tool and under PowerShell -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
+    if (-not $ok) { $failures++ }
+    # hook-matcher.ps1, which holds ConvertFrom-GitBashPath, not beside the script: a call is let
+    # through and said to be NOT checked, on stderr with exit 1 as for a call it cannot read. The
+    # copy's own -SelfTest is not run here: with the load check reverted it would run this case
+    # again, and so on without end.
+    $n++
+    $alone = Join-Path ([IO.Path]::GetTempPath()) "refuse-cd-alone-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    try {
+        New-Item -ItemType Directory $alone | Out-Null
+        Copy-Item -LiteralPath $PSCommandPath -Destination $alone
+        $copy = Join-Path $alone (Split-Path $PSCommandPath -Leaf)
+        $lone = @{ Text = (@{ tool_name = 'Bash'; cwd = $fixture; tool_input = @{ command = 'cd .mod-cache' } } | ConvertTo-Json -Compress) | pwsh -NoProfile -File $copy -Root $fixture 2>&1 | Out-String }
+        $lone.Code = $LASTEXITCODE
+    }
+    finally { Remove-Item -LiteralPath $alone -Recurse -Force -ErrorAction SilentlyContinue }
+    $ok = $lone.Code -eq 1 -and $lone.Text -match 'NOT checked' -and $lone.Text -match 'hook-matcher\.ps1'
+    Write-Host ("self-test {0}/{1}: with hook-matcher.ps1 not beside it, a call is NOT checked, exit 1 naming the file -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
+    if (-not $ok) { $failures++; Write-Host "    call: $($lone.Code) $($lone.Text)" }
     $n++
     $named = { param($c) Test-EntersCache -Command $c -Cwd $fixture -Root $fixture -CacheName 'kept-mods' }
     $ok = (& $named 'cd kept-mods/a-set') -and (& $named 'cd "$HERE/kept-mods"') -and -not (& $named 'cd .mod-cache')
@@ -264,7 +325,6 @@ if ($SelfTest) {
     $names = [regex]::Escape((Split-Path $PSCommandPath -Leaf))
     # Read by hook-matcher.ps1's Get-HookWiring, which reads each key only where it stands, so
     # a file with no PreToolUse entry wires nothing, which is what is said.
-    . "$PSScriptRoot/hook-matcher.ps1"
     # The first example's form, read from the header so the command shown is the command run.
     $form = [regex]::Match((Get-Content -LiteralPath $PSCommandPath -Raw), 'i=\$\(cat\).*?esac').Value
     # The entry named, not the first: a settings file whose first entry wires another command.
@@ -348,16 +408,21 @@ if ($SelfTest) {
 }
 
 try {
+    if ($loadError) { throw "hook-matcher.ps1, beside this script, could not be loaded ($loadError)" }
     if (-not $Root) { throw 'no -Root was given, and the cache is found under it' }
     if (-not $CacheName) { throw 'no -CacheName was given, and each cache is named by it' }
     $Root = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root)
     $call = [Console]::In.ReadToEnd() | ConvertFrom-Json
+    # Only the Bash tool runs Git Bash; a call naming no tool is read as pwsh reads it, as
+    # refuse-git-discard.ps1 reads one (PR #564's review, finding A).
+    $gitBash = $call -and $call.PSObject.Properties['tool_name'] -and [string] $call.tool_name -ceq 'Bash'
     # The first cache the command would stand in, which the refusal names.
-    $refuse = $CacheName | Where-Object { Test-EntersCache -Command ([string] $call.tool_input.command) -Cwd ([string] $call.cwd) -Root $Root -CacheName $_ } | Select-Object -First 1
+    $refuse = $CacheName | Where-Object { Test-EntersCache -Command ([string] $call.tool_input.command) -Cwd ([string] $call.cwd) -Root $Root -CacheName $_ -GitBash:$gitBash } | Select-Object -First 1
 }
 catch {
     # Loud, and not a refusal: a hook that cannot read its input must not stop every command.
-    [Console]::Error.WriteLine("refuse-cd-into-mod-cache: could not read the tool call, so the command was NOT checked: $($_.Exception.Message)")
+    $what = if ($loadError) { 'could not load what it reads a path with' } else { 'could not read the tool call' }
+    [Console]::Error.WriteLine("refuse-cd-into-mod-cache: $what, so the command was NOT checked: $($_.Exception.Message)")
     exit 1
 }
 if ($refuse) {

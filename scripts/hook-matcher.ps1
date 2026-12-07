@@ -10,18 +10,20 @@
         Get-UnstartedShellTool -Entry $read.Entries
 
     And one job for a hook as it runs: ConvertFrom-GitBashPath reads a path a shell command names as
-    Windows does, `/c/...` as `c:/...` (#529), for refuse-git-discard.ps1 and refuse-pr-body.ps1,
-    which dot-source this file at their start. On Windows .NET roots `/c/x` on the current drive,
-    `C:\c\x`, so a hook that read it so found no repository or no file there.
+    Windows does, `/c/...` as `c:/...` (#529), for refuse-git-discard.ps1, refuse-pr-body.ps1 and
+    refuse-cd-into-mod-cache.ps1 (#568), which dot-source this file at their start. On Windows .NET
+    roots `/c/x` on the current drive, `C:\c\x`, so a hook that read it so found no repository or no
+    file there. WSL's `/mnt/c/...` is not read here: Git Bash has no `/mnt/c`, and the cd hook reads
+    it itself.
 
     ONE READER (#461). Each hook's self-test kept its own copy of the reader until #461. Six read
     `.hooks.PreToolUse` bare, which strict mode throws on in a file with no such key, and every copy
     took the first entry naming the script, so a wiring of one entry per shell tool was told one
     tool was not started (PR #460's review). Get-HookWiring reads each key where it stands, takes
     the first command that names the script by its whole file name, and returns every entry that
-    runs that command. An entry naming the script in another command is left out (PR #465's
-    review): the self-tests run the one command, so that entry's matcher would be credited with a
-    command no test ran.
+    runs that command. An entry naming the script in another command is left out (PR #465's review):
+    the self-tests run the one command, so that entry's matcher would be credited with a command no
+    test ran.
 
     WHY. Each session hook's self-test here, on 2026-10-12, ran the command a .claude/settings.json
     wires and read nothing else of the entry. With the matcher narrowed from `Bash|PowerShell` to
@@ -49,22 +51,21 @@
     wiring another script, two entries running the script's command, a longer name holding the
     script's, and an entry naming the script in another command; and ConvertFrom-GitBashPath to a
     table of paths, each read as on Windows or as elsewhere, and one with no platform named, read as
-    on the platform it runs on. Exit 0 means the matchers are read as
-    the reference's words above say and, where it says nothing, as chosen here: names are compared
-    in exact case, a matcher of spaces alone starts nothing, and neither does one that is no string
-    or a pattern .NET cannot compile; that the wiring is every entry running the first command that
-    names the script, read without a throw; and that a Git Bash path is read as a drive path on
-    Windows alone.
+    on the platform it runs on. Exit 0 means the matchers are read as the reference's words above
+    say and, where it says nothing, as chosen here: names are compared in exact case, a matcher of
+    spaces alone starts nothing, and neither does one that is no string or a pattern .NET cannot
+    compile; that the wiring is every entry running the first command that names the script, read
+    without a throw; and that a Git Bash path is read as a drive path on Windows alone.
 
     WHAT IT CANNOT SEE. Whether the client does what its reference says: no session was run with a
     narrowed matcher. Where JavaScript's regular expressions and .NET's differ: the pattern is given
     to .NET with its ECMAScript option, and one that .NET compiles and JavaScript refuses, as
     `(?i)bash|powershell` is (grado-factorio-tools#120's review, 2026-10-12), is read here as .NET
     reads it. Any other key of the entry, and so a handler's `if`, which narrows further. A script
-    named in a command by anything but its whole file name, as through a variable. Whether a
-    command naming the script, other than the first, runs it: its entry is left out, so a tool only
-    such an entry starts is told unstarted. Settings in another file than the one the entries came
-    from, and a session whose hooks are turned off.
+    named in a command by anything but its whole file name, as through a variable. Whether a command
+    naming the script, other than the first, runs it: its entry is left out, so a tool only such an
+    entry starts is told unstarted. Settings in another file than the one the entries came from, and
+    a session whose hooks are turned off.
 #>
 
 function Test-HookMatcher {

@@ -997,7 +997,8 @@ scripts/     PowerShell entry points, one job each, and the libraries they
              the same two share,
              self-test-halves.ps1, the runner a -SelfTest hands its halves to,
              and hook-matcher.ps1, which reads a session hook's matcher, and a Git Bash
-             path, /c/..., for refuse-git-discard.ps1 and refuse-pr-body.ps1;
+             path, /c/..., for refuse-git-discard.ps1, refuse-pr-body.ps1 and
+             refuse-cd-into-mod-cache.ps1;
              grado-count/, the counting mod count-resources.ps1 loads;
              strict-list-check/, the fixtures strict-list-check.ps1 -SelfTest reads;
              commonmark-examples.json, CommonMark's examples, which
