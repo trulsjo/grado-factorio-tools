@@ -288,18 +288,21 @@ if ($SelfTest) {
         New-Item -ItemType Directory $alone | Out-Null
         Copy-Item -LiteralPath $PSCommandPath -Destination $alone
         $copy = Join-Path $alone (Split-Path $PSCommandPath -Leaf)
-        $lone = @{ Text = (@{ tool_name = 'Bash'; cwd = $fixture; tool_input = @{ command = 'cd .mod-cache' } } | ConvertTo-Json -Compress) | pwsh -NoProfile -File $copy -Root $fixture 2>&1 | Out-String }
+        # Its streams apart: the header says NOT checked goes to stderr, and stdout stays empty.
+        $loneErr = Join-Path $alone 'stderr.txt'
+        $lone = @{ Out = (@{ tool_name = 'Bash'; cwd = $fixture; tool_input = @{ command = 'cd .mod-cache' } } | ConvertTo-Json -Compress) | pwsh -NoProfile -File $copy -Root $fixture 2> $loneErr | Out-String }
         $lone.Code = $LASTEXITCODE
+        $lone.Text = Get-Content -Raw -LiteralPath $loneErr
         $loneTest = @{ Text = pwsh -NoProfile -File $copy -SelfTest 2>&1 | Out-String }
         $loneTest.Code = $LASTEXITCODE
     }
     finally {
         Remove-Item -LiteralPath $alone -Recurse -Force -ErrorAction SilentlyContinue
     }
-    $ok = $lone.Code -eq 1 -and $lone.Text -match 'NOT checked' -and $lone.Text -match 'hook-matcher\.ps1' -and
+    $ok = $lone.Code -eq 1 -and "$($lone.Text)" -match 'NOT checked' -and "$($lone.Text)" -match 'hook-matcher\.ps1' -and -not $lone.Out.Trim() -and
         $loneTest.Code -eq 1 -and $loneTest.Text -match 'FAILED - self-test: hook-matcher\.ps1, beside this script, could not be loaded' -and $loneTest.Text -notmatch 'self-test 1/'
     Write-Host ("self-test {0}/{1}: with hook-matcher.ps1 not beside it, a call is NOT checked, exit 1 naming the file, and -SelfTest fails at once naming it -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
-    if (-not $ok) { $failures++; Write-Host "    call: $($lone.Code) $($lone.Text)"; Write-Host "    self-test: $($loneTest.Code) $($loneTest.Text)" }
+    if (-not $ok) { $failures++; Write-Host "    call: $($lone.Code), stdout: $($lone.Out) stderr: $($lone.Text)"; Write-Host "    self-test: $($loneTest.Code) $($loneTest.Text)" }
     $n++
     $named = { param($c) Test-EntersCache -Command $c -Cwd $fixture -Root $fixture -CacheName 'kept-mods' }
     $ok = (& $named 'cd kept-mods/a-set') -and (& $named 'cd "$HERE/kept-mods"') -and -not (& $named 'cd .mod-cache')
