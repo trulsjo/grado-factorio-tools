@@ -353,8 +353,8 @@ if ($SelfTest) {
     Write-Host ("self-test {0}/{1}: run with -CacheName '.mod-cache,kept-mods', a cd into either is refused and names it, and a cd elsewhere passes -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
     if (-not $ok) { $failures++; foreach ($r in $first, $second, $neither) { Write-Host "    $($r.Code) $($r.Text)" } }
     # The tool the call names, as the script reads it from the JSON: Git Bash's /c/... into the
-    # cache is refused from the Bash tool, and let through from the PowerShell tool and from a
-    # call naming none (#568).
+    # cache is refused from the Bash tool, and let through from the PowerShell tool, from a call
+    # naming none (#568), and from one naming bash, which is no tool the session has.
     $n++
     if ($IsWindows) {
         $byTool = {
@@ -367,9 +367,11 @@ if ($SelfTest) {
         $asBash = & $byTool 'Bash'
         $asPwsh = & $byTool 'PowerShell'
         $asNone = & $byTool $null
-        $ok = $asBash.Code -eq 2 -and $asPwsh.Code -eq 0 -and -not $asPwsh.Text.Trim() -and $asNone.Code -eq 0 -and -not $asNone.Text.Trim()
-        Write-Host ("self-test {0}/{1}: run on cd '{2}/.mod-cache', refused from the Bash tool, let through from PowerShell and from a call naming no tool -- {3}" -f $n, $total, $posix, $(if ($ok) { 'ok' } else { 'FAILED' }))
-        if (-not $ok) { $failures++; foreach ($r in $asBash, $asPwsh, $asNone) { Write-Host "    $($r.Code) $($r.Text)" } }
+        $asLower = & $byTool 'bash'
+        $ok = $asBash.Code -eq 2 -and $asPwsh.Code -eq 0 -and -not $asPwsh.Text.Trim() -and $asNone.Code -eq 0 -and -not $asNone.Text.Trim() -and
+            $asLower.Code -eq 0 -and -not $asLower.Text.Trim()
+        Write-Host ("self-test {0}/{1}: run on cd '{2}/.mod-cache', refused from the Bash tool, let through from PowerShell, from a call naming no tool and from one naming bash -- {3}" -f $n, $total, $posix, $(if ($ok) { 'ok' } else { 'FAILED' }))
+        if (-not $ok) { $failures++; foreach ($r in $asBash, $asPwsh, $asNone, $asLower) { Write-Host "    $($r.Code) $($r.Text)" } }
     }
     else {
         $skipped++
