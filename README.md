@@ -298,7 +298,8 @@ its hooks from the consumer's own tracked settings. A consumer's line in its
 comma-separated list that defaults to `.mod-cache`; the `case` has to name each. The `case`
 keeps PowerShell from starting before every shell command. Exit 2 refuses and says what to do
 instead. Any other failure exits non-zero and not 2, and says on stderr that the command was not
-checked: no `-Root`, or a tool call it cannot read.
+checked: no `-Root`, an empty `-CacheName`, a tool call it cannot read, or `hook-matcher.ps1`,
+which reads a Git Bash path, not beside it.
 
 Where the script is not there, as in a clone whose submodule is not initialised, the example's
 command lets the shell command run and prints JSON whose `systemMessage` and `additionalContext`
