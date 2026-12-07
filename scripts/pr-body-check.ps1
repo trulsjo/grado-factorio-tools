@@ -63,12 +63,14 @@
     before this reads it, so a U+FEFF left first is a character (Truls, 2026-12-06, PR #567's
     review, A). A body file that opens with a byte-order mark fails too, the mark named at line 1,
     column 1: whether gh sends it before the body is not shown (Truls, 2026-12-07, PR #567's
-    review, K route 1). The reading is format-character-lib.ps1's, which
-    commit-check.ps1 loads too (#562), by whole character and by code point, never a culture
-    comparison, which skips U+FEFF. So a format character outside the Basic Multilingual Plane is
-    seen too, as U+E0067, but for the tags of a subdivision flag after U+1F3F4 (Truls, 2026-12-06,
-    PR #567's review, B). The passing report says "No line holds a format character this rule
-    refuses.", as an allowed one may stand there.
+    review, K route 1). The reading is format-character-lib.ps1's, which commit-check.ps1 loads
+    too (#562), by whole character and by code point, never a culture comparison, which skips
+    U+FEFF. So a format character outside the Basic Multilingual Plane is seen too, as U+E0067,
+    but for the tags of a subdivision flag (Truls, 2026-12-06, PR #567's review, B): just after
+    U+1F3F4, one to six tag digits or small tag letters, then the cancel tag, U+E007F, as in
+    England's flag; a tag after the cancel tag, or in a run with no cancel tag, is refused (Truls,
+    2026-12-07, PR #567's review, I, as #566's). The passing report says "No line holds a format
+    character this rule refuses.", as an allowed one may stand there.
 
     THE PR TEMPLATE'S THREE HEADINGS (grado-factorio-tools#171). Truls ruled on 2026-10-19, in
     grado-factorio-modpack#320, that a pull request body carries the `mattpocock-skills:pr`
@@ -863,6 +865,20 @@ function Invoke-SelfTest {
             ($tag, $flag) | ForEach-Object { Write-Host ($_.Text.TrimEnd() -replace '(?m)^', '    ') }
             $tag.Code -eq 1 -and $tag.Text -match '(?m)^pr-body-check: line 5, column 6 holds U\+E0067, a format character' -and
                 $flag.Code -eq 0 } }
+        # Just outside a flag's tags (PR #567's review, I, as #566's I route 1): a tag after
+        # England's cancel tag, and tags after U+1F3F4 with no cancel tag.
+        @{ Name = 'a body holding a tag after England''s flag fails at line 5, column 23, and one holding tags with no cancel tag at line 5, column 11 (PR #567''s review, I)'; Test = {
+            $file = Join-Path $temp 'format-flag.md'
+            $utf8 = [Text.UTF8Encoding]::new($false)
+            $after = -join (0x1F3F4, 0xE0067, 0xE0062, 0xE0065, 0xE006E, 0xE0067, 0xE007F, 0xE0067 | ForEach-Object { [char]::ConvertFromUtf32($_) })
+            [IO.File]::WriteAllText($file, "## Summary`n`n    a visual`n`nA flag, $after, in a body.`n`n$marked`n", $utf8)
+            $extra = & $run @($file)
+            $open = -join (0x1F3F4, 0xE0067, 0xE0062 | ForEach-Object { [char]::ConvertFromUtf32($_) })
+            [IO.File]::WriteAllText($file, "## Summary`n`n    a visual`n`nA flag, $open, in a body.`n`n$marked`n", $utf8)
+            $uncancelled = & $run @($file)
+            ($extra, $uncancelled) | ForEach-Object { Write-Host ($_.Text.TrimEnd() -replace '(?m)^', '    ') }
+            $extra.Code -eq 1 -and $extra.Text -match '(?m)^pr-body-check: line 5, column 23 holds U\+E0067, a format character' -and
+                $uncancelled.Code -eq 1 -and $uncancelled.Text -match '(?m)^pr-body-check: line 5, column 11 holds U\+E0067, a format character' } }
         # U+200D between two ASCII letters, just outside an emoji (Truls, 2026-12-06, PR #567's
         # review, D, as #566's F route 2).
         @{ Name = 'a body holding U+200D between two letters fails naming line 5, column 6 (PR #567''s review, D)'; Test = {
