@@ -192,7 +192,7 @@ function Test-EntersCache {
 
 if ($SelfTest) {
     if ($loadError) { Write-Host "FAILED - self-test: hook-matcher.ps1, beside this script, could not be loaded ($loadError)."; exit 1 }
-    $fixture =Join-Path ([IO.Path]::GetTempPath()) 'refuse-cd-selftest/repo'
+    $fixture = Join-Path ([IO.Path]::GetTempPath()) 'refuse-cd-selftest/repo'
     # The fixture as Git Bash writes it. Off Windows there is no drive to name, and the cases
     # that use this are not run: /c stands in so that their lines still show the form.
     $posix = if ($IsWindows) { "/$($fixture.Substring(0, 1).ToLower())" + ($fixture.Substring(2) -replace '\\', '/') } else { "/c$fixture" }
@@ -289,11 +289,13 @@ if ($SelfTest) {
     Write-Host ("self-test {0}/{1}: refused from {2}: cd {2}/.mod-cache, and ls from inside it; allowed: cd {2}/docs{3}, under the Bash tool -- {4}" -f $n, $total, $letter, $(if ($IsWindows) { '' } else { "; refused from /mnt{0}: cd /mnt{0}/.mod-cache" -f $letter }), $(if ($ok) { 'ok' } else { 'FAILED' }))
     if (-not $ok) { $failures++ }
     # ~ is expanded for both tools, as Git Bash and pwsh each expand it: the cd hook's own reading,
-    # which the shared ConvertFrom-GitBashPath does not hold (#568).
+    # which the shared ConvertFrom-GitBashPath does not hold (#568). cd ~ runs from inside the
+    # cache, where a ~ read as a directory's name would leave the shell there.
     $n++
-    $tilde = { param($c, $bash) Test-EntersCache -Command $c -Cwd $HOME -Root $HOME -GitBash:$bash }
-    $ok = (& $tilde 'cd ~/.mod-cache' $true) -and (& $tilde 'cd ~/.mod-cache' $false) -and -not (& $tilde 'cd ~' $true) -and -not (& $tilde 'cd ~' $false)
-    Write-Host ("self-test {0}/{1}: with the root at the home directory, cd ~/.mod-cache refused and cd ~ allowed, under the Bash tool and under PowerShell -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
+    $tilde = { param($c, $from, $bash) Test-EntersCache -Command $c -Cwd $from -Root $HOME -GitBash:$bash }
+    $inCache = Join-Path $HOME '.mod-cache'
+    $ok = (& $tilde 'cd ~/.mod-cache' $HOME $true) -and (& $tilde 'cd ~/.mod-cache' $HOME $false) -and -not (& $tilde 'cd ~' $inCache $true) -and -not (& $tilde 'cd ~' $inCache $false)
+    Write-Host ("self-test {0}/{1}: with the root at the home directory, cd ~/.mod-cache refused, and cd ~ from inside the cache allowed, under the Bash tool and under PowerShell -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
     if (-not $ok) { $failures++ }
     # A /mnt path the shared reading declines keeps its /mnt: one with a line break, with the root
     # at <drive>:\c\..., and /mnt/cd/..., just outside the match, with the root at <drive>:\cd\...;
