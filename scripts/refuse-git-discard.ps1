@@ -68,15 +68,19 @@
 
     WHAT IT CANNOT SEE. A git call it does not read as one: through an alias, git's own or the
     shell's, through a variable, or from a script or program that runs git itself. A directory
-    reached through a variable, a substitution or a wildcard, and a `cd` in a subshell, read as if
-    it lasted. Short options run together, as `git restore -SW`, and an option written `-bnew` or
-    `--create=x`. A Git Bash call that turns path conversion off, as
-    `MSYS_NO_PATHCONV=1 git -C /c/x ...`: git reads `/c/x` as written and fails, where this reads
-    `C:/x`. Both shells' quoting is read roughly: a word in double or single quotes is one word with
-    its quotes taken off, a backslash or backtick escapes the character after it, and nothing is
-    expanded. And whether a session hands a subagent's calls to the hook at all, which is not
-    measured. And whether the settings still reach it, unless -SelfTest is run on them: that reads
-    the wired command and the matchers of the entries that run it, and nothing else of the settings.
+    reached through a variable, a substitution or a wildcard. A move that does not last, read as if
+    it did: a `cd` in a subshell, a `cd` or `pushd` after `&&` or `||` that may not run, as
+    `false && cd <dir>`, and a `pushd` that a later `popd` undoes; so a git call after one is judged
+    at the move's target, and passes in silence where that is clean though git runs in a dirty tree
+    (PR #564's review, findings P and Q; #572 asks to read them). Short options run together, as
+    `git restore -SW`, and an option written `-bnew` or `--create=x`. A Git Bash call that turns
+    path conversion off, as `MSYS_NO_PATHCONV=1 git -C /c/x ...`: git reads `/c/x` as written and
+    fails, where this reads `C:/x`. Both shells' quoting is read roughly: a word in double or single
+    quotes is one word with its quotes taken off, a backslash or backtick escapes the character
+    after it, and nothing is expanded. And whether a session hands a subagent's calls to the hook at
+    all, which is not measured. And whether the settings still reach it, unless -SelfTest is run on
+    them: that reads the wired command and the matchers of the entries that run it, and nothing else
+    of the settings.
 
     TO CHECK IT, run the second example below.
 
