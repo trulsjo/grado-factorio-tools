@@ -161,8 +161,9 @@ A gate that overstates its coverage is worse than no gate, so:
   issue reference is refused in such a message too: it closes the issue all the same. So is a
   format character, which reaches `main` all the same.
 - **An invisible character that is not Cf**, as a no-break space. The tag characters of a
-  subdivision flag, in an unbroken run after U+1F3F4, are allowed; a tag character anywhere else,
-  and U+1D173 to U+1D17A, are refused (Truls, 2026-12-06, on #562).
+  subdivision flag are allowed: just after U+1F3F4, one to six tag digits or small tag letters,
+  then the cancel tag, U+E007F (Truls, 2026-12-07, PR #566's review, I). A tag character anywhere
+  else, and U+1D173 to U+1D17A, are refused (Truls, 2026-12-06, on #562).
 - **Comment lines are skipped, with the repository's comment character.** That is
   `core.commentChar`, or `core.commentString`, read where the check runs, and `#` when neither is
   set. With `auto` it is read off git's own instruction or scissors line, and is `#` where the
