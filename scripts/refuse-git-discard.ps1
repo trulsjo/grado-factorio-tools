@@ -50,7 +50,9 @@
     #564's review, finding A); elsewhere a path is read as written. In a call the Bash tool makes, a
     move Git Bash has no command for, `Set-Location`, `sl`, `Push-Location` or `chdir`, fails there,
     so a git call after it that this would judge is NOT checked (Truls, 2026-12-07, PR #564's
-    review, finding J). The tree is read as it stands before the command runs, so
+    review, finding J), until a `cd` or `pushd` to a whole path says where the session stands, or
+    unless the call's `git -C` names a whole path; a relative one after the lost move is NOT
+    checked too (finding N). The tree is read as it stands before the command runs, so
     `git commit -am x && git switch main` on a dirty tree is refused: commit in one call and switch
     in the next. A git call in a compound, after `&&`, `||`, `;`, `|`, `&` or a newline, or inside
     parentheses or braces, is found, and so is one after the assignments that lead a command, as
@@ -88,16 +90,17 @@
     path, `/c/...`, refused under the Bash tool and NOT checked under another, which elsewhere is
     named as skipped; each move Git Bash has no command for, from the dirty tree to the clean one,
     NOT checked under the Bash tool, `Set-Location` let through under another and `cd` under the
-    Bash tool, and one with no git call after it let through; a call that holds no command, one
-    outside a repository, one with `--git-dir` and one with an unpaired quote let through with the
-    NOT-checked message; the script run on a Git Bash path to the dirty tree, exit 2 under the Bash
-    tool, and exit 0 with the NOT-checked JSON under the PowerShell tool, where the call names no
-    tool and where it names `bash`, on Windows. Then the first example's command, run through sh,
-    refuses with exit 2 and a reason, and where the project holds no hook script exits 0 and prints
-    JSON that names the missing path to the agent. Then the command -Settings wires, found by this
-    script's name: it refuses with exit 2 and passes a plain command, and the matchers of the
-    entries that run it start it for the Bash tool and for the PowerShell tool. Needs git, and sh:
-    the one on the path, or the one Git for Windows ships.
+    Bash tool, and one with no git call after it let through; after such a move, a `git -C`, `cd`
+    or `pushd` to the dirty tree by its whole path refused, and by a relative one NOT checked; a
+    call that holds no command, one outside a repository, one with `--git-dir` and one with an
+    unpaired quote let through with the NOT-checked message; the script run on a Git Bash path to
+    the dirty tree, exit 2 under the Bash tool, and exit 0 with the NOT-checked JSON under the
+    PowerShell tool, where the call names no tool and where it names `bash`, on Windows. Then the
+    first example's command, run through sh, refuses with exit 2 and a reason, and where the
+    project holds no hook script exits 0 and prints JSON that names the missing path to the agent.
+    Then the command -Settings wires, found by this script's name: it refuses with exit 2 and passes
+    a plain command, and the matchers of the entries that run it start it for the Bash tool and for
+    the PowerShell tool. Needs git, and sh: the one on the path, or the one Git for Windows ships.
 
 .PARAMETER Settings
     With -SelfTest: the .claude/settings.json whose PreToolUse command naming this script the wired
@@ -217,18 +220,31 @@ function Get-GitRefusal {
             $lostAt = $s[0]
             continue
         }
-        # A move to a literal directory lasts for what follows it.
+        # A move to a literal directory lasts for what follows it. One to a whole path says where
+        # the session stands again after a lost move; a relative one does not (PR #564's review,
+        # finding N).
         if ($s[0] -in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location') {
             $target = @($s | Select-Object -Skip 1 | Where-Object { $_ -notlike '-*' })[0]
-            if ($target -and $target -notmatch '[$*?%]') { $dir = [IO.Path]::GetFullPath((& $native $target), $dir) }
+            if ($target -and $target -notmatch '[$*?%]') {
+                $nativeTarget = & $native $target
+                $dir = [IO.Path]::GetFullPath($nativeTarget, $dir)
+                if ([IO.Path]::IsPathFullyQualified($nativeTarget)) { $lostAt = $null }
+            }
             continue
         }
         if ($s[0] -notmatch '^(.*[\\/])?git(\.exe)?$') { continue }
         $at = $dir
+        # A whole path after -C says where the call runs, a lost move or not.
+        $atKnown = -not $lostAt
         $i = 1
         while ($i -lt $s.Count -and $s[$i] -like '-*') {
             if ($s[$i] -match '^--(git-dir|work-tree)') { return @{ Unchecked = "``git $($s[$i])`` names its repository, and this reads only the directory a git call runs in" } }
-            if ($s[$i] -ceq '-C') { $at = [IO.Path]::GetFullPath((& $native $s[$i + 1]), $at); $i += 2 }
+            if ($s[$i] -ceq '-C') {
+                $nativeAt = & $native $s[$i + 1]
+                $at = [IO.Path]::GetFullPath($nativeAt, $at)
+                if ([IO.Path]::IsPathFullyQualified($nativeAt)) { $atKnown = $true }
+                $i += 2
+            }
             elseif ($s[$i] -ceq '-c') { $i += 2 }
             else { $i++ }
         }
@@ -236,7 +252,7 @@ function Get-GitRefusal {
         $risk = Get-GitRisk -Subcommand $s[$i] -Rest @($s | Select-Object -Skip ($i + 1))
         if (-not $risk) { continue }
         $call = "git $(@($s | Select-Object -Skip $i) -join ' ')"
-        if ($lostAt) { return @{ Unchecked = "``$lostAt`` is no Git Bash command, so where ``$call`` runs after it could not be told" } }
+        if (-not $atKnown) { return @{ Unchecked = "``$lostAt`` is no Git Bash command, so where ``$call`` runs after it could not be told" } }
         $tree = Get-TreeState $at -Ignored:($risk -eq 'ignored')
         if (-not $tree) { return @{ Unchecked = "git could not read a working tree at $at for ``$call``" } }
         if ($risk -eq 'ignored' -and ($tree.Untracked -or $tree.Ignored)) {
@@ -379,6 +395,23 @@ if ($SelfTest) {
         $c = "Set-Location '$clean'; ls"
         $asBash = Get-GitRefusal $c $repo -GitBash
         & $check "``Set-Location <clean>; ls`` under the Bash tool: through in silence, as no git call follows" ($null -eq $asBash) "$(& $verdict $asBash) $(if ($asBash) { $asBash.Values })"
+        # After a lost move, a whole path in `git -C` or a later `cd` or `pushd` says where git
+        # runs again, so the dirty tree is refused; a relative one, read against a place not known,
+        # is still NOT checked (Truls, 2026-12-07, PR #564's review, finding N). Run from the temp
+        # folder, where `repo` names the dirty tree, so reading a relative path as made would
+        # refuse it.
+        $lost = [ordered] @{
+            "Set-Location '$clean'; git -C '$repo' restore a.txt" = 'refused'
+            "Set-Location '$clean'; cd '$repo' && git restore a.txt" = 'refused'
+            "Set-Location '$clean'; pushd '$repo' && git restore a.txt" = 'refused'
+            "Set-Location '$clean'; git -C repo restore a.txt" = 'unchecked'
+            "Set-Location '$clean'; cd repo && git restore a.txt" = 'unchecked'
+        }
+        foreach ($c in $lost.Keys) {
+            $asBash = Get-GitRefusal $c $temp -GitBash
+            $shown = $c.Replace("'$clean'", '<clean>').Replace("'$repo'", '<dirty>')
+            & $check "``$shown`` under the Bash tool: $($lost[$c])" ((& $verdict $asBash) -eq $lost[$c]) "$(& $verdict $asBash) $(if ($asBash) { $asBash.Values })"
+        }
         # The script itself, with the call on stdin: a refusal is exit 2 and a reason on stderr; a
         # call it cannot check is exit 0 and the JSON on stdout; one it lets through, exit 0 and
         # nothing.
