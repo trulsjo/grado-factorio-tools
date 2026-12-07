@@ -51,12 +51,31 @@
     move Git Bash has no command for, `Set-Location`, `sl`, `Push-Location` or `chdir`, fails there,
     so a git call after it that this would judge is NOT checked (Truls, 2026-12-07, PR #564's
     review, finding J), until a `cd` or `pushd` to a whole path says where the session stands, or
-    unless the call's `git -C` names a whole path; a relative one after the lost move is NOT
-    checked too (finding N). The tree is read as it stands before the command runs, so
-    `git commit -am x && git switch main` on a dirty tree is refused: the commit goes in a call of
-    its own, and the switch in the next. Every refusal says so, whatever the command holds (Truls,
-    2026-12-06, on #531), but that of a clean with `-x` or `-X` where a file is ignored: a plain
-    `git add` skips ignored files, so it says to list the files with
+    unless the call's `git -C` names a whole path; a relative one after the lost move is NOT checked
+    too (finding N). Under the Bash tool `Pop-Location` is such a move too.
+
+    A MOVE THAT MAY NOT RUN, OR IS UNDONE (#572, ruled at triage 2026-12-07). Where the session may
+    stand is followed down each branch the command can take, and a git call is judged at each place
+    it may run: refused where any refuses, NOT checked where none refuses and one cannot be judged.
+    A move after `&&` or `||` may not run, so a git call that runs either way, as in
+    `false && cd <dir>; git restore a.txt`, is judged where the session stood and at `<dir>`; one
+    that runs only if the move ran, as in `cd <dir> && git restore a.txt`, at `<dir>` alone; and one
+    after `||` that runs only if the move failed, as in `cd <dir> || git restore a.txt`, where the
+    session stood. Every command's result is read as not known but a move's, which is read as made;
+    a failed move is read only by an `||` after it, in its and-or list. `popd` and `Pop-Location`
+    return to where the matching `pushd` or `Push-Location` started; one with none leaves the place
+    not known, so a git call after it is NOT checked, as after a lost move. Under the Bash tool, a
+    move inside parentheses ends at the `)`: Git Bash runs them in a subshell. Under the PowerShell
+    tool a move inside parentheses lasts, as it does inside `& { }` (pwsh 7.6.10, measured at
+    triage), and a move inside braces is read as lasting under either tool: a group in Git Bash, and
+    in pwsh as `& { }` runs it. A refusal or NOT checked says which move put the call where it was
+    judged. A command that branches more than 64 ways is NOT checked.
+
+    The tree is read as it stands before the command runs, so `git commit -am x && git switch main`
+    on a dirty tree is refused: the commit goes in a call of its own, and the switch in the next.
+    Every refusal says so, whatever the command holds (Truls, 2026-12-06, on #531), but that of a
+    clean with `-x` or `-X` where a file is ignored: a plain `git add` skips ignored files, so it
+    says to list the files with
     `git -C '<top>' status --ignored --short --untracked-files=normal`, the top of the tree the
     clean runs in, quoted for the shell the call came from (an apostrophe in it written `'\''`
     under the Bash tool, and under another doubled, as is a curly single quote, U+2018 to U+201B,
@@ -83,11 +102,12 @@
     WHAT IT CANNOT SEE. A git call it does not read as one: through an alias, git's own or the
     shell's, through a variable, or from a script or program that runs git itself. A directory
     reached through a variable, a substitution or a wildcard. A move that does not last, read as if
-    it did: a `cd` in a subshell, a `cd` or `pushd` after `&&` or `||` that may not run, as
-    `false && cd <dir>`, and a `pushd` that a later `popd` undoes; so a git call after one is judged
-    at the move's target, and passes in silence where that is clean though git runs in a dirty tree
-    (PR #564's review, findings P and Q; #572 asks to read them). Short options run together, as
-    `git restore -SW`, and an option written `-bnew` or `--create=x`. A Git Bash call that turns
+    it did: one in a pipeline or before `&`, which Git Bash runs in a subshell, and one inside an
+    `if`, `while` or `for`, or a pwsh script block run later, which may not run; so a git call after
+    one is judged at the move's target alone, and passes in silence where that is clean though git
+    runs in a dirty tree (#572 leaves the pipeline and `&` open). A move that fails, as a `cd` to a
+    directory that is not there, read as made where no `||` follows it. Short options run together,
+    as `git restore -SW`, and an option written `-bnew` or `--create=x`. A Git Bash call that turns
     path conversion off, as `MSYS_NO_PATHCONV=1 git -C /c/x ...`: git reads `/c/x` as written and
     fails, where this reads `C:/x`. Both shells' quoting is read roughly: a word in double or single
     quotes is one word with its quotes taken off, a backslash or backtick escapes the character
@@ -115,22 +135,24 @@
     character, the hook started in a console of its own, refused under either tool and named as
     spelled, and refused from a console it shares, set to 437 and the call piped in, leaving that
     console at 437, on Windows, where alone a console has code pages; a stash with a redirection
-    refused; a form inside a compound
-    found; `git -C` and a `cd` moving where the tree is read, and on Windows each with a Git Bash
-    path, `/c/...`, refused under the Bash tool and NOT checked under another, which elsewhere is
-    named as skipped; each move Git Bash has no command for, from the dirty tree to the clean one,
-    NOT checked under the Bash tool, `Set-Location` let through under another and `cd` under the
-    Bash tool, and one with no git call after it let through; after such a move, a `git -C`, `cd`
-    or `pushd` to the dirty tree by its whole path refused, and by a relative one NOT checked; a
-    call that holds no command, one outside a repository, one with `--git-dir` and one with an
-    unpaired quote let through with the NOT-checked message; the script run on a Git Bash path to
-    the dirty tree, exit 2 under the Bash tool, and exit 0 with the NOT-checked JSON under the
-    PowerShell tool, where the call names no tool and where it names `bash`, on Windows. Then the
-    first example's command, run through sh, refuses with exit 2 and a reason, and where the
-    project holds no hook script exits 0 and prints JSON that names the missing path to the agent.
-    Then the command -Settings wires, found by this script's name: it refuses with exit 2 and passes
-    a plain command, and the matchers of the entries that run it start it for the Bash tool and for
-    the PowerShell tool. Needs git, and sh: the one on the path, or the one Git for Windows ships.
+    refused; a form inside a compound found;
+    `git -C` and a `cd` moving where the tree is read, and on Windows each with a Git Bash path,
+    `/c/...`, refused under the Bash tool and NOT checked under another, which elsewhere is named as
+    skipped; each move Git Bash has no command for, from the dirty tree to the clean one, NOT
+    checked under the Bash tool, `Set-Location` let through under another and `cd` under the Bash
+    tool, and one with no git call after it let through; after such a move, a `git -C`, `cd` or
+    `pushd` to the dirty tree by its whole path refused, and by a relative one NOT checked; a move
+    after `&&` or `||`, `popd` and `Pop-Location`, a subshell and braces, each read as the section
+    on a move that may not run says, and each refusal or NOT checked naming the move; a call that
+    holds no command, one outside a repository, one with `--git-dir` and one with an unpaired quote
+    let through with the NOT-checked message; the script run on a Git Bash path to the dirty tree,
+    exit 2 under the Bash tool, and exit 0 with the NOT-checked JSON under the PowerShell tool,
+    where the call names no tool and where it names `bash`, on Windows. Then the first example's
+    command, run through sh, refuses with exit 2 and a reason, and where the project holds no hook
+    script exits 0 and prints JSON that names the missing path to the agent. Then the command
+    -Settings wires, found by this script's name: it refuses with exit 2 and passes a plain command,
+    and the matchers of the entries that run it start it for the Bash tool and for the PowerShell
+    tool. Needs git, and sh: the one on the path, or the one Git for Windows ships.
 
 .PARAMETER Settings
     With -SelfTest: the .claude/settings.json whose PreToolUse command naming this script the wired
@@ -244,8 +266,27 @@ function Get-GitRefusal {
         if ($Command -match '\bgit\b') { return @{ Unchecked = 'its quotes could not be paired, so its git calls could not be read' } }
         return $null
     }
-    $dir = $Cwd
-    $lostAt = $null
+    # Where the shell may stand, one branch each (#572): Dir, or Lost, why it is not known; Pushed,
+    # the places a pushd saved; Saved, the places a subshell's `(` keeps for its `)`; Status of the
+    # last command run, ok, fail or unknown; Skip, whether the branch skips the command now read,
+    # and Depth, the groups it is inside while skipping; Failed, a move that failed, kept only to
+    # the end of its and-or list; and Notes, each move that may not have run or was undone.
+    $branches = [Collections.Generic.List[hashtable]]::new()
+    $branches.Add(@{ Dir = $Cwd; Lost = $null; Pushed = @(); Saved = @(); Status = 'unknown'; Skip = $false; Depth = 0; Failed = $false; Notes = @() })
+    $copy = { param($b, $with) $c = $b.Clone(); foreach ($k in $with.Keys) { $c[$k] = $with[$k] }; $c }
+    $keep = {
+        param($list)
+        $seen = @{}
+        $kept = [Collections.Generic.List[hashtable]]::new()
+        foreach ($b in $list) {
+            $places = { param($list) (@($list) | ForEach-Object { if ($_) { "$($_.Dir)>$($_.Lost)" } else { '-' } }) -join '|' }
+            $key = ($b.Dir, $b.Lost, (& $places $b.Pushed), (& $places $b.Saved), $b.Status, $b.Skip, $b.Depth, $b.Failed) -join "`t"
+            if (-not $seen.ContainsKey($key)) { $seen[$key] = $true; $kept.Add($b) }
+        }
+        , $kept
+    }
+    # Why a call was judged where it was, naming each move that may not have run or was undone.
+    $tells = { param($b, $lead = 'Judged there because') if ($b.Notes) { " $lead $($b.Notes -join '; and ')." } else { '' } }
     $segment = [Collections.Generic.List[string]]::new()
     foreach ($w in @($words) + @(@{ Op = 'end' })) {
         if (-not $w.ContainsKey('Op')) { $segment.Add($w.Word); continue }
@@ -254,72 +295,160 @@ function Get-GitRefusal {
         while ($lead -lt $segment.Count -and $segment[$lead] -match '^\w+=') { $lead++ }
         $s = @($segment | Select-Object -Skip $lead)
         $segment.Clear()
-        if (-not $s) { continue }
-        # A move Git Bash has no command for fails there, so where a git call after it runs is
-        # not known (PR #564's review, finding J).
-        if ($GitBash -and $s[0] -in 'chdir', 'sl', 'Set-Location', 'Push-Location') {
-            $lostAt = $s[0]
-            continue
-        }
-        # A move to a literal directory lasts for what follows it. One to a whole path says where
-        # the session stands again after a lost move; a relative one does not (PR #564's review,
-        # finding N).
-        if ($s[0] -in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location') {
-            $target = @($s | Select-Object -Skip 1 | Where-Object { $_ -notlike '-*' })[0]
-            if ($target -and $target -notmatch '[$*?%]') {
-                $nativeTarget = & $native $target
-                $dir = [IO.Path]::GetFullPath($nativeTarget, $dir)
-                if ([IO.Path]::IsPathFullyQualified($nativeTarget)) { $lostAt = $null }
+        if ($s) {
+            # The command as a reason names it, a word holding a path quoted.
+            $written = ($s[0], (@($s | Select-Object -Skip 1) | ForEach-Object { if ($_ -match '[\\/:]') { "'$_'" } else { $_ } })) -join ' ' -replace ' $', ''
+            $next = [Collections.Generic.List[hashtable]]::new()
+            $judged = @()
+            foreach ($b in $branches) {
+                if ($b.Skip) {
+                    # A command skipped is no move; one alone ends the skip, a group's `)` ends its.
+                    if ($b.Depth -eq 0) {
+                        $b.Skip = $false
+                        if ($s[0] -in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location', 'popd', 'Pop-Location') { $b.Notes = @($b.Notes) + "``$written``, after ``$($b.SkipBy)``, may not run" }
+                    }
+                    $next.Add($b); continue
+                }
+                # A move Git Bash has no command for fails there, so where a git call after it runs
+                # is not known (PR #564's review, finding J).
+                if ($GitBash -and $s[0] -in 'chdir', 'sl', 'Set-Location', 'Push-Location', 'Pop-Location') {
+                    $next.Add((& $copy $b @{ Lost = "``$($s[0])`` is no Git Bash command"; Status = 'unknown'; Notes = @() })); continue
+                }
+                # popd returns to where the matching pushd started; with none, where it stands is
+                # not known (#572).
+                if ($s[0] -in 'popd', 'Pop-Location') {
+                    $push = if ($s[0] -ceq 'popd') { 'pushd' } else { 'Push-Location' }
+                    if ($b.Pushed) {
+                        $top = $b.Pushed[-1]
+                        $next.Add((& $copy $b @{ Dir = $top.Dir; Lost = $top.Lost; Pushed = @($b.Pushed | Select-Object -SkipLast 1); Status = 'ok'
+                                    Notes = @($top.Notes) + "``$($s[0])`` returns to where ``$($top.By)`` started" }))
+                    }
+                    else { $next.Add((& $copy $b @{ Lost = "``$($s[0])`` has no ``$push`` before it in the command"; Status = 'unknown'; Notes = @() })) }
+                    continue
+                }
+                # A move to a literal directory lasts for what follows it, where it runs. One to a
+                # whole path says where the session stands again after a lost move; a relative one
+                # does not (PR #564's review, finding N). Where it fails, the shell stays: that
+                # branch is kept for an `||` after it, and dropped at the and-or list's end.
+                if ($s[0] -in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location') {
+                    $moved = & $copy $b @{ Status = 'ok'; Failed = $false; Notes = @() }
+                    if ($s[0] -in 'pushd', 'Push-Location') { $moved.Pushed = @($b.Pushed) + @{ Dir = $b.Dir; Lost = $b.Lost; Notes = $b.Notes; By = $written } }
+                    $target = @($s | Select-Object -Skip 1 | Where-Object { $_ -notlike '-*' })[0]
+                    if ($target -and $target -notmatch '[$*?%]') {
+                        $nativeTarget = & $native $target
+                        $moved.Dir = [IO.Path]::GetFullPath($nativeTarget, $b.Dir)
+                        if ([IO.Path]::IsPathFullyQualified($nativeTarget)) { $moved.Lost = $null }
+                    }
+                    $moved.Last = $written
+                    $next.Add($moved)
+                    $next.Add((& $copy $b @{ Status = 'fail'; Failed = $true; Notes = @($b.Notes) + "``$written``, before ``||``, may fail" }))
+                    continue
+                }
+                $b.Status = 'unknown'
+                if ($s[0] -match '^(.*[\\/])?git(\.exe)?$') { $judged += $b }
+                $next.Add($b)
             }
-            continue
-        }
-        if ($s[0] -notmatch '^(.*[\\/])?git(\.exe)?$') { continue }
-        $at = $dir
-        # A whole path after -C says where the call runs, a lost move or not.
-        $atKnown = -not $lostAt
-        $i = 1
-        while ($i -lt $s.Count -and $s[$i] -like '-*') {
-            if ($s[$i] -match '^--(git-dir|work-tree)') { return @{ Unchecked = "``git $($s[$i])`` names its repository, and this reads only the directory a git call runs in" } }
-            if ($s[$i] -ceq '-C') {
-                $nativeAt = & $native $s[$i + 1]
-                $at = [IO.Path]::GetFullPath($nativeAt, $at)
-                if ([IO.Path]::IsPathFullyQualified($nativeAt)) { $atKnown = $true }
-                $i += 2
+            if ($judged) {
+                $i = 1
+                $atPath = $null
+                while ($i -lt $s.Count -and $s[$i] -like '-*') {
+                    if ($s[$i] -match '^--(git-dir|work-tree)') { return @{ Unchecked = "``git $($s[$i])`` names its repository, and this reads only the directory a git call runs in" } }
+                    if ($s[$i] -ceq '-C') { $atPath = @($atPath) + (& $native $s[$i + 1]); $i += 2 }
+                    elseif ($s[$i] -ceq '-c') { $i += 2 }
+                    else { $i++ }
+                }
+                $risk = if ($i -lt $s.Count) { Get-GitRisk -Subcommand $s[$i] -Rest @($s | Select-Object -Skip ($i + 1)) }
+                if ($risk) {
+                    $call = "git $(@($s | Select-Object -Skip $i) -join ' ')"
+                    # Only -x deletes the untracked files as well; -X leaves them, so it owes no
+                    # commit. A redirection's target or a pathspec after `--` spelled `-x` is no
+                    # option (PR #575's review, finding O). Nor is -e's pattern: the letters after
+                    # an `e` in a cluster, or the word after one that ends in `e`, or after
+                    # `--exclude` (finding S). The options end at a `--` that is no such pattern:
+                    # `-e --` excludes `--` (finding U).
+                    $options = @(Remove-Redirection @($s | Select-Object -Skip ($i + 1)))
+                    $deletesUntracked = $false
+                    for ($k = 0; $k -lt $options.Count; $k++) {
+                        if ($options[$k] -ceq '--') { break }
+                        if ($options[$k] -ceq '--exclude') { $k++; continue }
+                        if ($options[$k] -cnotmatch '^-[^-]') { continue }
+                        $cluster = @($options[$k].Substring(1) -csplit 'e', 2)
+                        if ($cluster[0] -cmatch 'x') { $deletesUntracked = $true }
+                        if ($cluster.Count -eq 2 -and $cluster[1] -eq '') { $k++ }
+                    }
+                    $refusal = $unchecked = $null
+                    foreach ($b in $judged) {
+                        $at = $b.Dir
+                        # A whole path after -C says where the call runs, a lost move or not.
+                        $known = -not $b.Lost
+                        foreach ($p in @($atPath | Where-Object { $_ })) {
+                            $at = [IO.Path]::GetFullPath($p, $at)
+                            if ([IO.Path]::IsPathFullyQualified($p)) { $known = $true }
+                        }
+                        if (-not $known) { $unchecked ??= "$($b.Lost), so where ``$call`` runs after it could not be told.$(& $tells $b 'It may run there because')"; continue }
+                        $tree = Get-TreeState $at -Ignored:($risk -eq 'ignored')
+                        if (-not $tree) { $unchecked ??= "git could not read a working tree at $at for ``$call``.$(& $tells $b 'It may run there because')"; continue }
+                        if ($risk -eq 'ignored' -and ($tree.Untracked -or $tree.Ignored)) {
+                            $refusal = @{ Refuse = "``$call`` would delete the untracked and ignored files in $($tree.Top), which are what it deletes.$(& $tells $b)"; Ignored = $tree.Ignored; Untracked = $tree.Untracked -and $deletesUntracked; Top = $tree.Top }
+                        }
+                        elseif ($risk -eq 'dirty' -and $tree.Dirty) {
+                            $refusal = @{ Refuse = "``$call`` would discard, overwrite or hide uncommitted work in $($tree.Top): a tracked file there has changed, staged or not.$(& $tells $b)" }
+                        }
+                        elseif ($risk -eq 'untracked' -and $tree.Untracked) {
+                            $refusal = @{ Refuse = "``$call`` would delete the untracked files in $($tree.Top), which are what it deletes.$(& $tells $b)" }
+                        }
+                        if ($refusal) { return $refusal }
+                    }
+                    if ($unchecked) { return @{ Unchecked = $unchecked.TrimEnd('.') } }
+                }
             }
-            elseif ($s[$i] -ceq '-c') { $i += 2 }
-            else { $i++ }
+            $branches = & $keep $next
         }
-        if ($i -ge $s.Count) { continue }
-        $risk = Get-GitRisk -Subcommand $s[$i] -Rest @($s | Select-Object -Skip ($i + 1))
-        if (-not $risk) { continue }
-        $call = "git $(@($s | Select-Object -Skip $i) -join ' ')"
-        if (-not $atKnown) { return @{ Unchecked = "``$lostAt`` is no Git Bash command, so where ``$call`` runs after it could not be told" } }
-        $tree = Get-TreeState $at -Ignored:($risk -eq 'ignored')
-        if (-not $tree) { return @{ Unchecked = "git could not read a working tree at $at for ``$call``" } }
-        if ($risk -eq 'ignored' -and ($tree.Untracked -or $tree.Ignored)) {
-            # Only -x deletes the untracked files as well; -X leaves them, so it owes no commit.
-            # A redirection's target or a pathspec after `--` spelled `-x` is no option (PR #575's
-            # review, finding O). Nor is -e's pattern: the letters after an `e` in a cluster, or the
-            # word after one that ends in `e`, or after `--exclude` (finding S). The options end at
-            # a `--` that is no such pattern: `-e --` excludes `--` (finding U).
-            $options = @(Remove-Redirection @($s | Select-Object -Skip ($i + 1)))
-            $deletesUntracked = $false
-            for ($k = 0; $k -lt $options.Count; $k++) {
-                if ($options[$k] -ceq '--') { break }
-                if ($options[$k] -ceq '--exclude') { $k++; continue }
-                if ($options[$k] -cnotmatch '^-[^-]') { continue }
-                $cluster = @($options[$k].Substring(1) -csplit 'e', 2)
-                if ($cluster[0] -cmatch 'x') { $deletesUntracked = $true }
-                if ($cluster.Count -eq 2 -and $cluster[1] -eq '') { $k++ }
+        # What the operator does to each branch. The end of an and-or list drops a failed move's
+        # branch: a move that fails is not read (#572's brief), only an `||` that answers one.
+        $op = $w.Op
+        $next = [Collections.Generic.List[hashtable]]::new()
+        foreach ($b in $branches) {
+            if ($op -in '(', '{') {
+                if ($b.Skip) { $b.Depth++ }
+                elseif ($op -eq '(' -and $GitBash) { $b.Saved = @($b.Saved) + , @{ Dir = $b.Dir; Lost = $b.Lost; Pushed = $b.Pushed; Notes = $b.Notes } }
+                else { $b.Saved = @($b.Saved) + , $null }
+                $next.Add($b); continue
             }
-            return @{ Refuse = "``$call`` would delete the untracked and ignored files in $($tree.Top), which are what it deletes."; Ignored = $tree.Ignored; Untracked = $tree.Untracked -and $deletesUntracked; Top = $tree.Top }
+            if ($op -in ')', '}') {
+                if ($b.Skip) {
+                    if ($b.Depth -gt 0) { $b.Depth-- }
+                    if ($b.Depth -eq 0) { $b.Skip = $false }
+                }
+                elseif (@($b.Saved).Count) {
+                    $was = @($b.Saved)[-1]
+                    $b.Saved = @($b.Saved | Select-Object -SkipLast 1)
+                    # A subshell's moves end at its `)`, under the Bash tool (#572).
+                    if ($was -and ($was.Dir -ne $b.Dir -or $was.Lost -ne $b.Lost)) {
+                        $note = if ($b.Last) { "``$($b.Last)`` ends with its subshell, at the ``)``" } else { 'a move inside parentheses ends with its subshell, at the `)`' }
+                        $b = & $copy $b @{ Dir = $was.Dir; Lost = $was.Lost; Pushed = $was.Pushed; Notes = @($was.Notes) + $note }
+                    }
+                }
+                $next.Add($b); continue
+            }
+            if ($b.Skip -and $b.Depth -gt 0) { $next.Add($b); continue }
+            if ($op -in '&&', '||') {
+                $runs = if ($op -eq '&&') { 'ok' } else { 'fail' }
+                if ($b.Status -eq 'unknown') {
+                    $next.Add((& $copy $b @{ Status = $runs; Skip = $false }))
+                    $next.Add((& $copy $b @{ Status = $(if ($runs -eq 'ok') { 'fail' } else { 'ok' }); Skip = $true; SkipBy = $op }))
+                }
+                else { $b.Skip = $b.Status -ne $runs; $b.SkipBy = $op; $next.Add($b) }
+                continue
+            }
+            # `;`, `&`, `|` and a line break end the and-or list; the next command runs anyway.
+            if ($b.Failed) { continue }
+            $b.Skip = $false
+            $next.Add($b)
         }
-        if ($risk -eq 'dirty' -and $tree.Dirty) {
-            return @{ Refuse = "``$call`` would discard, overwrite or hide uncommitted work in $($tree.Top): a tracked file there has changed, staged or not." }
-        }
-        if ($risk -eq 'untracked' -and $tree.Untracked) {
-            return @{ Refuse = "``$call`` would delete the untracked files in $($tree.Top), which are what it deletes." }
-        }
+        $branches = & $keep $next
+        if (@($branches).Count -gt 64) { return @{ Unchecked = 'its moves branch more ways than this follows' } }
+        if (-not @($branches).Count) { break }
     }
     $null
 }
@@ -467,6 +596,39 @@ if ($SelfTest) {
             $asBash = Get-GitRefusal $c $temp -GitBash
             $shown = $c.Replace("'$clean'", '<clean>').Replace("'$repo'", '<dirty>')
             & $check "``$shown`` under the Bash tool: $($lost[$c])" ((& $verdict $asBash) -eq $lost[$c]) "$(& $verdict $asBash) $(if ($asBash) { $asBash.Values })"
+        }
+        # A move that may not run, or is undone, is not read as lasting (#572, ruled at triage
+        # 2026-12-07): a git call that may run either way is judged at both places, `popd` returns
+        # to where the matching `pushd` started, and under the Bash tool a move inside parentheses
+        # ends at the `)`. Each: the command, where it runs from, the tool, the verdict, and the
+        # words the reason must hold, naming the move.
+        $moves = @(
+            @("false && cd '$clean'; git restore a.txt", $repo, 'Bash', 'refused', "``cd '$clean'``, after ``&&``, may not run"),
+            @("pushd '$clean'; popd; git restore a.txt", $repo, 'Bash', 'refused', "``popd`` returns to where ``pushd '$clean'`` started"),
+            @("Set-Location '$clean'; false && cd '$clean'; git restore a.txt", $repo, 'Bash', 'unchecked', "``cd '$clean'``, after ``&&``, may not run"),
+            @("Set-Location '$clean'; pushd '$clean'; popd; git restore a.txt", $repo, 'Bash', 'unchecked', "``popd`` returns to where ``pushd '$clean'`` started"),
+            @("false && cd '$clean'; git restore a.txt", $repo, 'PowerShell', 'refused', "``cd '$clean'``, after ``&&``, may not run"),
+            @("Push-Location '$clean'; Pop-Location; git restore a.txt", $repo, 'PowerShell', 'refused', "``Pop-Location`` returns to where ``Push-Location '$clean'`` started"),
+            @("cd '$clean' && git restore a.txt", $repo, 'Bash', 'through', ''),
+            @("cd '$repo' && git restore a.txt", $clean, 'Bash', 'refused', ''),
+            @("cd '$clean' || git restore a.txt", $repo, 'Bash', 'refused', "``cd '$clean'``, before ``||``, may fail"),
+            @("cd '$repo' || git restore a.txt", $clean, 'Bash', 'through', ''),
+            @("(cd '$clean'); git restore a.txt", $repo, 'Bash', 'refused', "``cd '$clean'`` ends with its subshell, at the ``)``"),
+            @("(cd '$clean' && git restore a.txt)", $repo, 'Bash', 'through', ''),
+            @("(Set-Location '$clean'); git restore a.txt", $repo, 'PowerShell', 'through', ''),
+            @("{ cd '$clean'; }; git restore a.txt", $repo, 'Bash', 'through', ''),
+            @("false && (cd '$clean'; ls); git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("pushd '$clean'; pushd '$repo'; popd; git restore a.txt", $temp, 'Bash', 'through', ''),
+            @("popd; git restore a.txt", $repo, 'Bash', 'unchecked', '`popd` has no `pushd` before it'),
+            @("Pop-Location; git restore a.txt", $repo, 'PowerShell', 'unchecked', '`Pop-Location` has no `Push-Location` before it')
+        )
+        foreach ($m in $moves) {
+            $got = Get-GitRefusal $m[0] $m[1] -GitBash:($m[2] -ceq 'Bash')
+            $said = if ($got) { [string] ($got['Refuse'] ?? $got['Unchecked']) } else { '' }
+            $ok = (& $verdict $got) -eq $m[3] -and (-not $m[4] -or $said.Contains($m[4]))
+            $shown = $m[0].Replace("'$clean'", '<clean>').Replace("'$repo'", '<dirty>')
+            $from = if ($m[1] -eq $repo) { 'the dirty tree' } elseif ($m[1] -eq $clean) { 'the clean tree' } else { 'the temp folder' }
+            & $check "``$shown`` from $from under the $($m[2]) tool: $($m[3])$(if ($m[4]) { ', the reason naming the move' })" $ok "$(& $verdict $got) $said"
         }
         # The script itself, with the call on stdin: a refusal is exit 2 and a reason on stderr; a
         # call it cannot check is exit 0 and the JSON on stdout; one it lets through, exit 0 and
