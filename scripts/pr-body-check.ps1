@@ -60,8 +60,10 @@
     too. Allowed: U+200D, the joiner inside an emoji, only between two characters outside ASCII
     (Truls, 2026-12-06, PR #567's review, D); and U+FE0F, the variation selector in ♻️,
     which is no Cf. U+FEFF is refused first too: Get-Content takes a file's byte-order mark off
-    before this reads it, so a file saved with one passes, and a U+FEFF left first is a character
-    (Truls, 2026-12-06, PR #567's review, A). The reading is format-character-lib.ps1's, which
+    before this reads it, so a U+FEFF left first is a character (Truls, 2026-12-06, PR #567's
+    review, A). A body file that opens with a byte-order mark fails too, the mark named at line 1,
+    column 1: whether gh sends it before the body is not shown (Truls, 2026-12-07, PR #567's
+    review, K route 1). The reading is format-character-lib.ps1's, which
     commit-check.ps1 loads too (#562), by whole character and by code point, never a culture
     comparison, which skips U+FEFF. So a format character outside the Basic Multilingual Plane is
     seen too, as U+E0067, but for the tags of a subdivision flag after U+1F3F4 (Truls, 2026-12-06,
@@ -825,14 +827,23 @@ function Invoke-SelfTest {
             $two = & $run @($file)
             Write-Host ($two.Text.TrimEnd() -replace '(?m)^', '    ')
             $two.Code -eq 1 -and $two.Text -match '(?m)^pr-body-check: line 1, column 1 holds U\+FEFF, a format character' } }
-        @{ Name = 'a body holding U+FEFF mid-line fails naming its line, column and code point, with -Fragment too; one holding ♻️ and an emoji joined by U+200D, saved with a byte-order mark, passes (#563)'; Test = {
+        # A body file that opens with a byte-order mark fails, naming the mark: Get-Content takes
+        # it off, but what gh sends is not shown (Truls, 2026-12-07, PR #567's review, K route 1).
+        @{ Name = 'a body file saved with a byte-order mark, and no other fault, fails naming the mark at line 1, column 1 (PR #567''s review, K)'; Test = {
+            $file = Join-Path $temp 'format-bom.md'
+            [IO.File]::WriteAllText($file, "## Summary`n`n    a visual`n`nA word, then another.`n`n$marked`n", [Text.UTF8Encoding]::new($true))
+            $mark = & $run @($file)
+            Write-Host ($mark.Text.TrimEnd() -replace '(?m)^', '    ')
+            $mark.Code -eq 1 -and $mark.Text -match '(?m)^pr-body-check: line 1, column 1 holds a byte-order mark' -and
+                $mark.Text -match '(?m)^FAILED - pr-body-check: .*1 format character\(s\)' } }
+        @{ Name = 'a body holding U+FEFF mid-line fails naming its line, column and code point, with -Fragment too; one holding ♻️ and an emoji joined by U+200D passes (#563)'; Test = {
             $file = Join-Path $temp 'format.md'
             $joined = [char]::ConvertFromUtf32(0x1F468) + [char] 0x200D + [char]::ConvertFromUtf32(0x1F467)
             $utf8 = [Text.UTF8Encoding]::new($false)
             [IO.File]::WriteAllText($file, "## Summary`n`n    a visual`n`nA word,$([char] 0xFEFF) then another.`n`n$marked`n", $utf8)
             $refused = & $run @($file)
             $fragment = & $run @($file, '-Fragment')
-            [IO.File]::WriteAllText($file, "## Summary`n`n    a visual`n`n♻️ and $joined, in a body.`n`n$marked`n", [Text.UTF8Encoding]::new($true))
+            [IO.File]::WriteAllText($file, "## Summary`n`n    a visual`n`n♻️ and $joined, in a body.`n`n$marked`n", $utf8)
             $passed = & $run @($file)
             ($refused, $fragment, $passed) | ForEach-Object { Write-Host ($_.Text.TrimEnd() -replace '(?m)^', '    ') }
             $refused.Code -eq 1 -and $refused.Text -match '(?m)^pr-body-check: line 5, column 8 holds U\+FEFF, a format character' -and
@@ -1254,7 +1265,14 @@ foreach ($c in $closing) {
 # Every line, prose, heading and code block alike, and in a fragment too: the rule is about the
 # text, not the template (#563).
 $format = @(Get-FormatCharacter -Text "$Body")
-foreach ($f in $format) {
+# Get-Content takes a body file's byte-order mark off, but whether gh sends it, as U+FEFF before
+# the body, is not shown: so a file that opens with one fails (PR #567's review, K).
+$firstBytes = @(if ($Path) { Get-Content -LiteralPath $Path -AsByteStream -TotalCount 3 })
+if ($firstBytes.Count -eq 3 -and $firstBytes[0] -eq 0xEF -and $firstBytes[1] -eq 0xBB -and $firstBytes[2] -eq 0xBF) {
+    Write-Host 'pr-body-check: line 1, column 1 holds a byte-order mark, which may reach the body on GitHub as U+FEFF, a format character (Unicode category Cf) that reads as nothing. Save the file without one.'
+    $format = @([pscustomobject] @{ Line = 1; Column = 1; CodePoint = 'a byte-order mark' }) + $format
+}
+foreach ($f in $format | Where-Object CodePoint -ne 'a byte-order mark') {
     Write-Host "pr-body-check: line $($f.Line), column $($f.Column) holds $($f.CodePoint), a format character (Unicode category Cf) that reads as nothing. Delete it."
 }
 # A fragment carries no template, so neither its headings, its markers nor its Summary is
