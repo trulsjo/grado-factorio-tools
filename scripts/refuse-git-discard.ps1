@@ -51,13 +51,17 @@
     move Git Bash has no command for, `Set-Location`, `sl`, `Push-Location` or `chdir`, fails there,
     so a git call after it that this would judge is NOT checked (Truls, 2026-12-07, PR #564's
     review, finding J), until a `cd` or `pushd` to a whole path says where the session stands, or
-    unless the call's `git -C` names a whole path; a relative one after the lost move is NOT
-    checked too (finding N). The tree is read as it stands before the command runs, so
+    unless the call's `git -C` names a whole path; a relative one after the lost move is NOT checked
+    too (finding N). The tree is read as it stands before the command runs, so
     `git commit -am x && git switch main` on a dirty tree is refused: the commit goes in a call of
     its own, and the switch in the next. Every refusal says so, whatever the command holds (Truls,
-    2026-12-06, on #531). A git call in a compound, after `&&`, `||`, `;`, `|`, `&` or a newline, or
-    inside parentheses or braces, is found, and so is one after the assignments that lead a command,
-    as `MSYS_NO_PATHCONV=1 git ...`; a `x=y` word later in the call is an argument.
+    2026-12-06, on #531), but that of a clean with `-x` or `-X`: a commit cannot hold an ignored
+    file, so it says to list the files with `git status --ignored --short`, then move or delete by
+    name what should go, whatever it found there (#569). It does not name `git clean -n`, which is
+    refused as any clean is (Truls, 2026-12-07, on #569). A git call in a compound, after `&&`,
+    `||`, `;`, `|`, `&` or a newline, or inside parentheses or braces, is found, and so is one after
+    the assignments that lead a command, as `MSYS_NO_PATHCONV=1 git ...`; a `x=y` word later in the
+    call is an argument.
 
     IT FAILS OPEN, LOUDLY (Truls's ruling). Where it cannot tell, it lets the command run and
     prints, on stdout, JSON whose additionalContext tells the agent the command was NOT checked: a
@@ -90,22 +94,23 @@
     both, and prove: each refused form refused on a dirty tree and let through on a clean one; a
     staged-only change counted as dirty; each let-through form let through on a dirty tree;
     `git clean` refused with an untracked file and let through without, and with `-x` or `-X`
-    refused with an ignored file alone; a stash with a redirection refused; a form inside a compound
-    found; `git -C` and a `cd` moving where the tree is read, and on Windows each with a Git Bash
-    path, `/c/...`, refused under the Bash tool and NOT checked under another, which elsewhere is
-    named as skipped; each move Git Bash has no command for, from the dirty tree to the clean one,
-    NOT checked under the Bash tool, `Set-Location` let through under another and `cd` under the
-    Bash tool, and one with no git call after it let through; after such a move, a `git -C`, `cd`
-    or `pushd` to the dirty tree by its whole path refused, and by a relative one NOT checked; a
-    call that holds no command, one outside a repository, one with `--git-dir` and one with an
-    unpaired quote let through with the NOT-checked message; the script run on a Git Bash path to
-    the dirty tree, exit 2 under the Bash tool, and exit 0 with the NOT-checked JSON under the
-    PowerShell tool, where the call names no tool and where it names `bash`, on Windows. Then the
-    first example's command, run through sh, refuses with exit 2 and a reason, and where the
-    project holds no hook script exits 0 and prints JSON that names the missing path to the agent.
-    Then the command -Settings wires, found by this script's name: it refuses with exit 2 and passes
-    a plain command, and the matchers of the entries that run it start it for the Bash tool and for
-    the PowerShell tool. Needs git, and sh: the one on the path, or the one Git for Windows ships.
+    refused with an ignored file alone, run as the script, its advice `git status --ignored`, and a
+    plain clean's the commit; a stash with a redirection refused; a form inside a compound found;
+    `git -C` and a `cd` moving where the tree is read, and on Windows each with a Git Bash path,
+    `/c/...`, refused under the Bash tool and NOT checked under another, which elsewhere is named as
+    skipped; each move Git Bash has no command for, from the dirty tree to the clean one, NOT
+    checked under the Bash tool, `Set-Location` let through under another and `cd` under the Bash
+    tool, and one with no git call after it let through; after such a move, a `git -C`, `cd` or
+    `pushd` to the dirty tree by its whole path refused, and by a relative one NOT checked; a call
+    that holds no command, one outside a repository, one with `--git-dir` and one with an unpaired
+    quote let through with the NOT-checked message; the script run on a Git Bash path to the dirty
+    tree, exit 2 under the Bash tool, and exit 0 with the NOT-checked JSON under the PowerShell
+    tool, where the call names no tool and where it names `bash`, on Windows. Then the first
+    example's command, run through sh, refuses with exit 2 and a reason, and where the project holds
+    no hook script exits 0 and prints JSON that names the missing path to the agent. Then the
+    command -Settings wires, found by this script's name: it refuses with exit 2 and passes a plain
+    command, and the matchers of the entries that run it start it for the Bash tool and for the
+    PowerShell tool. Needs git, and sh: the one on the path, or the one Git for Windows ships.
 
 .PARAMETER Settings
     With -SelfTest: the .claude/settings.json whose PreToolUse command naming this script the wired
@@ -261,7 +266,7 @@ function Get-GitRefusal {
         $tree = Get-TreeState $at -Ignored:($risk -eq 'ignored')
         if (-not $tree) { return @{ Unchecked = "git could not read a working tree at $at for ``$call``" } }
         if ($risk -eq 'ignored' -and ($tree.Untracked -or $tree.Ignored)) {
-            return @{ Refuse = "``$call`` would delete the untracked and ignored files in $($tree.Top), which are what it deletes." }
+            return @{ Refuse = "``$call`` would delete the untracked and ignored files in $($tree.Top), which are what it deletes."; Ignored = $true }
         }
         if ($risk -eq 'dirty' -and $tree.Dirty) {
             return @{ Refuse = "``$call`` would discard, overwrite or hide uncommitted work in $($tree.Top): a tracked file there has changed, staged or not." }
@@ -445,6 +450,19 @@ if ($SelfTest) {
             & $check 'run with a Git Bash path to the dirty tree: exit 2 under the Bash tool; exit 0 and the NOT-checked JSON under the PowerShell tool, where the call names no tool, and where it names `bash`' ($byTool[0].Code -eq 2 -and -not @($byTool | Select-Object -Skip 1 | Where-Object { $_.Code -ne 0 -or -not $_.Told })) (($byTool | ForEach-Object { "$($_.Tool): $($_.Code) $($_.Text)" }) -join ' | ')
         }
         else { & $check 'run with a Git Bash path, by tool: skipped, a Git Bash path is read as one on Windows only' $true '' }
+        # The advice each refusal of a clean gives (#569). A commit cannot hold an ignored file,
+        # and a dry-run clean is refused too, so the refusal of a clean with -x or -X lists by
+        # git status, then says to move or delete by name; a plain clean's keeps the commit.
+        & $tidy
+        Set-Content -LiteralPath (Join-Path $repo 'sub/kept.log') -Value 'kept'
+        $ignoredRun = & $run (@{ tool_name = 'Bash'; cwd = $repo; tool_input = @{ command = 'git clean -fdx' } } | ConvertTo-Json -Compress)
+        Remove-Item -LiteralPath (Join-Path $repo 'sub/kept.log')
+        Set-Content -LiteralPath (Join-Path $repo 'sub/new.txt') -Value 'new'
+        $untrackedRun = & $run (@{ tool_name = 'Bash'; cwd = $repo; tool_input = @{ command = 'git clean -fd' } } | ConvertTo-Json -Compress)
+        Remove-Item -LiteralPath (Join-Path $repo 'sub/new.txt')
+        $listAdvice = 'List them first, in a call of its own: git status --ignored --short names each one\.\r?\nThen move or delete by name what should go: a commit cannot hold an ignored file\.'
+        $commitAdvice = 'Commit the work first, in a call of its own'
+        & $check 'run on `git clean -fdx` with an ignored file: exit 2 and git status --ignored as the advice, not a commit; on `git clean -fd` with an untracked file: exit 2 and the commit advice' ($ignoredRun.Code -eq 2 -and $ignoredRun.Text -match $listAdvice -and $ignoredRun.Text -notmatch $commitAdvice -and $untrackedRun.Code -eq 2 -and $untrackedRun.Text -match $commitAdvice -and $untrackedRun.Text -notmatch 'git status --ignored') "-fdx: $($ignoredRun.Code) $($ignoredRun.Text) | -fd: $($untrackedRun.Code) $($untrackedRun.Text)"
         # A copy with no hook-matcher.ps1 beside it fails open loudly too, on a call it would
         # refuse (#529's pull request).
         $alone = New-Item -ItemType Directory -Path (Join-Path $temp 'alone')
@@ -530,9 +548,17 @@ try {
 catch { $verdict = @{ Unchecked = "the tool call could not be read ($($_.Exception.Message))" } }
 if ($verdict -and $verdict.ContainsKey('Unchecked')) { Format-Unchecked $verdict.Unchecked; exit 0 }
 if ($verdict) {
+    # A commit cannot hold an ignored file, and a dry-run clean is refused too (#569).
+    $first = if ($verdict.ContainsKey('Ignored')) {
+        @'
+List them first, in a call of its own: git status --ignored --short names each one.
+Then move or delete by name what should go: a commit cannot hold an ignored file.
+'@
+    }
+    else { 'Commit the work first, in a call of its own: the tree is read before this command runs.' }
     [Console]::Error.WriteLine(@"
 Refused: $($verdict.Refuse)
-Commit the work first, in a call of its own: the tree is read before this command runs.
+$first
 To read another revision without leaving this one: git show <rev>:<path>, git log -p,
 or git blame <rev> -- <path>.
 "@)
