@@ -261,16 +261,17 @@ if ($SelfTest) {
     $total = $cases.Count + 10 + [bool] $Settings
     foreach ($c in $cases) {
         $n++
+        $tool = if ($c.Count -gt 4) { $c[4] } else { 'Bash' }
+        $case = '{0} from {1}, {2}: {3}' -f $(if ($c[2]) { 'refused' } else { 'allowed' }), $c[1], $(if ($tool) { "the $tool tool" } else { 'no tool named' }), $c[0]
         if ($c.Count -gt 3 -and -not $IsWindows) {
             $skipped++
-            Write-Host ("self-test {0}/{1}: refused from {2}: `{3}` -- skipped: a Windows way of writing a path, not run off Windows" -f $n, $total, $c[1], $c[0])
+            Write-Host ("self-test {0}/{1}: {2} -- skipped: a Windows way of writing a path, not run off Windows" -f $n, $total, $case)
             continue
         }
-        $tool = if ($c.Count -gt 4) { $c[4] } else { 'Bash' }
         $cwd = if ($c[1].StartsWith('/')) { $c[1] } else { Join-Path $fixture $c[1] }
         $got = Test-EntersCache -Command $c[0] -Cwd $cwd -Root $fixture -GitBash:($tool -ceq 'Bash')
         $ok = $got -eq $c[2]
-        Write-Host ("self-test {0}/{1}: {2} from {3}, {4}: `{5}` -- {6}" -f $n, $total, $(if ($c[2]) { 'refused' } else { 'allowed' }), $c[1], $(if ($tool) { "the $tool tool" } else { 'no tool named' }), $c[0], $(if ($ok) { 'ok' } else { 'FAILED' }))
+        Write-Host ("self-test {0}/{1}: {2} -- {3}" -f $n, $total, $case, $(if ($ok) { 'ok' } else { 'FAILED' }))
         if (-not $ok) { $failures++ }
     }
     # An absolute path whose first directory is one letter, which is what Git Bash's drive form
