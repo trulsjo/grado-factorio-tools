@@ -50,13 +50,14 @@
                 emoji, only between two characters outside ASCII; a subdivision flag's tags,
                 one to six tag digits or small letters after U+1F3F4, then the cancel tag, as in
                 England's flag; and U+FE0F, the variation selector in ♻️, which is no Cf. U+FEFF
-                is refused first too, and so is a message file that opens with a byte-order
-                mark, named at line 1, column 1: the file's reader takes the mark off, but git
-                stores it as U+FEFF, which -Range refuses. With -Range the stored message
-                is read whole, comment and scissors lines too, which a commit made with
+                is refused first too, and so is a message file that opens with a UTF-8
+                byte-order mark, EF BB BF, named at line 1, column 1: the file's reader takes
+                the mark off, but git stores it as U+FEFF, which -Range refuses. A file saved as
+                UTF-16, with its own mark, is read and passes as any other. With -Range the stored
+                message is read whole, comment and scissors lines too, which a commit made with
                 --cleanup=verbatim keeps on main; the line it names counts them. The reading is
-                format-character-lib.ps1's, by whole character and by code point, never a
-                culture comparison, which skips U+FEFF.
+                format-character-lib.ps1's, by whole character and by code point, never a culture
+                comparison, which skips U+FEFF.
       scope     Only with -ScopeFile: the scope has to be one the file lists. A commit on
                 grado-factorio-tools#53 used `load-harness`, which that repository does not
                 list, and nothing said so. A message with no scope still passes.
