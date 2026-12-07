@@ -88,8 +88,8 @@
     that the wiring tells the agent where the script is not there. A cd to the cache by /c/... or
     /mnt/c/... is refused in a Bash call, and let through in a PowerShell call or one naming no
     tool; ~ is read under both; and with hook-matcher.ps1 not beside a copy of the script, a call is
-    NOT checked, exit 1 naming it. Where that file cannot be loaded, -SelfTest fails at once, naming
-    it, a branch no case runs: a copy's own -SelfTest would run that copy's case again. With
+    NOT checked, exit 1 naming it, and that copy's -SelfTest fails at once, naming it; the copy's
+    own run of that case is left out, as REFUSE_CD_COPY_SELFTEST tells it, so a revert ends. With
     -Settings, also that the matcher beside that command starts the hook for both shell tools. The
     cases that run the wiring need sh: the one on the path, or the one Git for Windows ships. Off
     Windows the cases that are a Windows way of writing a path are not run, and each says so on its
@@ -279,22 +279,36 @@ if ($SelfTest) {
     Write-Host ("self-test {0}/{1}: with the root at the home directory, cd ~/.mod-cache refused and cd ~ allowed, under the Bash tool and under PowerShell -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
     if (-not $ok) { $failures++ }
     # hook-matcher.ps1, which holds ConvertFrom-GitBashPath, not beside the script: a call is let
-    # through and said to be NOT checked, on stderr with exit 1 as for a call it cannot read. The
-    # copy's own -SelfTest is not run here: with the load check reverted it would run this case
-    # again, and so on without end.
+    # through and said to be NOT checked, on stderr with exit 1 as for a call it cannot read, and
+    # the copy's -SelfTest fails at once, naming the file. That copy runs with
+    # REFUSE_CD_COPY_SELFTEST set, and a self-test that sees it does not run this case: with the
+    # load check reverted, the copy's whole self-test runs once, where it would otherwise start a
+    # copy of its own, and that one another, without end.
     $n++
-    $alone = Join-Path ([IO.Path]::GetTempPath()) "refuse-cd-alone-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
-    try {
-        New-Item -ItemType Directory $alone | Out-Null
-        Copy-Item -LiteralPath $PSCommandPath -Destination $alone
-        $copy = Join-Path $alone (Split-Path $PSCommandPath -Leaf)
-        $lone = @{ Text = (@{ tool_name = 'Bash'; cwd = $fixture; tool_input = @{ command = 'cd .mod-cache' } } | ConvertTo-Json -Compress) | pwsh -NoProfile -File $copy -Root $fixture 2>&1 | Out-String }
-        $lone.Code = $LASTEXITCODE
+    if ($env:REFUSE_CD_COPY_SELFTEST) {
+        Write-Host ("self-test {0}/{1}: with hook-matcher.ps1 not beside it -- ok: not run inside a copy's own -SelfTest" -f $n, $total)
     }
-    finally { Remove-Item -LiteralPath $alone -Recurse -Force -ErrorAction SilentlyContinue }
-    $ok = $lone.Code -eq 1 -and $lone.Text -match 'NOT checked' -and $lone.Text -match 'hook-matcher\.ps1'
-    Write-Host ("self-test {0}/{1}: with hook-matcher.ps1 not beside it, a call is NOT checked, exit 1 naming the file -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
-    if (-not $ok) { $failures++; Write-Host "    call: $($lone.Code) $($lone.Text)" }
+    else {
+        $alone = Join-Path ([IO.Path]::GetTempPath()) "refuse-cd-alone-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+        try {
+            New-Item -ItemType Directory $alone | Out-Null
+            Copy-Item -LiteralPath $PSCommandPath -Destination $alone
+            $copy = Join-Path $alone (Split-Path $PSCommandPath -Leaf)
+            $lone = @{ Text = (@{ tool_name = 'Bash'; cwd = $fixture; tool_input = @{ command = 'cd .mod-cache' } } | ConvertTo-Json -Compress) | pwsh -NoProfile -File $copy -Root $fixture 2>&1 | Out-String }
+            $lone.Code = $LASTEXITCODE
+            $env:REFUSE_CD_COPY_SELFTEST = '1'
+            $loneTest = @{ Text = pwsh -NoProfile -File $copy -SelfTest 2>&1 | Out-String }
+            $loneTest.Code = $LASTEXITCODE
+        }
+        finally {
+            Remove-Item Env:REFUSE_CD_COPY_SELFTEST -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $alone -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        $ok = $lone.Code -eq 1 -and $lone.Text -match 'NOT checked' -and $lone.Text -match 'hook-matcher\.ps1' -and
+            $loneTest.Code -eq 1 -and $loneTest.Text -match 'FAILED - self-test: hook-matcher\.ps1, beside this script, could not be loaded' -and $loneTest.Text -notmatch 'self-test 1/'
+        Write-Host ("self-test {0}/{1}: with hook-matcher.ps1 not beside it, a call is NOT checked, exit 1 naming the file, and -SelfTest fails at once naming it -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
+        if (-not $ok) { $failures++; Write-Host "    call: $($lone.Code) $($lone.Text)"; Write-Host "    self-test: $($loneTest.Code) $($loneTest.Text)" }
+    }
     $n++
     $named = { param($c) Test-EntersCache -Command $c -Cwd $fixture -Root $fixture -CacheName 'kept-mods' }
     $ok = (& $named 'cd kept-mods/a-set') -and (& $named 'cd "$HERE/kept-mods"') -and -not (& $named 'cd .mod-cache')
