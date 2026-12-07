@@ -210,6 +210,13 @@ if ($SelfTest) {
         @("cd /mnt$posix/.mod-cache", '.', $true, 'windows'),
         # WSL's mount point is /mnt, in lower case; /MNT/c/... is read as written.
         @("cd /MNT$posix/.mod-cache", '.', $false, 'windows'),
+        # Just outside the /mnt match: /mntx/c/... is no mount point, and taken as one it would be
+        # the cache.
+        @("cd /mntx$posix/.mod-cache", '.', $false, 'windows'),
+        # A bare drive is its root, as Git Bash's cd /c goes to C:\, not the drive's current
+        # directory, which from inside the cache would be the cache.
+        @("cd $($posix.Substring(0, 2)) && ls", "$posix/.mod-cache/Grado_ABC", $false, 'windows'),
+        @("cd /mnt$($posix.Substring(0, 2)) && ls", "$posix/.mod-cache/Grado_ABC", $false, 'windows'),
         # Git Bash's /c/... and WSL's /mnt/c/... are read as drives in a Bash call alone: pwsh
         # roots /c/... on the current drive, as C:\c\... (#568, ruled at triage 2026-12-07).
         @("Set-Location '$posix/.mod-cache'", '.', $false, 'windows', 'PowerShell'),
@@ -282,19 +289,21 @@ if ($SelfTest) {
     $ok = (& $tilde 'cd ~/.mod-cache' $true) -and (& $tilde 'cd ~/.mod-cache' $false) -and -not (& $tilde 'cd ~' $true) -and -not (& $tilde 'cd ~' $false)
     Write-Host ("self-test {0}/{1}: with the root at the home directory, cd ~/.mod-cache refused and cd ~ allowed, under the Bash tool and under PowerShell -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
     if (-not $ok) { $failures++ }
-    # A /mnt path the shared reading declines, as one with a line break, keeps its /mnt: with the
-    # root at <drive>:\c\..., the path with /mnt taken off and read as written would be the cache.
+    # A /mnt path the shared reading declines keeps its /mnt: one with a line break, with the root
+    # at <drive>:\c\..., and /mnt/cd/..., just outside the match, with the root at <drive>:\cd\...;
+    # with /mnt taken off, each read as written would be the cache.
     $n++
     if ($IsWindows) {
         $atC = "$($fixture.Substring(0, 2))\c\refuse-cd-selftest"
-        $broken = "cd `"/mnt/c/refuse-cd-selftest/a`n/../.mod-cache`""
-        $ok = -not (Test-EntersCache -Command $broken -Cwd $atC -Root $atC -GitBash)
-        Write-Host ("self-test {0}/{1}: with the root at {2}, cd /mnt/c/refuse-cd-selftest/a<line break>/../.mod-cache allowed, read with its /mnt -- {3}" -f $n, $total, $atC, $(if ($ok) { 'ok' } else { 'FAILED' }))
+        $atCd = "$($fixture.Substring(0, 2))\cd\refuse-cd-selftest"
+        $ok = -not (Test-EntersCache -Command "cd `"/mnt/c/refuse-cd-selftest/a`n/../.mod-cache`"" -Cwd $atC -Root $atC -GitBash) -and
+            -not (Test-EntersCache -Command 'cd /mnt/cd/refuse-cd-selftest/.mod-cache' -Cwd $atCd -Root $atCd -GitBash)
+        Write-Host ("self-test {0}/{1}: with the root at {2}, cd /mnt/c/refuse-cd-selftest/a<line break>/../.mod-cache allowed, and with it at {3}, cd /mnt/cd/refuse-cd-selftest/.mod-cache, each read with its /mnt -- {4}" -f $n, $total, $atC, $atCd, $(if ($ok) { 'ok' } else { 'FAILED' }))
         if (-not $ok) { $failures++ }
     }
     else {
         $skipped++
-        Write-Host ("self-test {0}/{1}: a /mnt/c/... path with a line break in it -- skipped: a Windows way of writing a path, not run off Windows" -f $n, $total)
+        Write-Host ("self-test {0}/{1}: a /mnt/c/... path with a line break in it, and /mnt/cd/... -- skipped: a Windows way of writing a path, not run off Windows" -f $n, $total)
     }
     # hook-matcher.ps1, which holds ConvertFrom-GitBashPath, not beside the script: a call is let
     # through and said to be NOT checked, on stderr with exit 1 as for a call it cannot read, and
