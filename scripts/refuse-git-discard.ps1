@@ -620,7 +620,8 @@ if ($SelfTest) {
             @("false && (cd '$clean'; ls); git restore a.txt", $repo, 'Bash', 'refused', ''),
             @("pushd '$clean'; pushd '$repo'; popd; git restore a.txt", $temp, 'Bash', 'through', ''),
             @("popd; git restore a.txt", $repo, 'Bash', 'unchecked', '`popd` has no `pushd` before it'),
-            @("Pop-Location; git restore a.txt", $repo, 'PowerShell', 'unchecked', '`Pop-Location` has no `Push-Location` before it')
+            @("Pop-Location; git restore a.txt", $repo, 'PowerShell', 'unchecked', '`Pop-Location` has no `Push-Location` before it'),
+            @("Push-Location '$clean'; Pop-Location; git restore a.txt", $repo, 'Bash', 'unchecked', '`Pop-Location` is no Git Bash command')
         )
         foreach ($m in $moves) {
             $got = Get-GitRefusal $m[0] $m[1] -GitBash:($m[2] -ceq 'Bash')
