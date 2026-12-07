@@ -30,10 +30,11 @@ A run with `-Fragment`, below, checks the first three alone.
    trulsjo/grado-factorio-tools's PR #522 held a U+FEFF in its Commits line until a reviewer read
    it closely. Allowed are U+200D, the joiner inside an emoji, only between two characters outside
    ASCII, and U+FE0F, the variation selector in ♻️, which is no Cf. U+FEFF is refused as the first
-   character too: a body file saved with a byte-order mark passes, as the check takes the mark off
-   when it reads the file (Truls, 2026-12-06, on #563). A tag character, as U+E0067, is refused,
-   but for the tags of a subdivision flag after U+1F3F4, as in England's flag. The failure names
-   the line, the column and the code point.
+   character too (Truls, 2026-12-06, on #563), and a body file that opens with a byte-order mark
+   fails, the mark named at line 1, column 1: the check takes the mark off when it reads the file,
+   but whether gh sends it is not shown (Truls, 2026-12-07, PR #567's review, K). A tag character,
+   as U+E0067, is refused, but for the tags of a subdivision flag after U+1F3F4, as in England's
+   flag. The failure names the line, the column and the code point.
 4. **The `mattpocock-skills:pr` template's three headings**, `## Summary`, `## Evidence` and
    `## Merge Danger`, stand once each and in that order. Other sections may stand before, between
    and after them.
