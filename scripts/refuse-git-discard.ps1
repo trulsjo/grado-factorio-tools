@@ -112,7 +112,8 @@
     Bash tool and pwsh under the PowerShell tool, each listing the ignored file; a dirty tree whose
     path holds a non-ASCII
     character, the hook started in a console of its own, refused under either tool and named as
-    spelled; a stash with a redirection refused; a form inside a compound
+    spelled, and refused from a console it shares, the call piped in, leaving that console's code
+    pages as they were; a stash with a redirection refused; a form inside a compound
     found; `git -C` and a `cd` moving where the tree is read, and on Windows each with a Git Bash
     path, `/c/...`, refused under the Bash tool and NOT checked under another, which elsewhere is
     named as skipped; each move Git Bash has no command for, from the dirty tree to the clean one,
@@ -210,10 +211,18 @@ function Get-GitRisk {
 # with -Ignored, whether a file is ignored; $null where git cannot say, as outside a repository.
 function Get-TreeState {
     param([string] $Dir, [switch] $Ignored)
-    $top = git -C $Dir rev-parse --show-toplevel 2>$null
-    if ($LASTEXITCODE) { return $null }
-    $lines = @(git -C $Dir status --porcelain=v1 --untracked-files=normal @(if ($Ignored) { '--ignored' }) 2>$null)
-    if ($LASTEXITCODE) { return $null }
+    # Git prints UTF-8, and the listing's quoting reads the top's characters (PR #575's review,
+    # finding P). Set for these calls alone and put back: it sets the code page of a console the
+    # hook may share with its caller (finding T).
+    $was = [Console]::OutputEncoding
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+    try {
+        $top = git -C $Dir rev-parse --show-toplevel 2>$null
+        if ($LASTEXITCODE) { return $null }
+        $lines = @(git -C $Dir status --porcelain=v1 --untracked-files=normal @(if ($Ignored) { '--ignored' }) 2>$null)
+        if ($LASTEXITCODE) { return $null }
+    }
+    finally { [Console]::OutputEncoding = $was }
     @{ Top = $top; Dirty = [bool] ($lines | Where-Object { $_ -notlike '`?`? *' -and $_ -notlike '!! *' })
         Untracked = [bool] ($lines | Where-Object { $_ -like '`?`? *' }); Ignored = [bool] ($lines | Where-Object { $_ -like '!! *' }) }
 }
@@ -616,6 +625,26 @@ if ($SelfTest) {
             @{ Ok = $said.Code -eq 2 -and $said.Text -match "uncommitted work in [^\r\n]*/caf$([char] 0xE9):"; Said = "$($tool): $($said.Code) $($said.Text)" }
         }
         & $check 'on a dirty tree whose path holds a non-ASCII character, `git restore` refused under the Bash tool and the PowerShell tool, the refusal naming the tree as it is spelled' (-not @($accented | Where-Object { -not $_.Ok })) (($accented | ForEach-Object { $_.Said }) -join ' | ')
+        # The hook leaves the code pages of a console it shares as it found them (finding T).
+        # .NET sets a console's code page only for a stream not redirected, so the hook runs as
+        # from a terminal, the call piped in and its output to the console: in a hidden console
+        # of its own, from a script that reads the pages before and after through a fresh pwsh.
+        $callFile = Join-Path $temp 'call.json'; $pagesFile = Join-Path $temp 'pages.txt'; $shared = Join-Path $temp 'shared.ps1'
+        [IO.File]::WriteAllText($callFile, (@{ tool_name = 'Bash'; cwd = $accent; tool_input = @{ command = 'git restore a.txt' } } | ConvertTo-Json -Compress))
+        [IO.File]::WriteAllText($shared, @"
+`$pages = { pwsh -NoProfile -Command '"in `$([Console]::InputEncoding.CodePage), out `$([Console]::OutputEncoding.CodePage)"' }
+`$before = & `$pages
+Get-Content -Raw -LiteralPath '$callFile' | pwsh -NoProfile -File '$PSCommandPath'
+`$code = `$LASTEXITCODE
+`$after = & `$pages
+[IO.File]::WriteAllText('$pagesFile', "`$code|`$before|`$after")
+"@)
+        $info = [Diagnostics.ProcessStartInfo]::new((Get-Command pwsh).Source)
+        foreach ($a in '-NoProfile', '-File', $shared) { $info.ArgumentList.Add($a) }
+        $info.UseShellExecute = $false; $info.CreateNoWindow = $true
+        $p = [Diagnostics.Process]::Start($info); $p.WaitForExit()
+        $sharedCode, $pagesBefore, $pagesAfter = ([IO.File]::ReadAllText($pagesFile)) -split '\|'
+        & $check 'the hook, run on that tree with the call piped in and its output to a console it shares, refuses and leaves the console''s input and output code pages as they were' ($sharedCode -eq '2' -and $pagesBefore -and $pagesBefore -eq $pagesAfter) "exit $sharedCode; before: $pagesBefore; after: $pagesAfter"
         $tools = Split-Path $PSScriptRoot -Parent
         $wRefused = & $wire $tools 'git switch other'
         $wPlain = & $wire $tools 'git status'
@@ -665,20 +694,26 @@ if ($SelfTest) {
     exit 0
 }
 
-if ($loadError) { Format-Unchecked "hook-matcher.ps1, beside this script, could not be loaded ($loadError)"; exit 0 }
+# Written in UTF-8, as the session reads it, through writers of their own: setting
+# [Console]::OutputEncoding would set the code page of a console the hook may share (finding T).
+$utf8 = [Text.UTF8Encoding]::new($false)
+$stdout = [IO.StreamWriter]::new([Console]::OpenStandardOutput(), $utf8)
+$stderr = [IO.StreamWriter]::new([Console]::OpenStandardError(), $utf8)
+$stdout.AutoFlush = $stderr.AutoFlush = $true
+if ($loadError) { $stdout.WriteLine((Format-Unchecked "hook-matcher.ps1, beside this script, could not be loaded ($loadError)")); exit 0 }
 try {
     # The session writes the call in UTF-8; read in the console's code page, as on Windows, a cwd
-    # with a non-ASCII character in it names no tree (PR #575's review, finding R). Git prints
-    # UTF-8 too, and the listing's quoting reads the top's characters (finding P).
-    [Console]::InputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-    $call = [Console]::In.ReadToEnd() | ConvertFrom-Json
+    # with a non-ASCII character in it names no tree (PR #575's review, finding R). Read through a
+    # reader of its own, not by setting [Console]::InputEncoding, which sets the code page of a
+    # console the hook may share with its caller, and leaves it so (finding T).
+    $call = [IO.StreamReader]::new([Console]::OpenStandardInput(), $utf8).ReadToEnd() | ConvertFrom-Json
     $command = if ($call -and $call.PSObject.Properties['tool_input'] -and $call.tool_input.PSObject.Properties['command']) { [string] $call.tool_input.command } else { '' }
     $cwd = if ($call -and $call.PSObject.Properties['cwd'] -and $call.cwd) { [IO.Path]::GetFullPath([string] $call.cwd) } else { (Get-Location).Path }
     $gitBash = $call -and $call.PSObject.Properties['tool_name'] -and [string] $call.tool_name -ceq 'Bash'
     $verdict = Get-GitRefusal -Command $command -Cwd $cwd -GitBash:$gitBash
 }
 catch { $verdict = @{ Unchecked = "the tool call could not be read ($($_.Exception.Message))" } }
-if ($verdict -and $verdict.ContainsKey('Unchecked')) { Format-Unchecked $verdict.Unchecked; exit 0 }
+if ($verdict -and $verdict.ContainsKey('Unchecked')) { $stdout.WriteLine((Format-Unchecked $verdict.Unchecked)); exit 0 }
 if ($verdict) {
     # A plain git add skips an ignored file, and a dry-run clean is refused too (#569). The
     # listing names the tree the clean runs in, which a `git -C` or a `cd` may have moved. It is
@@ -697,7 +732,7 @@ Then move or delete by name what should go: a plain git add skips ignored files.
     }
     else { $commit }
     $first = @($first) -join "`n"
-    [Console]::Error.WriteLine(@"
+    $stderr.WriteLine(@"
 Refused: $($verdict.Refuse)
 $first
 To read another revision without leaving this one: git show <rev>:<path>, git log -p,
