@@ -106,8 +106,9 @@
     and a dirty-tree restore the commit, `-fdx` with both the two, `-f -X` with both the listing
     alone, as with a `-x` after `--` or `>`, and each the line every refusal keeps; on a tree whose
     path holds an apostrophe, the listing run through sh under the Bash tool and pwsh under the
-    PowerShell tool, each listing the ignored file; a stash with a redirection refused; a form
-    inside a compound
+    PowerShell tool, each listing the ignored file; a dirty tree whose path holds a non-ASCII
+    character, the hook started in a console of its own, refused under either tool and named as
+    spelled; a stash with a redirection refused; a form inside a compound
     found; `git -C` and a `cd` moving where the tree is read, and on Windows each with a Git Bash
     path, `/c/...`, refused under the Bash tool and NOT checked under another, which elsewhere is
     named as skipped; each move Git Bash has no command for, from the dirty tree to the clean one,
@@ -560,6 +561,35 @@ if ($SelfTest) {
             @{ Tool = $tool; Ok = $out -match '!! x\.log'; Said = "$($tool): $listing -> $($out.Trim())" }
         }
         & $check 'on a tree whose path holds an apostrophe, the listing a `-fdx` refusal advises runs and lists the ignored file, through sh under the Bash tool and pwsh under the PowerShell tool' (-not @($listed | Where-Object { -not $_.Ok })) (($listed | ForEach-Object { $_.Said }) -join ' | ')
+        # The hook started as the session starts it: in a hidden console of its own, whose code
+        # page is the system's, not this one's; written to and read in UTF-8. Its stderr comes
+        # before its stdout.
+        $runApart = {
+            param($json)
+            $info = [Diagnostics.ProcessStartInfo]::new((Get-Command pwsh).Source)
+            foreach ($a in '-NoProfile', '-File', $PSCommandPath) { $info.ArgumentList.Add($a) }
+            $info.UseShellExecute = $false; $info.CreateNoWindow = $true
+            $info.RedirectStandardInput = $info.RedirectStandardOutput = $info.RedirectStandardError = $true
+            $info.StandardInputEncoding = $info.StandardOutputEncoding = $info.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)
+            $p = [Diagnostics.Process]::Start($info)
+            $err = $p.StandardError.ReadToEndAsync()
+            $p.StandardInput.Write($json); $p.StandardInput.Close()
+            $out = $p.StandardOutput.ReadToEnd()
+            $p.WaitForExit()
+            @{ Code = $p.ExitCode; Text = $err.Result + $out }
+        }
+        # A tree whose path holds a non-ASCII character, read as the session writes it, in UTF-8.
+        $accent = Join-Path $temp "caf$([char] 0xE9)"
+        New-Item -ItemType Directory -Path $accent | Out-Null
+        git -C $accent init --quiet; git -C $accent config user.email self-test@example.com; git -C $accent config user.name self-test
+        Set-Content -LiteralPath (Join-Path $accent 'a.txt') -Value 'one'
+        git -C $accent add -A; git -C $accent commit --quiet -m one
+        Set-Content -LiteralPath (Join-Path $accent 'a.txt') -Value 'two'
+        $accented = foreach ($tool in 'Bash', 'PowerShell') {
+            $said = & $runApart (@{ tool_name = $tool; cwd = $accent; tool_input = @{ command = 'git restore a.txt' } } | ConvertTo-Json -Compress)
+            @{ Ok = $said.Code -eq 2 -and $said.Text -match "uncommitted work in [^\r\n]*/caf$([char] 0xE9):"; Said = "$($tool): $($said.Code) $($said.Text)" }
+        }
+        & $check 'on a dirty tree whose path holds a non-ASCII character, `git restore` refused under the Bash tool and the PowerShell tool, the refusal naming the tree as it is spelled' (-not @($accented | Where-Object { -not $_.Ok })) (($accented | ForEach-Object { $_.Said }) -join ' | ')
         $tools = Split-Path $PSScriptRoot -Parent
         $wRefused = & $wire $tools 'git switch other'
         $wPlain = & $wire $tools 'git status'
@@ -611,6 +641,9 @@ if ($SelfTest) {
 
 if ($loadError) { Format-Unchecked "hook-matcher.ps1, beside this script, could not be loaded ($loadError)"; exit 0 }
 try {
+    # The session writes the call in UTF-8; read in the console's code page, as on Windows, a cwd
+    # with a non-ASCII character in it names no tree (PR #575's review, finding R).
+    [Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
     $call = [Console]::In.ReadToEnd() | ConvertFrom-Json
     $command = if ($call -and $call.PSObject.Properties['tool_input'] -and $call.tool_input.PSObject.Properties['command']) { [string] $call.tool_input.command } else { '' }
     $cwd = if ($call -and $call.PSObject.Properties['cwd'] -and $call.cwd) { [IO.Path]::GetFullPath([string] $call.cwd) } else { (Get-Location).Path }
