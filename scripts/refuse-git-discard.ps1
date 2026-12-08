@@ -113,8 +113,9 @@
     Bash tool and pwsh under the PowerShell tool, each listing the ignored file; a dirty tree whose
     path holds a non-ASCII
     character, the hook started in a console of its own, refused under either tool and named as
-    spelled, and refused from a console it shares, the call piped in, leaving that console's code
-    pages as they were; a stash with a redirection refused; a form inside a compound
+    spelled, and refused from a console it shares, set to 437 and the call piped in, leaving that
+    console at 437, on Windows, where alone a console has code pages; a stash with a redirection
+    refused; a form inside a compound
     found; `git -C` and a `cd` moving where the tree is read, and on Windows each with a Git Bash
     path, `/c/...`, refused under the Bash tool and NOT checked under another, which elsewhere is
     named as skipped; each move Git Bash has no command for, from the dirty tree to the clean one,
@@ -635,9 +636,13 @@ if ($SelfTest) {
         # .NET sets a console's code page only for a stream not redirected, so the hook runs as
         # from a terminal, the call piped in and its output to the console: in a hidden console
         # of its own, from a script that reads the pages before and after through a fresh pwsh.
-        $callFile = Join-Path $temp 'call.json'; $pagesFile = Join-Path $temp 'pages.txt'; $shared = Join-Path $temp 'shared.ps1'
-        [IO.File]::WriteAllText($callFile, (@{ tool_name = 'Bash'; cwd = $accent; tool_input = @{ command = 'git restore a.txt' } } | ConvertTo-Json -Compress))
-        [IO.File]::WriteAllText($shared, @"
+        # The script sets that console to 437 first, and the case wants 437 before: a console
+        # already at UTF-8, 65001, could not show a change. Only Windows has code pages.
+        if ($IsWindows) {
+            $callFile = Join-Path $temp 'call.json'; $pagesFile = Join-Path $temp 'pages.txt'; $shared = Join-Path $temp 'shared.ps1'
+            [IO.File]::WriteAllText($callFile, (@{ tool_name = 'Bash'; cwd = $accent; tool_input = @{ command = 'git restore a.txt' } } | ConvertTo-Json -Compress))
+            [IO.File]::WriteAllText($shared, @"
+cmd /c chcp 437 | Out-Null
 `$pages = { pwsh -NoProfile -Command '"in `$([Console]::InputEncoding.CodePage), out `$([Console]::OutputEncoding.CodePage)"' }
 `$before = & `$pages
 Get-Content -Raw -LiteralPath '$callFile' | pwsh -NoProfile -File '$PSCommandPath'
@@ -645,12 +650,14 @@ Get-Content -Raw -LiteralPath '$callFile' | pwsh -NoProfile -File '$PSCommandPat
 `$after = & `$pages
 [IO.File]::WriteAllText('$pagesFile', "`$code|`$before|`$after")
 "@)
-        $info = [Diagnostics.ProcessStartInfo]::new((Get-Command pwsh).Source)
-        foreach ($a in '-NoProfile', '-File', $shared) { $info.ArgumentList.Add($a) }
-        $info.UseShellExecute = $false; $info.CreateNoWindow = $true
-        $p = [Diagnostics.Process]::Start($info); $p.WaitForExit()
-        $sharedCode, $pagesBefore, $pagesAfter = ([IO.File]::ReadAllText($pagesFile)) -split '\|'
-        & $check 'the hook, run on that tree with the call piped in and its output to a console it shares, refuses and leaves the console''s input and output code pages as they were' ($sharedCode -eq '2' -and $pagesBefore -and $pagesBefore -eq $pagesAfter) "exit $sharedCode; before: $pagesBefore; after: $pagesAfter"
+            $info = [Diagnostics.ProcessStartInfo]::new((Get-Command pwsh).Source)
+            foreach ($a in '-NoProfile', '-File', $shared) { $info.ArgumentList.Add($a) }
+            $info.UseShellExecute = $false; $info.CreateNoWindow = $true
+            $p = [Diagnostics.Process]::Start($info); $p.WaitForExit()
+            $sharedCode, $pagesBefore, $pagesAfter = ([IO.File]::ReadAllText($pagesFile)) -split '\|'
+            & $check 'the hook, run on that tree with the call piped in and its output to a console it shares, set to 437, refuses and leaves the console''s input and output code pages at 437' ($sharedCode -eq '2' -and $pagesBefore -eq 'in 437, out 437' -and $pagesBefore -eq $pagesAfter) "exit $sharedCode; before: $pagesBefore; after: $pagesAfter"
+        }
+        else { & $check 'the hook leaving a shared console''s code pages as it found them: skipped, a console has code pages on Windows only' $true '' }
         $tools = Split-Path $PSScriptRoot -Parent
         $wRefused = & $wire $tools 'git switch other'
         $wPlain = & $wire $tools 'git status'
