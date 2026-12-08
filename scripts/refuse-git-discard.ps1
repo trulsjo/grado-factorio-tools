@@ -60,9 +60,9 @@
     `git -C '<top>' status --ignored --short --untracked-files=normal`, the top of the tree the
     clean runs in, which names each file or directory, `!!` the ignored ones, even where
     `status.showUntrackedFiles` is `no`; then to move or delete by name what should go (#569).
-    Where untracked files are there too, it says to commit as well; where they are all it found,
-    it says only that. It does not name `git clean -n`, which is
-    refused as any clean is (Truls, 2026-12-07, on #569).
+    Where untracked files are there too and the clean has `-x`, which deletes them, it says to
+    commit as well (a `-X` clean leaves them); where they are all it found, it says only that.
+    It does not name `git clean -n`, which is refused as any clean is (Truls, 2026-12-07, on #569).
     A git call in a compound, after `&&`, `||`, `;`, `|`, `&` or a newline, or
     inside parentheses or braces, is found, and so is one after the assignments that lead a command,
     as `MSYS_NO_PATHCONV=1 git ...`; a `x=y` word later in the call is an argument.
@@ -100,8 +100,9 @@
     `git clean` refused with an untracked file and let through without, and with `-x` or `-X`
     refused with an ignored file alone; run as the script, `-fdx` and `-f -X` with an ignored file
     advise the `git status --ignored` listing, `-fdx` with an untracked file alone, a plain clean
-    and a dirty-tree restore the commit, `-fdx` with both the two, and each the line every refusal
-    keeps; a stash with a redirection refused; a form inside a compound
+    and a dirty-tree restore the commit, `-fdx` with both the two, `-f -X` with both the listing
+    alone, and each the line every refusal keeps; a stash with a redirection refused; a form inside
+    a compound
     found; `git -C` and a `cd` moving where the tree is read, and on Windows each with a Git Bash
     path, `/c/...`, refused under the Bash tool and NOT checked under another, which elsewhere is
     named as skipped; each move Git Bash has no command for, from the dirty tree to the clean one,
@@ -274,7 +275,9 @@ function Get-GitRefusal {
         $tree = Get-TreeState $at -Ignored:($risk -eq 'ignored')
         if (-not $tree) { return @{ Unchecked = "git could not read a working tree at $at for ``$call``" } }
         if ($risk -eq 'ignored' -and ($tree.Untracked -or $tree.Ignored)) {
-            return @{ Refuse = "``$call`` would delete the untracked and ignored files in $($tree.Top), which are what it deletes."; Ignored = $tree.Ignored; Untracked = $tree.Untracked; Top = $tree.Top }
+            # Only -x deletes the untracked files as well; -X leaves them, so it owes no commit.
+            $deletesUntracked = [bool] (@($s | Select-Object -Skip ($i + 1)) -cmatch '^-[^-]*x')
+            return @{ Refuse = "``$call`` would delete the untracked and ignored files in $($tree.Top), which are what it deletes."; Ignored = $tree.Ignored; Untracked = $tree.Untracked -and $deletesUntracked; Top = $tree.Top }
         }
         if ($risk -eq 'dirty' -and $tree.Dirty) {
             return @{ Refuse = "``$call`` would discard, overwrite or hide uncommitted work in $($tree.Top): a tracked file there has changed, staged or not." }
@@ -485,18 +488,22 @@ if ($SelfTest) {
         # followed by the line every refusal keeps.
         Set-Content -LiteralPath (Join-Path $repo 'sub/kept.log') -Value 'kept'
         $bigXRun = & $run (@{ tool_name = 'Bash'; cwd = $repo; tool_input = @{ command = 'git clean -f -X' } } | ConvertTo-Json -Compress)
-        Remove-Item -LiteralPath (Join-Path $repo 'sub/kept.log')
+        # -X leaves an untracked file, so with both there it owes no commit.
+        Set-Content -LiteralPath (Join-Path $repo 'sub/new.txt') -Value 'new'
+        $bigXBothRun = & $run (@{ tool_name = 'Bash'; cwd = $repo; tool_input = @{ command = 'git clean -f -X' } } | ConvertTo-Json -Compress)
+        Remove-Item -LiteralPath (Join-Path $repo 'sub/kept.log'), (Join-Path $repo 'sub/new.txt')
         & $dirty
         $restoreRun = & $run (@{ tool_name = 'Bash'; cwd = $repo; tool_input = @{ command = 'git restore a.txt' } } | ConvertTo-Json -Compress)
         & $tidy
         $revision = '\r?\nTo read another revision without leaving this one: git show '
         $commitLine = 'Commit the work first, in a call of its own: the tree is read before this command runs\.'
         $kept = @(
-            @('-f -X, an ignored file', $bigXRun, "$listAdvice$revision"), @('-fdx, an ignored file', $ignoredRun, "$listAdvice$revision"),
+            @('-f -X, an ignored file', $bigXRun, "$listAdvice$revision"), @('-f -X, both', $bigXBothRun, "$listAdvice$revision"),
+            @('-fdx, an ignored file', $ignoredRun, "$listAdvice$revision"),
             @('-fdx, both', $bothRun, "$listAdvice\r?\n$commitLine$revision"), @('-fdx, untracked alone', $aloneRun, "$commitLine$revision"),
             @('-fd', $untrackedRun, "$commitLine$revision"), @('restore, dirty', $restoreRun, "$commitLine$revision"))
-        $missed = @($kept | Where-Object { $_[1].Code -ne 2 -or $_[1].Text -notmatch $_[2] -or ($_[0] -like 'restore*' -and $_[1].Text -match 'status --ignored') })
-        & $check 'run on `git clean -f -X` with an ignored file: the listing; on a dirty-tree `git restore`: the commit advice; each clean''s advice and the restore''s followed by "To read another revision"' ($missed.Count -eq 0) (($missed | ForEach-Object { "$($_[0]): $($_[1].Code) $($_[1].Text)" }) -join ' | ')
+        $missed = @($kept | Where-Object { $_[1].Code -ne 2 -or $_[1].Text -notmatch $_[2] -or ($_[0] -like 'restore*' -and $_[1].Text -match 'status --ignored') -or ($_[0] -like '-f -X*' -and $_[1].Text -match $commitAdvice) })
+        & $check 'run on `git clean -f -X` with an ignored file, and with an untracked one too: the listing and no commit; on a dirty-tree `git restore`: the commit advice; each clean''s advice and the restore''s followed by "To read another revision"' ($missed.Count -eq 0) (($missed | ForEach-Object { "$($_[0]): $($_[1].Code) $($_[1].Text)" }) -join ' | ')
         # A copy with no hook-matcher.ps1 beside it fails open loudly too, on a call it would
         # refuse (#529's pull request).
         $alone = New-Item -ItemType Directory -Path (Join-Path $temp 'alone')
