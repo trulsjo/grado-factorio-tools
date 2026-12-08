@@ -51,17 +51,17 @@
     move Git Bash has no command for, `Set-Location`, `sl`, `Push-Location` or `chdir`, fails there,
     so a git call after it that this would judge is NOT checked (Truls, 2026-12-07, PR #564's
     review, finding J), until a `cd` or `pushd` to a whole path says where the session stands, or
-    unless the call's `git -C` names a whole path; a relative one after the lost move is NOT checked
-    too (finding N). The tree is read as it stands before the command runs, so
+    unless the call's `git -C` names a whole path; a relative one after the lost move is NOT
+    checked too (finding N). The tree is read as it stands before the command runs, so
     `git commit -am x && git switch main` on a dirty tree is refused: the commit goes in a call of
     its own, and the switch in the next. Every refusal says so, whatever the command holds (Truls,
     2026-12-06, on #531), but that of a clean with `-x` or `-X`: a commit cannot hold an ignored
     file, so it says to list the files with `git status --ignored --short`, then move or delete by
     name what should go, whatever it found there (#569). It does not name `git clean -n`, which is
-    refused as any clean is (Truls, 2026-12-07, on #569). A git call in a compound, after `&&`,
-    `||`, `;`, `|`, `&` or a newline, or inside parentheses or braces, is found, and so is one after
-    the assignments that lead a command, as `MSYS_NO_PATHCONV=1 git ...`; a `x=y` word later in the
-    call is an argument.
+    refused as any clean is (Truls, 2026-12-07, on #569).
+    A git call in a compound, after `&&`, `||`, `;`, `|`, `&` or a newline, or
+    inside parentheses or braces, is found, and so is one after the assignments that lead a command,
+    as `MSYS_NO_PATHCONV=1 git ...`; a `x=y` word later in the call is an argument.
 
     IT FAILS OPEN, LOUDLY (Truls's ruling). Where it cannot tell, it lets the command run and
     prints, on stdout, JSON whose additionalContext tells the agent the command was NOT checked: a
@@ -95,22 +95,22 @@
     staged-only change counted as dirty; each let-through form let through on a dirty tree;
     `git clean` refused with an untracked file and let through without, and with `-x` or `-X`
     refused with an ignored file alone, run as the script, its advice `git status --ignored`, and a
-    plain clean's the commit; a stash with a redirection refused; a form inside a compound found;
-    `git -C` and a `cd` moving where the tree is read, and on Windows each with a Git Bash path,
-    `/c/...`, refused under the Bash tool and NOT checked under another, which elsewhere is named as
-    skipped; each move Git Bash has no command for, from the dirty tree to the clean one, NOT
-    checked under the Bash tool, `Set-Location` let through under another and `cd` under the Bash
-    tool, and one with no git call after it let through; after such a move, a `git -C`, `cd` or
-    `pushd` to the dirty tree by its whole path refused, and by a relative one NOT checked; a call
-    that holds no command, one outside a repository, one with `--git-dir` and one with an unpaired
-    quote let through with the NOT-checked message; the script run on a Git Bash path to the dirty
-    tree, exit 2 under the Bash tool, and exit 0 with the NOT-checked JSON under the PowerShell
-    tool, where the call names no tool and where it names `bash`, on Windows. Then the first
-    example's command, run through sh, refuses with exit 2 and a reason, and where the project holds
-    no hook script exits 0 and prints JSON that names the missing path to the agent. Then the
-    command -Settings wires, found by this script's name: it refuses with exit 2 and passes a plain
-    command, and the matchers of the entries that run it start it for the Bash tool and for the
-    PowerShell tool. Needs git, and sh: the one on the path, or the one Git for Windows ships.
+    plain clean's the commit; a stash with a redirection refused; a form inside a compound
+    found; `git -C` and a `cd` moving where the tree is read, and on Windows each with a Git Bash
+    path, `/c/...`, refused under the Bash tool and NOT checked under another, which elsewhere is
+    named as skipped; each move Git Bash has no command for, from the dirty tree to the clean one,
+    NOT checked under the Bash tool, `Set-Location` let through under another and `cd` under the
+    Bash tool, and one with no git call after it let through; after such a move, a `git -C`, `cd`
+    or `pushd` to the dirty tree by its whole path refused, and by a relative one NOT checked; a
+    call that holds no command, one outside a repository, one with `--git-dir` and one with an
+    unpaired quote let through with the NOT-checked message; the script run on a Git Bash path to
+    the dirty tree, exit 2 under the Bash tool, and exit 0 with the NOT-checked JSON under the
+    PowerShell tool, where the call names no tool and where it names `bash`, on Windows. Then the
+    first example's command, run through sh, refuses with exit 2 and a reason, and where the
+    project holds no hook script exits 0 and prints JSON that names the missing path to the agent.
+    Then the command -Settings wires, found by this script's name: it refuses with exit 2 and passes
+    a plain command, and the matchers of the entries that run it start it for the Bash tool and for
+    the PowerShell tool. Needs git, and sh: the one on the path, or the one Git for Windows ships.
 
 .PARAMETER Settings
     With -SelfTest: the .claude/settings.json whose PreToolUse command naming this script the wired
