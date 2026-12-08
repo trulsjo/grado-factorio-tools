@@ -58,8 +58,10 @@
     2026-12-06, on #531), but that of a clean with `-x` or `-X` where a file is ignored: a plain
     `git add` skips ignored files, so it says to list the files with
     `git -C '<top>' status --ignored --short --untracked-files=normal`, the top of the tree the
-    clean runs in, which names each file or directory, `!!` the ignored ones, even where
-    `status.showUntrackedFiles` is `no`; then to move or delete by name what should go (#569).
+    clean runs in, quoted for the shell the call came from (an apostrophe in it written `'\''`
+    under the Bash tool and `''` under another), which names each file or directory, `!!` the
+    ignored ones, even where `status.showUntrackedFiles` is `no`; then to move or delete by name
+    what should go (#569).
     Where untracked files are there too and the clean has `-x`, which deletes them, it says to
     commit as well (a `-X` clean leaves them); where they are all it found, it says only that.
     It does not name `git clean -n`, which is refused as any clean is (Truls, 2026-12-07, on #569).
@@ -101,8 +103,9 @@
     refused with an ignored file alone; run as the script, `-fdx` and `-f -X` with an ignored file
     advise the `git status --ignored` listing, `-fdx` with an untracked file alone, a plain clean
     and a dirty-tree restore the commit, `-fdx` with both the two, `-f -X` with both the listing
-    alone, and each the line every refusal keeps; a stash with a redirection refused; a form inside
-    a compound
+    alone, and each the line every refusal keeps; on a tree whose path holds an apostrophe, the
+    listing run through sh under the Bash tool and pwsh under the PowerShell tool, each listing the
+    ignored file; a stash with a redirection refused; a form inside a compound
     found; `git -C` and a `cd` moving where the tree is read, and on Windows each with a Git Bash
     path, `/c/...`, refused under the Bash tool and NOT checked under another, which elsewhere is
     named as skipped; each move Git Bash has no command for, from the dirty tree to the clean one,
@@ -530,6 +533,21 @@ if ($SelfTest) {
             $text = (@{ cwd = $repo; tool_input = @{ command = $command } } | ConvertTo-Json -Compress) | & $sh -c $line 2>&1 | Out-String
             @{ Code = $LASTEXITCODE; Text = $text }
         }
+        # The listing on a tree whose path holds an apostrophe, run as each tool's shell would run
+        # it: sh under the Bash tool, pwsh under the PowerShell tool. Each must list the file.
+        $apos = Join-Path $temp "it's"
+        New-Item -ItemType Directory -Path $apos | Out-Null
+        git -C $apos init --quiet; git -C $apos config user.email self-test@example.com; git -C $apos config user.name self-test
+        Set-Content -LiteralPath (Join-Path $apos '.gitignore') -Value '*.log'
+        git -C $apos add -A; git -C $apos commit --quiet -m one
+        Set-Content -LiteralPath (Join-Path $apos 'x.log') -Value 'log'
+        $listed = foreach ($tool in 'Bash', 'PowerShell') {
+            $said = (& $run (@{ tool_name = $tool; cwd = $apos; tool_input = @{ command = 'git clean -fdx' } } | ConvertTo-Json -Compress)).Text
+            $listing = [regex]::Match($said, 'in a call of its own: (git -C .*? --untracked-files=normal) names').Groups[1].Value
+            $out = if (-not $listing) { 'no listing' } elseif ($tool -eq 'Bash') { & $sh -c $listing 2>&1 | Out-String } else { pwsh -NoProfile -Command $listing 2>&1 | Out-String }
+            @{ Tool = $tool; Ok = $out -match '!! x\.log'; Said = "$($tool): $listing -> $($out.Trim())" }
+        }
+        & $check 'on a tree whose path holds an apostrophe, the listing a `-fdx` refusal advises runs and lists the ignored file, through sh under the Bash tool and pwsh under the PowerShell tool' (-not @($listed | Where-Object { -not $_.Ok })) (($listed | ForEach-Object { $_.Said }) -join ' | ')
         $tools = Split-Path $PSScriptRoot -Parent
         $wRefused = & $wire $tools 'git switch other'
         $wPlain = & $wire $tools 'git status'
@@ -594,9 +612,12 @@ if ($verdict) {
     # listing names the tree the clean runs in, which a `git -C` or a `cd` may have moved. It is
     # given only where a file is ignored; an untracked file a commit can hold keeps that advice.
     $commit = 'Commit the work first, in a call of its own: the tree is read before this command runs.'
+    # The top in single quotes, as the shell the call came from reads them: sh ends the quote at an
+    # apostrophe, so it is written '\'' there; pwsh takes '' inside the quotes.
+    $top = if ($gitBash) { $verdict['Top'] -replace "'", "'\''" } else { $verdict['Top'] -replace "'", "''" }
     $first = if ($verdict['Ignored']) {
         @"
-List them first, in a call of its own: git -C '$($verdict.Top)' status --ignored --short --untracked-files=normal names each file or directory, !! the ignored ones.
+List them first, in a call of its own: git -C '$top' status --ignored --short --untracked-files=normal names each file or directory, !! the ignored ones.
 Then move or delete by name what should go: a plain git add skips ignored files.
 "@
         if ($verdict['Untracked']) { $commit }
