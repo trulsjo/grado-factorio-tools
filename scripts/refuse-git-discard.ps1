@@ -218,8 +218,9 @@ function Get-TreeState {
 
 # What to do with $Command run from $Cwd: @{ Refuse = <reason> }, @{ Unchecked = <why> }, or $null
 # to let it through in silence. The refusal of a clean with -x or -X holds three keys more, which
-# pick its advice: Ignored and Untracked, whether the tree holds a file of each, and Top, the
-# tree's top for the listing (#569). -GitBash where Git Bash runs it, the Bash tool: only there is
+# pick its advice: Ignored, whether the tree holds an ignored file; Untracked, whether it holds an
+# untracked file the clean deletes, as a -x clean does; and Top, the tree's top for the listing
+# (#569). -GitBash where Git Bash runs it, the Bash tool: only there is
 # `/c/...` a path to `C:/...`.
 function Get-GitRefusal {
     param([AllowEmptyString()] [string] $Command, [string] $Cwd, [switch] $GitBash)
