@@ -55,8 +55,8 @@
     checked too (finding N). The tree is read as it stands before the command runs, so
     `git commit -am x && git switch main` on a dirty tree is refused: the commit goes in a call of
     its own, and the switch in the next. Every refusal says so, whatever the command holds (Truls,
-    2026-12-06, on #531), but that of a clean with `-x` or `-X`: a commit cannot hold an ignored
-    file, so it says to list the files with `git status --ignored --short`, then move or delete by
+    2026-12-06, on #531), but that of a clean with `-x` or `-X`: a plain `git add` skips ignored
+    files, so it says to list the files with `git status --ignored --short`, then move or delete by
     name what should go, whatever it found there (#569). It does not name `git clean -n`, which is
     refused as any clean is (Truls, 2026-12-07, on #569).
     A git call in a compound, after `&&`, `||`, `;`, `|`, `&` or a newline, or
@@ -450,7 +450,7 @@ if ($SelfTest) {
             & $check 'run with a Git Bash path to the dirty tree: exit 2 under the Bash tool; exit 0 and the NOT-checked JSON under the PowerShell tool, where the call names no tool, and where it names `bash`' ($byTool[0].Code -eq 2 -and -not @($byTool | Select-Object -Skip 1 | Where-Object { $_.Code -ne 0 -or -not $_.Told })) (($byTool | ForEach-Object { "$($_.Tool): $($_.Code) $($_.Text)" }) -join ' | ')
         }
         else { & $check 'run with a Git Bash path, by tool: skipped, a Git Bash path is read as one on Windows only' $true '' }
-        # The advice each refusal of a clean gives (#569). A commit cannot hold an ignored file,
+        # The advice each refusal of a clean gives (#569). A plain git add skips an ignored file,
         # and a dry-run clean is refused too, so the refusal of a clean with -x or -X lists by
         # git status, then says to move or delete by name; a plain clean's keeps the commit.
         & $tidy
@@ -460,7 +460,7 @@ if ($SelfTest) {
         Set-Content -LiteralPath (Join-Path $repo 'sub/new.txt') -Value 'new'
         $untrackedRun = & $run (@{ tool_name = 'Bash'; cwd = $repo; tool_input = @{ command = 'git clean -fd' } } | ConvertTo-Json -Compress)
         Remove-Item -LiteralPath (Join-Path $repo 'sub/new.txt')
-        $listAdvice = 'List them first, in a call of its own: git status --ignored --short names each one\.\r?\nThen move or delete by name what should go: a commit cannot hold an ignored file\.'
+        $listAdvice = 'List them first, in a call of its own: git status --ignored --short names each one\.\r?\nThen move or delete by name what should go: a plain git add skips ignored files\.'
         $commitAdvice = 'Commit the work first, in a call of its own'
         & $check 'run on `git clean -fdx` with an ignored file: exit 2 and git status --ignored as the advice, not a commit; on `git clean -fd` with an untracked file: exit 2 and the commit advice' ($ignoredRun.Code -eq 2 -and $ignoredRun.Text -match $listAdvice -and $ignoredRun.Text -notmatch $commitAdvice -and $untrackedRun.Code -eq 2 -and $untrackedRun.Text -match $commitAdvice -and $untrackedRun.Text -notmatch 'git status --ignored') "-fdx: $($ignoredRun.Code) $($ignoredRun.Text) | -fd: $($untrackedRun.Code) $($untrackedRun.Text)"
         # A copy with no hook-matcher.ps1 beside it fails open loudly too, on a call it would
@@ -548,11 +548,11 @@ try {
 catch { $verdict = @{ Unchecked = "the tool call could not be read ($($_.Exception.Message))" } }
 if ($verdict -and $verdict.ContainsKey('Unchecked')) { Format-Unchecked $verdict.Unchecked; exit 0 }
 if ($verdict) {
-    # A commit cannot hold an ignored file, and a dry-run clean is refused too (#569).
+    # A plain git add skips an ignored file, and a dry-run clean is refused too (#569).
     $first = if ($verdict.ContainsKey('Ignored')) {
         @'
 List them first, in a call of its own: git status --ignored --short names each one.
-Then move or delete by name what should go: a commit cannot hold an ignored file.
+Then move or delete by name what should go: a plain git add skips ignored files.
 '@
     }
     else { 'Commit the work first, in a call of its own: the tree is read before this command runs.' }
