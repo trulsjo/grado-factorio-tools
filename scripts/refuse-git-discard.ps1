@@ -107,7 +107,8 @@
     advise the `git status --ignored` listing, `-fdx` with an untracked file alone, a plain clean
     and a dirty-tree restore the commit, `-fdx` with both the two, `-f -X` with both the listing
     alone, as with a `-x` after `--` or `>` or in an exclude pattern, and with an `x` before the
-    `e` of `-fxe` the two, and each the line every refusal keeps; on a tree whose
+    `e` of `-fxe`, or a `-x` after an exclude pattern spelled `--`, the two, and each the line every
+    refusal keeps; on a tree whose
     path holds an apostrophe, and on one that holds U+2019, the listing run through sh under the
     Bash tool and pwsh under the PowerShell tool, each listing the ignored file; a dirty tree whose
     path holds a non-ASCII
@@ -298,12 +299,12 @@ function Get-GitRefusal {
             # Only -x deletes the untracked files as well; -X leaves them, so it owes no commit.
             # A redirection's target or a pathspec after `--` spelled `-x` is no option (PR #575's
             # review, finding O). Nor is -e's pattern: the letters after an `e` in a cluster, or the
-            # word after one that ends in `e`, or after `--exclude` (finding S).
+            # word after one that ends in `e`, or after `--exclude` (finding S). The options end at
+            # a `--` that is no such pattern: `-e --` excludes `--` (finding U).
             $options = @(Remove-Redirection @($s | Select-Object -Skip ($i + 1)))
-            $end = [Array]::IndexOf($options, '--')
-            if ($end -ge 0) { $options = @($options | Select-Object -First $end) }
             $deletesUntracked = $false
             for ($k = 0; $k -lt $options.Count; $k++) {
+                if ($options[$k] -ceq '--') { break }
                 if ($options[$k] -ceq '--exclude') { $k++; continue }
                 if ($options[$k] -cnotmatch '^-[^-]') { continue }
                 $cluster = @($options[$k].Substring(1) -csplit 'e', 2)
@@ -534,6 +535,10 @@ if ($SelfTest) {
             , @("-f -X as $form, both", (& $run (@{ tool_name = 'Bash'; cwd = $repo; tool_input = @{ command = "git clean $form" } } | ConvertTo-Json -Compress)))
         }
         $xBeforeERun = & $run (@{ tool_name = 'Bash'; cwd = $repo; tool_input = @{ command = 'git clean -fxe keep' } } | ConvertTo-Json -Compress)
+        # A pattern spelled `--` ends no options: the `-x` after it is the option.
+        $dashPatternRuns = foreach ($form in '-f -X -e -- -x', '-fXe -- -x') {
+            , @("pattern -- in $form, both", (& $run (@{ tool_name = 'Bash'; cwd = $repo; tool_input = @{ command = "git clean $form" } } | ConvertTo-Json -Compress)))
+        }
         Remove-Item -LiteralPath (Join-Path $repo 'sub/kept.log'), (Join-Path $repo 'sub/new.txt')
         & $dirty
         $restoreRun = & $run (@{ tool_name = 'Bash'; cwd = $repo; tool_input = @{ command = 'git restore a.txt' } } | ConvertTo-Json -Compress)
@@ -547,12 +552,13 @@ if ($SelfTest) {
             @($excludeRuns[2] + "$listAdvice$revision"), @($excludeRuns[3] + "$listAdvice$revision"),
             @($excludeRuns[4] + "$listAdvice$revision"),
             @('-fxe keep, both', $xBeforeERun, "$listAdvice\r?\n$commitLine$revision"),
+            @($dashPatternRuns[0] + "$listAdvice\r?\n$commitLine$revision"), @($dashPatternRuns[1] + "$listAdvice\r?\n$commitLine$revision"),
             @('-fdx, an ignored file', $ignoredRun, "$listAdvice$revision"),
             @('-fdx, both', $bothRun, "$listAdvice\r?\n$commitLine$revision"), @('-fdx, untracked alone', $aloneRun, "$commitLine$revision"),
             @('-fd', $untrackedRun, "$commitLine$revision"), @('restore, dirty', $restoreRun, "$commitLine$revision"))
         # Each advice stands straight after the reason line, so nothing can come before it.
         $missed = @($kept | Where-Object { $_[1].Code -ne 2 -or $_[1].Text -notmatch "Refused: [^\r\n]*\r?\n$($_[2])" -or ($_[0] -like 'restore*' -and $_[1].Text -match 'status --ignored') -or ($_[0] -like '-f -X*' -and $_[1].Text -match $commitAdvice) })
-        & $check 'run on `git clean -f -X` with an ignored file, and with an untracked one too, also with `-x` after `--` or `>` or in each form of exclude pattern: the listing and no commit; with `-fxe keep` and both: the listing, then the commit; on a dirty-tree `git restore`: the commit advice; each clean''s advice and the restore''s followed by "To read another revision"' ($missed.Count -eq 0) (($missed | ForEach-Object { "$($_[0]): $($_[1].Code) $($_[1].Text)" }) -join ' | ')
+        & $check 'run on `git clean -f -X` with an ignored file, and with an untracked one too, also with `-x` after `--` or `>` or in each form of exclude pattern: the listing and no commit; with `-fxe keep`, or a `-x` after a pattern spelled `--`, and both: the listing, then the commit; on a dirty-tree `git restore`: the commit advice; each clean''s advice and the restore''s followed by "To read another revision"' ($missed.Count -eq 0) (($missed | ForEach-Object { "$($_[0]): $($_[1].Code) $($_[1].Text)" }) -join ' | ')
         # A copy with no hook-matcher.ps1 beside it fails open loudly too, on a call it would
         # refuse (#529's pull request).
         $alone = New-Item -ItemType Directory -Path (Join-Path $temp 'alone')
