@@ -98,8 +98,10 @@
     both, and prove: each refused form refused on a dirty tree and let through on a clean one; a
     staged-only change counted as dirty; each let-through form let through on a dirty tree;
     `git clean` refused with an untracked file and let through without, and with `-x` or `-X`
-    refused with an ignored file alone, run as the script, its advice `git status --ignored`, and a
-    plain clean's the commit; a stash with a redirection refused; a form inside a compound
+    refused with an ignored file alone; run as the script, `-fdx` and `-f -X` with an ignored file
+    advise the `git status --ignored` listing, `-fdx` with an untracked file alone, a plain clean
+    and a dirty-tree restore the commit, `-fdx` with both the two, and each the line every refusal
+    keeps; a stash with a redirection refused; a form inside a compound
     found; `git -C` and a `cd` moving where the tree is read, and on Windows each with a Git Bash
     path, `/c/...`, refused under the Bash tool and NOT checked under another, which elsewhere is
     named as skipped; each move Git Bash has no command for, from the dirty tree to the clean one,
@@ -479,6 +481,22 @@ if ($SelfTest) {
         $bothRun = & $run (@{ tool_name = 'Bash'; cwd = $repo; tool_input = @{ command = 'git clean -fdx' } } | ConvertTo-Json -Compress)
         Remove-Item -LiteralPath (Join-Path $repo 'sub/new.txt'), (Join-Path $repo 'sub/kept.log')
         & $check 'run on `git clean -fdx` with an untracked file alone: exit 2, the commit advice and no listing; with an untracked and an ignored file: the listing, then the commit advice' ($aloneRun.Code -eq 2 -and $aloneRun.Text -match $commitAdvice -and $aloneRun.Text -notmatch 'status --ignored' -and $bothRun.Code -eq 2 -and $bothRun.Text -match "$listAdvice\r?\n$commitAdvice") "untracked alone: $($aloneRun.Code) $($aloneRun.Text) | both: $($bothRun.Code) $($bothRun.Text)"
+        # -X takes the listing as -x does, a dirty-tree restore the commit, and each advice is
+        # followed by the line every refusal keeps.
+        Set-Content -LiteralPath (Join-Path $repo 'sub/kept.log') -Value 'kept'
+        $bigXRun = & $run (@{ tool_name = 'Bash'; cwd = $repo; tool_input = @{ command = 'git clean -f -X' } } | ConvertTo-Json -Compress)
+        Remove-Item -LiteralPath (Join-Path $repo 'sub/kept.log')
+        & $dirty
+        $restoreRun = & $run (@{ tool_name = 'Bash'; cwd = $repo; tool_input = @{ command = 'git restore a.txt' } } | ConvertTo-Json -Compress)
+        & $tidy
+        $revision = '\r?\nTo read another revision without leaving this one: git show '
+        $commitLine = 'Commit the work first, in a call of its own: the tree is read before this command runs\.'
+        $kept = @(
+            @('-f -X, an ignored file', $bigXRun, "$listAdvice$revision"), @('-fdx, an ignored file', $ignoredRun, "$listAdvice$revision"),
+            @('-fdx, both', $bothRun, "$listAdvice\r?\n$commitLine$revision"), @('-fdx, untracked alone', $aloneRun, "$commitLine$revision"),
+            @('-fd', $untrackedRun, "$commitLine$revision"), @('restore, dirty', $restoreRun, "$commitLine$revision"))
+        $missed = @($kept | Where-Object { $_[1].Code -ne 2 -or $_[1].Text -notmatch $_[2] -or ($_[0] -like 'restore*' -and $_[1].Text -match 'status --ignored') })
+        & $check 'run on `git clean -f -X` with an ignored file: the listing; on a dirty-tree `git restore`: the commit advice; each clean''s advice and the restore''s followed by "To read another revision"' ($missed.Count -eq 0) (($missed | ForEach-Object { "$($_[0]): $($_[1].Code) $($_[1].Text)" }) -join ' | ')
         # A copy with no hook-matcher.ps1 beside it fails open loudly too, on a call it would
         # refuse (#529's pull request).
         $alone = New-Item -ItemType Directory -Path (Join-Path $temp 'alone')
