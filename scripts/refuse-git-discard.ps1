@@ -502,7 +502,8 @@ if ($SelfTest) {
             @('-fdx, an ignored file', $ignoredRun, "$listAdvice$revision"),
             @('-fdx, both', $bothRun, "$listAdvice\r?\n$commitLine$revision"), @('-fdx, untracked alone', $aloneRun, "$commitLine$revision"),
             @('-fd', $untrackedRun, "$commitLine$revision"), @('restore, dirty', $restoreRun, "$commitLine$revision"))
-        $missed = @($kept | Where-Object { $_[1].Code -ne 2 -or $_[1].Text -notmatch $_[2] -or ($_[0] -like 'restore*' -and $_[1].Text -match 'status --ignored') -or ($_[0] -like '-f -X*' -and $_[1].Text -match $commitAdvice) })
+        # Each advice stands straight after the reason line, so nothing can come before it.
+        $missed = @($kept | Where-Object { $_[1].Code -ne 2 -or $_[1].Text -notmatch "Refused: [^\r\n]*\r?\n$($_[2])" -or ($_[0] -like 'restore*' -and $_[1].Text -match 'status --ignored') -or ($_[0] -like '-f -X*' -and $_[1].Text -match $commitAdvice) })
         & $check 'run on `git clean -f -X` with an ignored file, and with an untracked one too: the listing and no commit; on a dirty-tree `git restore`: the commit advice; each clean''s advice and the restore''s followed by "To read another revision"' ($missed.Count -eq 0) (($missed | ForEach-Object { "$($_[0]): $($_[1].Code) $($_[1].Text)" }) -join ' | ')
         # A copy with no hook-matcher.ps1 beside it fails open loudly too, on a call it would
         # refuse (#529's pull request).
