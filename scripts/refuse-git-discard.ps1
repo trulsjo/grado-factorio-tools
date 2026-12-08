@@ -472,7 +472,7 @@ if ($SelfTest) {
         $listing = [regex]::Escape("git -C '$(git -C $repo rev-parse --show-toplevel)' status --ignored --short --untracked-files=normal")
         $listAdvice = "List them first, in a call of its own: $listing names each file or directory, !! the ignored ones\.\r?\nThen move or delete by name what should go: a plain git add skips ignored files\."
         $commitAdvice = 'Commit the work first, in a call of its own'
-        & $check 'run on `git clean -fdx` with an ignored file: exit 2 and git status --ignored as the advice, not a commit; on `git clean -fd` with an untracked file: exit 2 and the commit advice' ($ignoredRun.Code -eq 2 -and $ignoredRun.Text -match $listAdvice -and $ignoredRun.Text -notmatch $commitAdvice -and $untrackedRun.Code -eq 2 -and $untrackedRun.Text -match $commitAdvice -and $untrackedRun.Text -notmatch 'git status --ignored') "-fdx: $($ignoredRun.Code) $($ignoredRun.Text) | -fd: $($untrackedRun.Code) $($untrackedRun.Text)"
+        & $check 'run on `git clean -fdx` with an ignored file: exit 2 and git status --ignored as the advice, not a commit; on `git clean -fd` with an untracked file: exit 2 and the commit advice' ($ignoredRun.Code -eq 2 -and $ignoredRun.Text -match $listAdvice -and $ignoredRun.Text -notmatch $commitAdvice -and $untrackedRun.Code -eq 2 -and $untrackedRun.Text -match $commitAdvice -and $untrackedRun.Text -notmatch 'status --ignored') "-fdx: $($ignoredRun.Code) $($ignoredRun.Text) | -fd: $($untrackedRun.Code) $($untrackedRun.Text)"
         # A clean with -x where nothing is ignored keeps the commit advice, which a commit can
         # follow there; with both, the listing and then the commit.
         Set-Content -LiteralPath (Join-Path $repo 'sub/new.txt') -Value 'new'
