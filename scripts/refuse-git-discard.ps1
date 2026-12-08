@@ -59,7 +59,8 @@
     `git add` skips ignored files, so it says to list the files with
     `git -C '<top>' status --ignored --short --untracked-files=normal`, the top of the tree the
     clean runs in, quoted for the shell the call came from (an apostrophe in it written `'\''`
-    under the Bash tool and `''` under another), which names each file or directory, `!!` the
+    under the Bash tool, and under another doubled, as is a curly single quote, U+2018 to U+201B,
+    which pwsh reads as one too), which names each file or directory, `!!` the
     ignored ones, even where `status.showUntrackedFiles` is `no`; then to move or delete by name
     what should go (#569).
     Where untracked files are there too and the clean has `-x`, which deletes them, among its
@@ -105,8 +106,9 @@
     advise the `git status --ignored` listing, `-fdx` with an untracked file alone, a plain clean
     and a dirty-tree restore the commit, `-fdx` with both the two, `-f -X` with both the listing
     alone, as with a `-x` after `--` or `>`, and each the line every refusal keeps; on a tree whose
-    path holds an apostrophe, the listing run through sh under the Bash tool and pwsh under the
-    PowerShell tool, each listing the ignored file; a dirty tree whose path holds a non-ASCII
+    path holds an apostrophe, and on one that holds U+2019, the listing run through sh under the
+    Bash tool and pwsh under the PowerShell tool, each listing the ignored file; a dirty tree whose
+    path holds a non-ASCII
     character, the hook started in a console of its own, refused under either tool and named as
     spelled; a stash with a redirection refused; a form inside a compound
     found; `git -C` and a `cd` moving where the tree is read, and on Windows each with a Git Bash
@@ -546,21 +548,6 @@ if ($SelfTest) {
             $text = (@{ cwd = $repo; tool_input = @{ command = $command } } | ConvertTo-Json -Compress) | & $sh -c $line 2>&1 | Out-String
             @{ Code = $LASTEXITCODE; Text = $text }
         }
-        # The listing on a tree whose path holds an apostrophe, run as each tool's shell would run
-        # it: sh under the Bash tool, pwsh under the PowerShell tool. Each must list the file.
-        $apos = Join-Path $temp "it's"
-        New-Item -ItemType Directory -Path $apos | Out-Null
-        git -C $apos init --quiet; git -C $apos config user.email self-test@example.com; git -C $apos config user.name self-test
-        Set-Content -LiteralPath (Join-Path $apos '.gitignore') -Value '*.log'
-        git -C $apos add -A; git -C $apos commit --quiet -m one
-        Set-Content -LiteralPath (Join-Path $apos 'x.log') -Value 'log'
-        $listed = foreach ($tool in 'Bash', 'PowerShell') {
-            $said = (& $run (@{ tool_name = $tool; cwd = $apos; tool_input = @{ command = 'git clean -fdx' } } | ConvertTo-Json -Compress)).Text
-            $listing = [regex]::Match($said, 'in a call of its own: (git -C .*? --untracked-files=normal) names').Groups[1].Value
-            $out = if (-not $listing) { 'no listing' } elseif ($tool -eq 'Bash') { & $sh -c $listing 2>&1 | Out-String } else { pwsh -NoProfile -Command $listing 2>&1 | Out-String }
-            @{ Tool = $tool; Ok = $out -match '!! x\.log'; Said = "$($tool): $listing -> $($out.Trim())" }
-        }
-        & $check 'on a tree whose path holds an apostrophe, the listing a `-fdx` refusal advises runs and lists the ignored file, through sh under the Bash tool and pwsh under the PowerShell tool' (-not @($listed | Where-Object { -not $_.Ok })) (($listed | ForEach-Object { $_.Said }) -join ' | ')
         # The hook started as the session starts it: in a hidden console of its own, whose code
         # page is the system's, not this one's; written to and read in UTF-8. Its stderr comes
         # before its stdout.
@@ -578,6 +565,24 @@ if ($SelfTest) {
             $p.WaitForExit()
             @{ Code = $p.ExitCode; Text = $err.Result + $out }
         }
+        # The listing on a tree whose path holds an apostrophe, run as each tool's shell would run
+        # it: sh under the Bash tool, pwsh under the PowerShell tool. Each must list the file. The
+        # second tree's name holds U+2019, which pwsh reads as a quote too (finding P).
+        $listed = foreach ($name in "it's", "it$([char] 0x2019)s") {
+            $apos = Join-Path $temp $name
+            New-Item -ItemType Directory -Path $apos | Out-Null
+            git -C $apos init --quiet; git -C $apos config user.email self-test@example.com; git -C $apos config user.name self-test
+            Set-Content -LiteralPath (Join-Path $apos '.gitignore') -Value '*.log'
+            git -C $apos add -A; git -C $apos commit --quiet -m one
+            Set-Content -LiteralPath (Join-Path $apos 'x.log') -Value 'log'
+            foreach ($tool in 'Bash', 'PowerShell') {
+                $said = (& $runApart (@{ tool_name = $tool; cwd = $apos; tool_input = @{ command = 'git clean -fdx' } } | ConvertTo-Json -Compress)).Text
+                $listing = [regex]::Match($said, 'in a call of its own: (git -C .*? --untracked-files=normal) names').Groups[1].Value
+                $out = if (-not $listing) { 'no listing' } elseif ($tool -eq 'Bash') { & $sh -c $listing 2>&1 | Out-String } else { pwsh -NoProfile -Command $listing 2>&1 | Out-String }
+                @{ Tool = $tool; Ok = $out -match '!! x\.log'; Said = "$($tool): $listing -> $($out.Trim())" }
+            }
+        }
+        & $check 'on a tree whose path holds an apostrophe, and on one whose path holds U+2019, the listing a `-fdx` refusal advises runs and lists the ignored file, through sh under the Bash tool and pwsh under the PowerShell tool' (-not @($listed | Where-Object { -not $_.Ok })) (($listed | ForEach-Object { $_.Said }) -join ' | ')
         # A tree whose path holds a non-ASCII character, read as the session writes it, in UTF-8.
         $accent = Join-Path $temp "caf$([char] 0xE9)"
         New-Item -ItemType Directory -Path $accent | Out-Null
@@ -642,8 +647,9 @@ if ($SelfTest) {
 if ($loadError) { Format-Unchecked "hook-matcher.ps1, beside this script, could not be loaded ($loadError)"; exit 0 }
 try {
     # The session writes the call in UTF-8; read in the console's code page, as on Windows, a cwd
-    # with a non-ASCII character in it names no tree (PR #575's review, finding R).
-    [Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
+    # with a non-ASCII character in it names no tree (PR #575's review, finding R). Git prints
+    # UTF-8 too, and the listing's quoting reads the top's characters (finding P).
+    [Console]::InputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
     $call = [Console]::In.ReadToEnd() | ConvertFrom-Json
     $command = if ($call -and $call.PSObject.Properties['tool_input'] -and $call.tool_input.PSObject.Properties['command']) { [string] $call.tool_input.command } else { '' }
     $cwd = if ($call -and $call.PSObject.Properties['cwd'] -and $call.cwd) { [IO.Path]::GetFullPath([string] $call.cwd) } else { (Get-Location).Path }
@@ -658,8 +664,9 @@ if ($verdict) {
     # given only where a file is ignored; an untracked file a commit can hold keeps that advice.
     $commit = 'Commit the work first, in a call of its own: the tree is read before this command runs.'
     # The top in single quotes, as the shell the call came from reads them: sh ends the quote at an
-    # apostrophe, so it is written '\'' there; pwsh takes '' inside the quotes.
-    $top = if ($gitBash) { $verdict['Top'] -replace "'", "'\''" } else { $verdict['Top'] -replace "'", "''" }
+    # apostrophe, so it is written '\'' there; pwsh ends it at a curly single quote too, U+2018 to
+    # U+201B, and takes each doubled inside the quotes (PR #575's review, finding P).
+    $top = if ($gitBash) { $verdict['Top'] -replace "'", "'\''" } else { $verdict['Top'] -replace "['$([char] 0x2018)-$([char] 0x201B)]", '$0$0' }
     $first = if ($verdict['Ignored']) {
         @"
 List them first, in a call of its own: git -C '$top' status --ignored --short --untracked-files=normal names each file or directory, !! the ignored ones.
