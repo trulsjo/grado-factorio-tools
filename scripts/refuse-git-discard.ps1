@@ -55,12 +55,13 @@
     checked too (finding N). The tree is read as it stands before the command runs, so
     `git commit -am x && git switch main` on a dirty tree is refused: the commit goes in a call of
     its own, and the switch in the next. Every refusal says so, whatever the command holds (Truls,
-    2026-12-06, on #531), but that of a clean with `-x` or `-X`: a plain `git add` skips ignored
-    files, so it says to list the files with
+    2026-12-06, on #531), but that of a clean with `-x` or `-X` where a file is ignored: a plain
+    `git add` skips ignored files, so it says to list the files with
     `git -C '<top>' status --ignored --short --untracked-files=normal`, the top of the tree the
     clean runs in, which names each file or directory, `!!` the ignored ones, even where
-    `status.showUntrackedFiles` is `no`; then to move or delete by name what should go, whatever it
-    found there (#569). It does not name `git clean -n`, which is
+    `status.showUntrackedFiles` is `no`; then to move or delete by name what should go (#569).
+    Where untracked files are there too, it says to commit as well; where they are all it found,
+    it says only that. It does not name `git clean -n`, which is
     refused as any clean is (Truls, 2026-12-07, on #569).
     A git call in a compound, after `&&`, `||`, `;`, `|`, `&` or a newline, or
     inside parentheses or braces, is found, and so is one after the assignments that lead a command,
@@ -269,7 +270,7 @@ function Get-GitRefusal {
         $tree = Get-TreeState $at -Ignored:($risk -eq 'ignored')
         if (-not $tree) { return @{ Unchecked = "git could not read a working tree at $at for ``$call``" } }
         if ($risk -eq 'ignored' -and ($tree.Untracked -or $tree.Ignored)) {
-            return @{ Refuse = "``$call`` would delete the untracked and ignored files in $($tree.Top), which are what it deletes."; Ignored = $true; Top = $tree.Top }
+            return @{ Refuse = "``$call`` would delete the untracked and ignored files in $($tree.Top), which are what it deletes."; Ignored = $tree.Ignored; Untracked = $tree.Untracked; Top = $tree.Top }
         }
         if ($risk -eq 'dirty' -and $tree.Dirty) {
             return @{ Refuse = "``$call`` would discard, overwrite or hide uncommitted work in $($tree.Top): a tracked file there has changed, staged or not." }
@@ -468,6 +469,14 @@ if ($SelfTest) {
         $listAdvice = "List them first, in a call of its own: $listing names each file or directory, !! the ignored ones\.\r?\nThen move or delete by name what should go: a plain git add skips ignored files\."
         $commitAdvice = 'Commit the work first, in a call of its own'
         & $check 'run on `git clean -fdx` with an ignored file: exit 2 and git status --ignored as the advice, not a commit; on `git clean -fd` with an untracked file: exit 2 and the commit advice' ($ignoredRun.Code -eq 2 -and $ignoredRun.Text -match $listAdvice -and $ignoredRun.Text -notmatch $commitAdvice -and $untrackedRun.Code -eq 2 -and $untrackedRun.Text -match $commitAdvice -and $untrackedRun.Text -notmatch 'git status --ignored') "-fdx: $($ignoredRun.Code) $($ignoredRun.Text) | -fd: $($untrackedRun.Code) $($untrackedRun.Text)"
+        # A clean with -x where nothing is ignored keeps the commit advice, which a commit can
+        # follow there; with both, the listing and then the commit.
+        Set-Content -LiteralPath (Join-Path $repo 'sub/new.txt') -Value 'new'
+        $aloneRun = & $run (@{ tool_name = 'Bash'; cwd = $repo; tool_input = @{ command = 'git clean -fdx' } } | ConvertTo-Json -Compress)
+        Set-Content -LiteralPath (Join-Path $repo 'sub/kept.log') -Value 'kept'
+        $bothRun = & $run (@{ tool_name = 'Bash'; cwd = $repo; tool_input = @{ command = 'git clean -fdx' } } | ConvertTo-Json -Compress)
+        Remove-Item -LiteralPath (Join-Path $repo 'sub/new.txt'), (Join-Path $repo 'sub/kept.log')
+        & $check 'run on `git clean -fdx` with an untracked file alone: exit 2, the commit advice and no listing; with an untracked and an ignored file: the listing, then the commit advice' ($aloneRun.Code -eq 2 -and $aloneRun.Text -match $commitAdvice -and $aloneRun.Text -notmatch 'status --ignored' -and $bothRun.Code -eq 2 -and $bothRun.Text -match "$listAdvice\r?\n$commitAdvice") "untracked alone: $($aloneRun.Code) $($aloneRun.Text) | both: $($bothRun.Code) $($bothRun.Text)"
         # A copy with no hook-matcher.ps1 beside it fails open loudly too, on a call it would
         # refuse (#529's pull request).
         $alone = New-Item -ItemType Directory -Path (Join-Path $temp 'alone')
@@ -554,14 +563,18 @@ catch { $verdict = @{ Unchecked = "the tool call could not be read ($($_.Excepti
 if ($verdict -and $verdict.ContainsKey('Unchecked')) { Format-Unchecked $verdict.Unchecked; exit 0 }
 if ($verdict) {
     # A plain git add skips an ignored file, and a dry-run clean is refused too (#569). The
-    # listing names the tree the clean runs in, which a `git -C` or a `cd` may have moved.
-    $first = if ($verdict.ContainsKey('Ignored')) {
+    # listing names the tree the clean runs in, which a `git -C` or a `cd` may have moved. It is
+    # given only where a file is ignored; an untracked file a commit can hold keeps that advice.
+    $commit = 'Commit the work first, in a call of its own: the tree is read before this command runs.'
+    $first = if ($verdict['Ignored']) {
         @"
 List them first, in a call of its own: git -C '$($verdict.Top)' status --ignored --short --untracked-files=normal names each file or directory, !! the ignored ones.
 Then move or delete by name what should go: a plain git add skips ignored files.
 "@
+        if ($verdict['Untracked']) { $commit }
     }
-    else { 'Commit the work first, in a call of its own: the tree is read before this command runs.' }
+    else { $commit }
+    $first = @($first) -join "`n"
     [Console]::Error.WriteLine(@"
 Refused: $($verdict.Refuse)
 $first
