@@ -62,7 +62,8 @@
     that runs only if the move ran, as in `cd <dir> && git restore a.txt`, at `<dir>` alone; and one
     after `||` that runs only if the move failed, as in `cd <dir> || git restore a.txt`, where the
     session stood. Every command's result is read as not known but a move's, which is read as made;
-    a failed move is read only by an `||` after it, in its and-or list. `popd` and `Pop-Location`
+    a failed move is read only by an `||` after it, in its and-or list. A line break straight after
+    `&&` or `||` goes on with the list, as in Git Bash and pwsh 7.6.10. `popd` and `Pop-Location`
     return to where the matching `pushd` or `Push-Location` started; one with none leaves the place
     not known, so a git call after it is NOT checked, as after a lost move. So does a `pushd` with
     an option, as `-n` or `+1`, or with none, a `popd` with any, and `cd -` or `cd +`: where each
@@ -294,6 +295,7 @@ function Get-GitRefusal {
     # Why a call was judged where it was, naming each move that may not have run or was undone.
     $tells = { param($b, $lead = 'Judged there because') if ($b.Notes) { " $lead $($b.Notes -join '; and ')." } else { '' } }
     $segment = [Collections.Generic.List[string]]::new()
+    $waits = $false
     foreach ($w in @($words) + @(@{ Op = 'end' })) {
         if (-not $w.ContainsKey('Op')) { $segment.Add($w.Word); continue }
         # The assignments that lead a command, as `MSYS_NO_PATHCONV=1 git ...`; not a later one.
@@ -425,6 +427,10 @@ function Get-GitRefusal {
         # What the operator does to each branch. The end of an and-or list drops a failed move's
         # branch: a move that fails is not read (#572's brief), only an `||` that answers one.
         $op = $w.Op
+        # A line break straight after `&&` or `||` goes on with the and-or list, in either shell:
+        # it ends no skip (PR #576's review, finding C).
+        if ($op -eq "`n" -and -not $s -and $waits) { continue }
+        $waits = $op -in '&&', '||'
         $next = [Collections.Generic.List[hashtable]]::new()
         foreach ($b in $branches) {
             if ($op -in '(', '{') {
@@ -630,6 +636,12 @@ if ($SelfTest) {
             @("Set-Location '$clean'; false && cd '$clean'; git restore a.txt", $repo, 'Bash', 'unchecked', "``cd '$clean'``, after ``&&``, may not run"),
             @("Set-Location '$clean'; pushd '$clean'; popd; git restore a.txt", $repo, 'Bash', 'unchecked', "``popd`` returns to where ``pushd '$clean'`` started"),
             @("false && cd '$clean'; git restore a.txt", $repo, 'PowerShell', 'refused', "``cd '$clean'``, after ``&&``, may not run"),
+            # A line break after `&&` or `||` goes on with the list; one after a command ends it.
+            @("false &&`n  cd '$clean'; git restore a.txt", $repo, 'Bash', 'refused', "``cd '$clean'``, after ``&&``, may not run"),
+            @("true ||`n  cd '$clean'; git restore a.txt", $repo, 'Bash', 'refused', "``cd '$clean'``, after ``||``, may not run"),
+            @("false &&`n  Set-Location '$clean'; git restore a.txt", $repo, 'PowerShell', 'refused', "``Set-Location '$clean'``, after ``&&``, may not run"),
+            @("false`n  cd '$clean'; git restore a.txt", $repo, 'Bash', 'through', ''),
+            @("cd '$clean' && ls`n  git restore a.txt", $repo, 'Bash', 'through', ''),
             @("Push-Location '$clean'; Pop-Location; git restore a.txt", $repo, 'PowerShell', 'refused', "``Pop-Location`` returns to where ``Push-Location '$clean'`` started"),
             @("cd '$clean' && git restore a.txt", $repo, 'Bash', 'through', ''),
             @("cd '$repo' && git restore a.txt", $clean, 'Bash', 'refused', ''),
