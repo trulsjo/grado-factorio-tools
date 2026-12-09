@@ -271,9 +271,11 @@ function Get-GitRefusal {
     # the places a pushd saved; Saved, the places a subshell's `(` keeps for its `)`; Status of the
     # last command run, ok, fail or unknown; Skip, whether the branch skips the command now read,
     # and Depth, the groups it is inside while skipping; Failed, a move that failed, kept only to
-    # the end of its and-or list; and Notes, each move that may not have run or was undone.
+    # the end of its and-or list; Notes, each move that may not have run or was undone; and Last,
+    # the last move, which a subshell's `)` names (PR #576's review, finding E: every branch holds
+    # it, which strict mode reads).
     $branches = [Collections.Generic.List[hashtable]]::new()
-    $branches.Add(@{ Dir = $Cwd; Lost = $null; Pushed = @(); Saved = @(); Status = 'unknown'; Skip = $false; Depth = 0; Failed = $false; Notes = @() })
+    $branches.Add(@{ Dir = $Cwd; Lost = $null; Pushed = @(); Saved = @(); Status = 'unknown'; Skip = $false; Depth = 0; Failed = $false; Notes = @(); Last = $null })
     $copy = { param($b, $with) $c = $b.Clone(); foreach ($k in $with.Keys) { $c[$k] = $with[$k] }; $c }
     $keep = {
         param($list)
@@ -313,7 +315,7 @@ function Get-GitRefusal {
                 # A move Git Bash has no command for fails there, so where a git call after it runs
                 # is not known (PR #564's review, finding J).
                 if ($GitBash -and $s[0] -in 'chdir', 'sl', 'Set-Location', 'Push-Location', 'Pop-Location') {
-                    $next.Add((& $copy $b @{ Lost = "``$($s[0])`` is no Git Bash command"; Status = 'unknown'; Notes = @() })); continue
+                    $next.Add((& $copy $b @{ Lost = "``$($s[0])`` is no Git Bash command"; Status = 'unknown'; Notes = @(); Last = $written })); continue
                 }
                 # popd returns to where the matching pushd started; with none, where it stands is
                 # not known (#572).
@@ -322,9 +324,9 @@ function Get-GitRefusal {
                     if ($b.Pushed) {
                         $top = $b.Pushed[-1]
                         $next.Add((& $copy $b @{ Dir = $top.Dir; Lost = $top.Lost; Pushed = @($b.Pushed | Select-Object -SkipLast 1); Status = 'ok'
-                                    Notes = @($top.Notes) + "``$($s[0])`` returns to where ``$($top.By)`` started" }))
+                                    Notes = @($top.Notes) + "``$($s[0])`` returns to where ``$($top.By)`` started"; Last = $written }))
                     }
-                    else { $next.Add((& $copy $b @{ Lost = "``$($s[0])`` has no ``$push`` before it in the command"; Status = 'unknown'; Notes = @() })) }
+                    else { $next.Add((& $copy $b @{ Lost = "``$($s[0])`` has no ``$push`` before it in the command"; Status = 'unknown'; Notes = @(); Last = $written })) }
                     continue
                 }
                 # A move to a literal directory lasts for what follows it, where it runs. One to a
@@ -619,6 +621,9 @@ if ($SelfTest) {
             @("(cd '$clean'); git restore a.txt", $repo, 'Bash', 'refused', "``cd '$clean'`` ends with its subshell, at the ``)``"),
             @("(cd '$clean' && git restore a.txt)", $repo, 'Bash', 'through', ''),
             @("(Set-Location '$clean'); git restore a.txt", $repo, 'PowerShell', 'through', ''),
+            # A lost move, or a popd, inside a subshell ends there under the Bash tool, named.
+            @("(Set-Location '$clean'); git restore a.txt", $repo, 'Bash', 'refused', "``Set-Location '$clean'`` ends with its subshell, at the ``)``"),
+            @("(popd); git restore a.txt", $repo, 'Bash', 'refused', '`popd` ends with its subshell, at the `)`'),
             # A push inside a subshell ends there too, one that does not move included.
             @("pushd '$clean'; (pushd .); popd; git restore a.txt", $repo, 'Bash', 'refused', "``popd`` returns to where ``pushd '$clean'`` started"),
             @("{ cd '$clean'; }; git restore a.txt", $repo, 'Bash', 'through', ''),
