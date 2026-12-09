@@ -536,8 +536,9 @@ if ($SelfTest) {
             , @("-f -X as $form, both", (& $run (@{ tool_name = 'Bash'; cwd = $repo; tool_input = @{ command = "git clean $form" } } | ConvertTo-Json -Compress)))
         }
         $xBeforeERun = & $run (@{ tool_name = 'Bash'; cwd = $repo; tool_input = @{ command = 'git clean -fxe keep' } } | ConvertTo-Json -Compress)
-        # A pattern spelled `--` ends no options: the `-x` after it is the option.
-        $dashPatternRuns = foreach ($form in '-f -X -e -- -x', '-fXe -- -x') {
+        # A pattern spelled `--` ends no options: the `-x` after it is the option. No `-X` beside
+        # it: git refuses the two together (PR #575's review, finding W).
+        $dashPatternRuns = foreach ($form in '-fd -e -- -x', '-fde -- -x') {
             , @("pattern -- in $form, both", (& $run (@{ tool_name = 'Bash'; cwd = $repo; tool_input = @{ command = "git clean $form" } } | ConvertTo-Json -Compress)))
         }
         Remove-Item -LiteralPath (Join-Path $repo 'sub/kept.log'), (Join-Path $repo 'sub/new.txt')
