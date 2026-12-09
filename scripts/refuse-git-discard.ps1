@@ -424,11 +424,13 @@ function Get-GitRefusal {
                 elseif (@($b.Saved).Count) {
                     $was = @($b.Saved)[-1]
                     $b.Saved = @($b.Saved | Select-Object -SkipLast 1)
-                    # A subshell's moves end at its `)`, under the Bash tool (#572).
+                    # A subshell's moves end at its `)`, under the Bash tool (#572), and so does a
+                    # push made in it, which may not move at all (PR #576's review, finding A).
                     if ($was -and ($was.Dir -ne $b.Dir -or $was.Lost -ne $b.Lost)) {
                         $note = if ($b.Last) { "``$($b.Last)`` ends with its subshell, at the ``)``" } else { 'a move inside parentheses ends with its subshell, at the `)`' }
                         $b = & $copy $b @{ Dir = $was.Dir; Lost = $was.Lost; Pushed = $was.Pushed; Notes = @($was.Notes) + $note }
                     }
+                    elseif ($was) { $b = & $copy $b @{ Pushed = $was.Pushed } }
                 }
                 $next.Add($b); continue
             }
@@ -617,6 +619,8 @@ if ($SelfTest) {
             @("(cd '$clean'); git restore a.txt", $repo, 'Bash', 'refused', "``cd '$clean'`` ends with its subshell, at the ``)``"),
             @("(cd '$clean' && git restore a.txt)", $repo, 'Bash', 'through', ''),
             @("(Set-Location '$clean'); git restore a.txt", $repo, 'PowerShell', 'through', ''),
+            # A push inside a subshell ends there too, one that does not move included.
+            @("pushd '$clean'; (pushd .); popd; git restore a.txt", $repo, 'Bash', 'refused', "``popd`` returns to where ``pushd '$clean'`` started"),
             @("{ cd '$clean'; }; git restore a.txt", $repo, 'Bash', 'through', ''),
             @("false && (cd '$clean'; ls); git restore a.txt", $repo, 'Bash', 'refused', ''),
             # A group skipped whole, not its first command alone: else the move after it is run.
