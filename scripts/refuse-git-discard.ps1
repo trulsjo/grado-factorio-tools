@@ -143,7 +143,8 @@
     tool, and one with no git call after it let through; after such a move, a `git -C`, `cd` or
     `pushd` to the dirty tree by its whole path refused, and by a relative one NOT checked; a move
     after `&&` or `||`, `popd` and `Pop-Location`, a subshell and braces, each read as the section
-    on a move that may not run says, and each refusal or NOT checked naming the move; a call that
+    on a move that may not run says, the script run, and each refusal or NOT checked naming the
+    move; a call that
     holds no command, one outside a repository, one with `--git-dir` and one with an unpaired quote
     let through with the NOT-checked message; the script run on a Git Bash path to the dirty tree,
     exit 2 under the Bash tool, and exit 0 with the NOT-checked JSON under the PowerShell tool,
@@ -625,14 +626,6 @@ if ($SelfTest) {
             @("Pop-Location; git restore a.txt", $repo, 'PowerShell', 'unchecked', '`Pop-Location` has no `Push-Location` before it'),
             @("Push-Location '$clean'; Pop-Location; git restore a.txt", $repo, 'Bash', 'unchecked', '`Pop-Location` is no Git Bash command')
         )
-        foreach ($m in $moves) {
-            $got = Get-GitRefusal $m[0] $m[1] -GitBash:($m[2] -ceq 'Bash')
-            $said = if ($got) { [string] ($got['Refuse'] ?? $got['Unchecked']) } else { '' }
-            $ok = (& $verdict $got) -eq $m[3] -and (-not $m[4] -or $said.Contains($m[4]))
-            $shown = $m[0].Replace("'$clean'", '<clean>').Replace("'$repo'", '<dirty>')
-            $from = if ($m[1] -eq $repo) { 'the dirty tree' } elseif ($m[1] -eq $clean) { 'the clean tree' } else { 'the temp folder' }
-            & $check "``$shown`` from $from under the $($m[2]) tool: $($m[3])$(if ($m[4]) { ', the reason naming the move' })" $ok "$(& $verdict $got) $said"
-        }
         # The script itself, with the call on stdin: a refusal is exit 2 and a reason on stderr; a
         # call it cannot check is exit 0 and the JSON on stdout; one it lets through, exit 0 and
         # nothing.
@@ -640,6 +633,20 @@ if ($SelfTest) {
             param($json)
             $out = $json | & pwsh -NoProfile -File $PSCommandPath 2>&1 | Out-String
             @{ Code = $LASTEXITCODE; Text = $out }
+        }
+        # Each move case runs the script, as the hook runs, not Get-GitRefusal in this process: a
+        # throw is NOT checked only there (PR #576's review, finding J).
+        foreach ($m in $moves) {
+            $r = & $run (@{ tool_name = $m[2]; cwd = $m[1]; tool_input = @{ command = $m[0] } } | ConvertTo-Json -Compress)
+            $json = try { $r.Text | ConvertFrom-Json } catch { $null }
+            $got, $said = if ($r.Code -eq 2) { 'refused', $r.Text }
+            elseif ($r.Code -eq 0 -and $json) { 'unchecked', [string] $json.hookSpecificOutput.additionalContext }
+            elseif ($r.Code -eq 0 -and -not $r.Text.Trim()) { 'through', '' }
+            else { "exit $($r.Code)", $r.Text }
+            $ok = $got -eq $m[3] -and (-not $m[4] -or $said.Contains($m[4]))
+            $shown = $m[0].Replace("'$clean'", '<clean>').Replace("'$repo'", '<dirty>')
+            $from = if ($m[1] -eq $repo) { 'the dirty tree' } elseif ($m[1] -eq $clean) { 'the clean tree' } else { 'the temp folder' }
+            & $check "``$shown`` from $from under the $($m[2]) tool, the script run: $($m[3])$(if ($m[4]) { ', the reason naming the move' })" $ok "$got $said"
         }
         $no = & $run '{"cwd":"."}'
         $outRun = & $run (@{ cwd = $outside; tool_input = @{ command = 'git stash' } } | ConvertTo-Json -Compress)
