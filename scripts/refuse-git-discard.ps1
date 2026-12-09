@@ -315,11 +315,11 @@ function Get-GitRefusal {
             $judged = @()
             foreach ($b in $branches) {
                 if ($b.Skip) {
-                    # A command skipped is no move; one alone ends the skip, a group's `)` ends its.
-                    if ($b.Depth -eq 0) {
-                        $b.Skip = $false
-                        if ($s[0] -in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location', 'popd', 'Pop-Location') { $b.Notes = @($b.Notes) + "``$written``, after ``$($b.SkipBy)``, may not run" }
-                    }
+                    # A command skipped is no move, but named as one that may not run, inside a
+                    # group skipped whole too (PR #576's review, finding F); one alone ends the
+                    # skip, a group's `)` ends its.
+                    if ($s[0] -in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location', 'popd', 'Pop-Location') { $b.Notes = @($b.Notes) + "``$written``, after ``$($b.SkipBy)``, may not run" }
+                    if ($b.Depth -eq 0) { $b.Skip = $false }
                     $next.Add($b); continue
                 }
                 # A move Git Bash has no command for fails there, so where a git call after it runs
@@ -355,13 +355,15 @@ function Get-GitRefusal {
                 # does not (PR #564's review, finding N). Where it fails, the shell stays: that
                 # branch is kept for an `||` after it, and dropped at the and-or list's end.
                 if ($s[0] -in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location') {
-                    $moved = & $copy $b @{ Status = 'ok'; Failed = $false; Notes = @() }
+                    # A relative move keeps the notes of how the branch got where it moves from; a
+                    # move to a whole path says where it stands, and drops them (finding F).
+                    $moved = & $copy $b @{ Status = 'ok'; Failed = $false }
                     if ($s[0] -in 'pushd', 'Push-Location') { $moved.Pushed = @($b.Pushed) + @{ Dir = $b.Dir; Lost = $b.Lost; Notes = $b.Notes; By = $written } }
                     $target = @($s | Select-Object -Skip 1 | Where-Object { $_ -notlike '-*' })[0]
                     if ($target -and $target -notmatch '[$*?%]') {
                         $nativeTarget = & $native $target
                         $moved.Dir = [IO.Path]::GetFullPath($nativeTarget, $b.Dir)
-                        if ([IO.Path]::IsPathFullyQualified($nativeTarget)) { $moved.Lost = $null }
+                        if ([IO.Path]::IsPathFullyQualified($nativeTarget)) { $moved.Lost = $null; $moved.Notes = @() }
                     }
                     $moved.Last = $written
                     $next.Add($moved)
@@ -412,14 +414,17 @@ function Get-GitRefusal {
                         if (-not $known) { $unchecked ??= "$($b.Lost), so where ``$call`` runs after it could not be told.$(& $tells $b 'It may run there because')"; continue }
                         $tree = Get-TreeState $at -Ignored:($risk -eq 'ignored')
                         if (-not $tree) { $unchecked ??= "git could not read a working tree at $at for ``$call``.$(& $tells $b 'It may run there because')"; continue }
+                        # A refusal names the moves of each branch judged at this place, so a move
+                        # skipped is named beside one that ran (finding F).
+                        $here = @{ Notes = @($judged | Where-Object { $_.Dir -eq $b.Dir -and $_.Lost -eq $b.Lost } | ForEach-Object { $_.Notes } | Select-Object -Unique) }
                         if ($risk -eq 'ignored' -and ($tree.Untracked -or $tree.Ignored)) {
-                            $refusal = @{ Refuse = "``$call`` would delete the untracked and ignored files in $($tree.Top), which are what it deletes.$(& $tells $b)"; Ignored = $tree.Ignored; Untracked = $tree.Untracked -and $deletesUntracked; Top = $tree.Top }
+                            $refusal = @{ Refuse = "``$call`` would delete the untracked and ignored files in $($tree.Top), which are what it deletes.$(& $tells $here)"; Ignored = $tree.Ignored; Untracked = $tree.Untracked -and $deletesUntracked; Top = $tree.Top }
                         }
                         elseif ($risk -eq 'dirty' -and $tree.Dirty) {
-                            $refusal = @{ Refuse = "``$call`` would discard, overwrite or hide uncommitted work in $($tree.Top): a tracked file there has changed, staged or not.$(& $tells $b)" }
+                            $refusal = @{ Refuse = "``$call`` would discard, overwrite or hide uncommitted work in $($tree.Top): a tracked file there has changed, staged or not.$(& $tells $here)" }
                         }
                         elseif ($risk -eq 'untracked' -and $tree.Untracked) {
-                            $refusal = @{ Refuse = "``$call`` would delete the untracked files in $($tree.Top), which are what it deletes.$(& $tells $b)" }
+                            $refusal = @{ Refuse = "``$call`` would delete the untracked files in $($tree.Top), which are what it deletes.$(& $tells $here)" }
                         }
                         if ($refusal) { return $refusal }
                     }
@@ -660,9 +665,13 @@ if ($SelfTest) {
             # A push inside a subshell ends there too, one that does not move included.
             @("pushd '$clean'; (pushd .); popd; git restore a.txt", $repo, 'Bash', 'refused', "``popd`` returns to where ``pushd '$clean'`` started"),
             @("{ cd '$clean'; }; git restore a.txt", $repo, 'Bash', 'through', ''),
-            @("false && (cd '$clean'; ls); git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("false && (cd '$clean'; ls); git restore a.txt", $repo, 'Bash', 'refused', "``cd '$clean'``, after ``&&``, may not run"),
             # A group skipped whole, not its first command alone: else the move after it is run.
-            @("false && { ls; cd '$clean'; }; git restore a.txt", $repo, 'Bash', 'refused', ''),
+            # A move in it is named as one that may not run, beside the subshell's end where both
+            # are judged at one place; and a relative move keeps the notes before it.
+            @("false && { ls; cd '$clean'; }; git restore a.txt", $repo, 'Bash', 'refused', "``cd '$clean'``, after ``&&``, may not run"),
+            @("false && (cd '$clean'); git restore a.txt", $repo, 'Bash', 'refused', "``cd '$clean'`` ends with its subshell, at the ``)``; and ``cd '$clean'``, after ``&&``, may not run"),
+            @("false && cd '$clean'; cd sub; git restore a.txt", $repo, 'Bash', 'refused', "``cd '$clean'``, after ``&&``, may not run"),
             @("pushd '$clean'; pushd '$repo'; popd; git restore a.txt", $temp, 'Bash', 'through', ''),
             @("popd; git restore a.txt", $repo, 'Bash', 'unchecked', '`popd` has no `pushd` before it'),
             # A pushd or popd with an option, a bare pushd and `cd -` leave the place not known,
@@ -698,6 +707,11 @@ if ($SelfTest) {
             $from = if ($m[1] -eq $repo) { 'the dirty tree' } elseif ($m[1] -eq $clean) { 'the clean tree' } else { 'the temp folder' }
             & $check "``$shown`` from $from under the $($m[2]) tool, the script run: $($m[3])$(if ($m[4]) { ', the reason naming the move' })" $ok "$got $said"
         }
+        # Just outside a relative move: one to a whole path says where the shell stands, so the
+        # refusal names no move before it. A pushd keeps the two branches apart, which one place,
+        # stack and result would merge.
+        $wholeRun = & $run (@{ tool_name = 'Bash'; cwd = $repo; tool_input = @{ command = "false && pushd '$clean'; cd '$repo'; git restore a.txt" } } | ConvertTo-Json -Compress)
+        & $check '`false && pushd <clean>; cd <dirty>; git restore a.txt` from the dirty tree under the Bash tool, the script run: refused, naming no move' ($wholeRun.Code -eq 2 -and $wholeRun.Text -notmatch 'may not run|Judged there') "$($wholeRun.Code) $($wholeRun.Text)"
         $no = & $run '{"cwd":"."}'
         $outRun = & $run (@{ cwd = $outside; tool_input = @{ command = 'git stash' } } | ConvertTo-Json -Compress)
         $toldNo = try { ($no.Text | ConvertFrom-Json).hookSpecificOutput.additionalContext -match 'NOT checked' } catch { $false }
