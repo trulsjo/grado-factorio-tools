@@ -109,7 +109,11 @@
     `if`, `while` or `for`, or a pwsh script block run later, which may not run; so a git call after
     one is judged at the move's target alone, and passes in silence where that is clean though git
     runs in a dirty tree (#572 leaves the pipeline and `&` open). A move that fails, as a `cd` to a
-    directory that is not there, read as made where no `||` follows it. Short options run together,
+    directory that is not there, read as made where no `||` follows it. A command after `!`, which
+    flips its result, is not read at all: a git call there, as `! git restore a.txt`, passes in
+    silence, and a move there is not followed, so from a clean tree
+    `! cd <dirty> || git restore a.txt` passes in silence where git runs in the dirty one (PR #576's
+    review, finding D). Short options run together,
     as `git restore -SW`, and an option written `-bnew` or `--create=x`. A Git Bash call that turns
     path conversion off, as `MSYS_NO_PATHCONV=1 git -C /c/x ...`: git reads `/c/x` as written and
     fails, where this reads `C:/x`. Both shells' quoting is read roughly: a word in double or single
