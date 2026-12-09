@@ -299,8 +299,9 @@ function Get-GitRefusal {
         $s = @($segment | Select-Object -Skip $lead)
         $segment.Clear()
         if ($s) {
-            # The command as a reason names it, a word holding a path quoted.
-            $written = ($s[0], (@($s | Select-Object -Skip 1) | ForEach-Object { if ($_ -match '[\\/:]') { "'$_'" } else { $_ } })) -join ' ' -replace ' $', ''
+            # The command as a reason names it, a word holding a path quoted: one flat list, or two
+            # words after it are joined as `System.Object[]` (PR #576's review, finding G).
+            $written = (@($s[0]) + @(@($s | Select-Object -Skip 1) | ForEach-Object { if ($_ -match '[\\/:]') { "'$_'" } else { $_ } })) -join ' '
             $next = [Collections.Generic.List[hashtable]]::new()
             $judged = @()
             foreach ($b in $branches) {
@@ -610,6 +611,8 @@ if ($SelfTest) {
         $moves = @(
             @("false && cd '$clean'; git restore a.txt", $repo, 'Bash', 'refused', "``cd '$clean'``, after ``&&``, may not run"),
             @("pushd '$clean'; popd; git restore a.txt", $repo, 'Bash', 'refused', "``popd`` returns to where ``pushd '$clean'`` started"),
+            # A move of two words or more named whole.
+            @("false && cd -P '$clean'; git restore a.txt", $repo, 'Bash', 'refused', "``cd -P '$clean'``, after ``&&``, may not run"),
             @("Set-Location '$clean'; false && cd '$clean'; git restore a.txt", $repo, 'Bash', 'unchecked', "``cd '$clean'``, after ``&&``, may not run"),
             @("Set-Location '$clean'; pushd '$clean'; popd; git restore a.txt", $repo, 'Bash', 'unchecked', "``popd`` returns to where ``pushd '$clean'`` started"),
             @("false && cd '$clean'; git restore a.txt", $repo, 'PowerShell', 'refused', "``cd '$clean'``, after ``&&``, may not run"),
