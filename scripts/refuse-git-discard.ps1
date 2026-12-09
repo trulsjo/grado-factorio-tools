@@ -64,7 +64,9 @@
     session stood. Every command's result is read as not known but a move's, which is read as made;
     a failed move is read only by an `||` after it, in its and-or list. `popd` and `Pop-Location`
     return to where the matching `pushd` or `Push-Location` started; one with none leaves the place
-    not known, so a git call after it is NOT checked, as after a lost move. Under the Bash tool, a
+    not known, so a git call after it is NOT checked, as after a lost move. So does a `pushd` with
+    an option, as `-n` or `+1`, or with none, a `popd` with any, and `cd -` or `cd +`: where each
+    leaves the shell, and the stack, is not followed. Under the Bash tool, a
     move inside parentheses ends at the `)`: Git Bash runs them in a subshell. Under the PowerShell
     tool a move inside parentheses lasts, as it does inside `& { }` (pwsh 7.6.10, measured at
     triage), and a move inside braces is read as lasting under either tool: a group in Git Bash, and
@@ -142,7 +144,8 @@
     checked under the Bash tool, `Set-Location` let through under another and `cd` under the Bash
     tool, and one with no git call after it let through; after such a move, a `git -C`, `cd` or
     `pushd` to the dirty tree by its whole path refused, and by a relative one NOT checked; a move
-    after `&&` or `||`, `popd` and `Pop-Location`, a subshell and braces, each read as the section
+    after `&&` or `||`, `popd` and `Pop-Location`, a `pushd` or `popd` with an option, a bare
+    `pushd` and `cd -`, a subshell and braces, each read as the section
     on a move that may not run says, the script run, and each refusal or NOT checked naming the
     move; a call that
     holds no command, one outside a repository, one with `--git-dir` and one with an unpaired quote
@@ -317,6 +320,17 @@ function Get-GitRefusal {
                 # is not known (PR #564's review, finding J).
                 if ($GitBash -and $s[0] -in 'chdir', 'sl', 'Set-Location', 'Push-Location', 'Pop-Location') {
                     $next.Add((& $copy $b @{ Lost = "``$($s[0])`` is no Git Bash command"; Status = 'unknown'; Notes = @(); Last = $written })); continue
+                }
+                # A pushd with an option, as `-n` or `+1`, or with none, which swaps the top two;
+                # a popd with any; and `cd -` or `cd +`, back or on through the places visited:
+                # where each leaves the shell is not followed, so it is not known, and so is the
+                # stack a pushd or popd leaves (PR #576's review, finding B, route (b)).
+                $rest = @($s | Select-Object -Skip 1)
+                if (($s[0] -ceq 'pushd' -and (-not $rest -or @($rest -match '^[-+]'))) -or ($s[0] -ceq 'popd' -and $rest) -or
+                    ($s[0] -in 'cd', 'chdir', 'sl', 'Set-Location' -and @($rest | Where-Object { $_ -in '-', '+' }))) {
+                    $why = "``$written`` moves where this does not follow"
+                    $stack = if ($s[0] -in 'pushd', 'popd') { , @(@{ Dir = $b.Dir; Lost = $why; Notes = @(); By = $written }) } else { , $b.Pushed }
+                    $next.Add((& $copy $b @{ Lost = $why; Pushed = $stack; Status = 'unknown'; Notes = @(); Last = $written })); continue
                 }
                 # popd returns to where the matching pushd started; with none, where it stands is
                 # not known (#572).
@@ -635,6 +649,14 @@ if ($SelfTest) {
             @("false && { ls; cd '$clean'; }; git restore a.txt", $repo, 'Bash', 'refused', ''),
             @("pushd '$clean'; pushd '$repo'; popd; git restore a.txt", $temp, 'Bash', 'through', ''),
             @("popd; git restore a.txt", $repo, 'Bash', 'unchecked', '`popd` has no `pushd` before it'),
+            # A pushd or popd with an option, a bare pushd and `cd -` leave the place not known,
+            # and the stack: a popd after them does not say where the shell stands again.
+            @("pushd '$clean'; pushd '$repo'; popd +1; git restore a.txt", $repo, 'Bash', 'unchecked', '`popd +1` moves where this does not follow'),
+            @("pushd '$repo'; popd -n; git restore a.txt", $clean, 'Bash', 'unchecked', '`popd -n` moves where this does not follow'),
+            @("pushd -n '$clean'; git restore a.txt", $repo, 'Bash', 'unchecked', "``pushd -n '$clean'`` moves where this does not follow"),
+            @("pushd -n '$clean'; popd; git restore a.txt", $repo, 'Bash', 'unchecked', "``pushd -n '$clean'`` moves where this does not follow"),
+            @("pushd '$clean'; pushd; git restore a.txt", $repo, 'Bash', 'unchecked', '`pushd` moves where this does not follow'),
+            @("cd '$repo'; cd '$clean'; cd -; git restore a.txt", $clean, 'Bash', 'unchecked', '`cd -` moves where this does not follow'),
             @("Pop-Location; git restore a.txt", $repo, 'PowerShell', 'unchecked', '`Pop-Location` has no `Push-Location` before it'),
             @("Push-Location '$clean'; Pop-Location; git restore a.txt", $repo, 'Bash', 'unchecked', '`Pop-Location` is no Git Bash command')
         )
