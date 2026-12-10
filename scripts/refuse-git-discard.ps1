@@ -67,8 +67,9 @@
     return to where the matching `pushd` or `Push-Location` started; one with none leaves the place
     not known, so a git call after it is NOT checked, as after a lost move. So does, under the Bash
     tool, a `pushd` with an option, as `-n` or `+1`, or with none, and a `popd` with any word, a
-    redirection or a comment not counted, and `cd -` or `cd +` under either: where each leaves the
-    shell, and the stack, is not followed. Under the Bash tool, a
+    redirection or a comment not counted, and under either a `pushd` with no target, as a bare one
+    or `pushd -- -n`, and `cd -` or `cd +`: where each leaves the shell, and the stack, is not
+    followed. Under the Bash tool, a
     move inside parentheses ends at the `)`: Git Bash runs them in a subshell. Under the PowerShell
     tool a move inside parentheses lasts, as it does inside `& { }` (pwsh 7.6.10, measured at
     triage), and a move inside braces is read as lasting under either tool: a group in Git Bash, and
@@ -351,14 +352,17 @@ function Get-GitRefusal {
                 # where each leaves the shell is not followed, so it is not known, and so is the
                 # stack a pushd or popd leaves (PR #576's review, finding B, route (b)). Its words
                 # are read less a redirection and a comment, a `#` word in quotes no comment
-                # (finding P), and the options end at `--`; under
-                # the PowerShell tool, pushd and popd are Push-Location and Pop-Location, read as
-                # before, `-Path` and `-PassThru` included (finding L).
+                # (finding P), and the options end at `--`; under the PowerShell tool, pushd and
+                # popd are Push-Location and Pop-Location, read as before, `-Path` and `-PassThru`
+                # included (finding L). A pushd with no word the move below takes for its target,
+                # as a bare one under the PowerShell tool or `pushd -- -n`, is not known either,
+                # by name (finding Q).
                 $rest = @(Remove-Redirection @($s | Select-Object -Skip 1 | Select-Object -First $uncommented))
                 $dash = [array]::IndexOf([string[]] $rest, '--')
                 $opts = if ($dash -ge 0) { @($rest | Select-Object -First $dash) } else { $rest }
                 $named = if ($dash -ge 0) { @($rest | Select-Object -Skip ($dash + 1)) } else { @($rest -notmatch '^[-+]') }
                 if (($GitBash -and $s[0] -ceq 'pushd' -and (-not $named -or @($opts -match '^[-+]'))) -or ($GitBash -and $s[0] -ceq 'popd' -and $rest) -or
+                    ($s[0] -ceq 'pushd' -and -not @($s | Select-Object -Skip 1 | Where-Object { $_ -notlike '-*' })) -or
                     ($s[0] -in 'cd', 'chdir', 'sl', 'Set-Location' -and @($rest | Where-Object { $_ -in '-', '+' }))) {
                     $why = "``$written`` moves where this does not follow"
                     $stack = if ($s[0] -in 'pushd', 'popd') { , @(@{ Dir = $b.Dir; Lost = $why; Notes = @(); By = $written }) } else { , $b.Pushed }
@@ -724,6 +728,9 @@ if ($SelfTest) {
             @("pushd '$repo'; popd -n > /dev/null; git restore a.txt", $clean, 'Bash', 'unchecked', "``popd -n > '/dev/null'`` moves where this does not follow"),
             @("pushd -Path '$repo'; git restore a.txt", $clean, 'PowerShell', 'refused', ''),
             @("pushd -LiteralPath '$repo'; git restore a.txt", $clean, 'PowerShell', 'refused', ''),
+            # A pushd with no target is not known, named, under either tool.
+            @("pushd; git restore a.txt", $repo, 'PowerShell', 'unchecked', '`pushd` moves where this does not follow'),
+            @("pushd -- -n; git restore a.txt", $repo, 'Bash', 'unchecked', '`pushd -- -n` moves where this does not follow'),
             @("pushd '$clean'; popd -PassThru; git restore a.txt", $repo, 'PowerShell', 'refused', "``popd`` returns to where ``pushd '$clean'`` started"),
             @("Pop-Location; git restore a.txt", $repo, 'PowerShell', 'unchecked', '`Pop-Location` has no `Push-Location` before it'),
             @("Push-Location '$clean'; Pop-Location; git restore a.txt", $repo, 'Bash', 'unchecked', '`Pop-Location` is no Git Bash command')
