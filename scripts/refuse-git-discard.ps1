@@ -154,7 +154,8 @@
     tool, and one with no git call after it let through; after such a move, a `git -C`, `cd` or
     `pushd` to the dirty tree by its whole path refused, and by a relative one NOT checked; a move
     after `&&` or `||`, `popd` and `Pop-Location`, a `pushd` or `popd` with an option, a bare
-    `pushd` and `cd -`, a `pushd --`, a `popd` with a redirection or a comment, and pwsh's
+    `pushd` and `cd -`, a `pushd --`, a `popd` with a redirection or a comment, a quoted word
+    that opens `#` after `pushd` or `popd`, and pwsh's
     `pushd -Path` and `popd -PassThru`, a subshell and braces, each read as the section
     on a move that may not run says, the script run, and each refusal or NOT checked naming the
     move; six pushes that may not run refused, and seven NOT checked, past the bound; a call that
@@ -205,7 +206,9 @@ $loadError = $null
 try { . "$PSScriptRoot/hook-matcher.ps1" } catch { $loadError = $_.Exception.Message }
 
 # The words of $Command, quotes taken off, with each operator that ends a command as a word of its
-# own, and $null where a quote is left open: what is left over is the open quote.
+# own, and $null where a quote is left open: what is left over is the open quote. Comment marks a
+# word that opens with a `#` as written, outside quotes: one that starts a comment (PR #576's
+# review, finding P).
 function Split-ShellCommand {
     param([AllowEmptyString()] [string] $Command)
     $pattern = '(?<op>&&|\|\||[;|&\n(){}])|(?<word>(?:[^\s;|&(){}"''\\`]|[\\`].|"(?:[^"\\`]|[\\`].)*"|''[^'']*'')+)|[ \t\r]+'
@@ -213,7 +216,7 @@ function Split-ShellCommand {
     if (($matched | Measure-Object Length -Sum).Sum -ne $Command.Length) { return $null }
     , @(foreach ($m in $matched) {
             if ($m.Groups['op'].Success) { @{ Op = $m.Value } }
-            elseif ($m.Groups['word'].Success) { @{ Word = $m.Value -replace '"|''', '' } }
+            elseif ($m.Groups['word'].Success) { @{ Word = $m.Value -replace '"|''', ''; Comment = $m.Value -like '#*' } }
         })
 }
 
@@ -305,12 +308,20 @@ function Get-GitRefusal {
     $tells = { param($b, $lead = 'Judged there because') if ($b.Notes) { " $lead $($b.Notes -join '; and ')." } else { '' } }
     $segment = [Collections.Generic.List[string]]::new()
     $waits = $false
+    # Where the segment's first comment word falls, if it holds one (finding P).
+    $remark = -1
     foreach ($w in @($words) + @(@{ Op = 'end' })) {
-        if (-not $w.ContainsKey('Op')) { $segment.Add($w.Word); continue }
+        if (-not $w.ContainsKey('Op')) {
+            if ($w.Comment -and $remark -lt 0) { $remark = $segment.Count }
+            $segment.Add($w.Word); continue
+        }
         # The assignments that lead a command, as `MSYS_NO_PATHCONV=1 git ...`; not a later one.
         $lead = 0
         while ($lead -lt $segment.Count -and $segment[$lead] -match '^\w+=') { $lead++ }
         $s = @($segment | Select-Object -Skip $lead)
+        # How many words after the command's name come before a comment.
+        $uncommented = if ($remark -gt $lead) { $remark - $lead - 1 } else { $s.Count }
+        $remark = -1
         # Whether a command came before the operator, an assignment alone counted (PR #576's
         # review, finding K).
         $had = $segment.Count -gt 0
@@ -339,10 +350,11 @@ function Get-GitRefusal {
                 # a popd with any; and `cd -` or `cd +`, back or on through the places visited:
                 # where each leaves the shell is not followed, so it is not known, and so is the
                 # stack a pushd or popd leaves (PR #576's review, finding B, route (b)). Its words
-                # are read less a redirection and a comment, and the options end at `--`; under
+                # are read less a redirection and a comment, a `#` word in quotes no comment
+                # (finding P), and the options end at `--`; under
                 # the PowerShell tool, pushd and popd are Push-Location and Pop-Location, read as
                 # before, `-Path` and `-PassThru` included (finding L).
-                $rest = @(foreach ($r in Remove-Redirection @($s | Select-Object -Skip 1)) { if ($r -like '#*') { break }; $r })
+                $rest = @(Remove-Redirection @($s | Select-Object -Skip 1 | Select-Object -First $uncommented))
                 $dash = [array]::IndexOf([string[]] $rest, '--')
                 $opts = if ($dash -ge 0) { @($rest | Select-Object -First $dash) } else { $rest }
                 $named = if ($dash -ge 0) { @($rest | Select-Object -Skip ($dash + 1)) } else { @($rest -notmatch '^[-+]') }
@@ -529,7 +541,7 @@ if ($SelfTest) {
             git -C $r init --quiet; if ($LASTEXITCODE) { throw 'git init failed; the self-test needs git.' }
             git -C $r config user.email self-test@example.com; git -C $r config user.name self-test
             Set-Content -LiteralPath (Join-Path $r 'a.txt') -Value 'one'
-            New-Item -ItemType Directory -Path (Join-Path $r 'sub') | Out-Null
+            New-Item -ItemType Directory -Path (Join-Path $r 'sub'), (Join-Path $r '#sub') | Out-Null
             Set-Content -LiteralPath (Join-Path $r 'sub/b.txt') -Value 'one'
             Set-Content -LiteralPath (Join-Path $r '.gitignore') -Value '*.log'
             git -C $r add -A; git -C $r commit --quiet -m one; git -C $r branch other
@@ -706,6 +718,9 @@ if ($SelfTest) {
             @("pushd -- '$repo'; git restore a.txt", $clean, 'Bash', 'refused', ''),
             @("pushd '$clean'; popd > /dev/null; git restore a.txt", $repo, 'Bash', 'refused', "``popd`` returns to where ``pushd '$clean'`` started"),
             @("pushd '$clean'; popd # back`ngit restore a.txt", $repo, 'Bash', 'refused', "``popd`` returns to where ``pushd '$clean'`` started"),
+            # A word in quotes that opens `#` is no comment.
+            @("pushd '#sub'; git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("pushd '$repo'; popd '#x'; git restore a.txt", $clean, 'Bash', 'unchecked', '`popd #x` moves where this does not follow'),
             @("pushd '$repo'; popd -n > /dev/null; git restore a.txt", $clean, 'Bash', 'unchecked', "``popd -n > '/dev/null'`` moves where this does not follow"),
             @("pushd -Path '$repo'; git restore a.txt", $clean, 'PowerShell', 'refused', ''),
             @("pushd -LiteralPath '$repo'; git restore a.txt", $clean, 'PowerShell', 'refused', ''),
