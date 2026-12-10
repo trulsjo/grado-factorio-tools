@@ -663,6 +663,8 @@ if ($SelfTest) {
             @("false &&`n  Set-Location '$clean'; git restore a.txt", $repo, 'PowerShell', 'refused', "``Set-Location '$clean'``, after ``&&``, may not run"),
             @("false`n  cd '$clean'; git restore a.txt", $repo, 'Bash', 'through', ''),
             @("cd '$clean' && ls`n  git restore a.txt", $repo, 'Bash', 'through', ''),
+            # A line break after a group's `}`, with no command between, still ends the list.
+            @("cd '$clean' && { ls; }`n  git restore a.txt", $repo, 'Bash', 'through', ''),
             # An assignment alone is a command, so a line break after it ends the list.
             @("false && X=1`n  cd '$clean'; git restore a.txt", $repo, 'Bash', 'through', ''),
             @("pushd '$clean'; popd || X=1`n  cd '$repo'; git restore a.txt", $clean, 'Bash', 'refused', ''),
