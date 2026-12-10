@@ -306,6 +306,9 @@ function Get-GitRefusal {
         $lead = 0
         while ($lead -lt $segment.Count -and $segment[$lead] -match '^\w+=') { $lead++ }
         $s = @($segment | Select-Object -Skip $lead)
+        # Whether a command came before the operator, an assignment alone counted (PR #576's
+        # review, finding K).
+        $had = $segment.Count -gt 0
         $segment.Clear()
         if ($s) {
             # The command as a reason names it, a word holding a path quoted: one flat list, or two
@@ -437,8 +440,9 @@ function Get-GitRefusal {
         # branch: a move that fails is not read (#572's brief), only an `||` that answers one.
         $op = $w.Op
         # A line break straight after `&&` or `||` goes on with the and-or list, in either shell:
-        # it ends no skip (PR #576's review, finding C).
-        if ($op -eq "`n" -and -not $s -and $waits) { continue }
+        # it ends no skip (PR #576's review, finding C). One after a command, an assignment alone
+        # too, ends the list (finding K).
+        if ($op -eq "`n" -and -not $had -and $waits) { continue }
         $waits = $op -in '&&', '||'
         $next = [Collections.Generic.List[hashtable]]::new()
         foreach ($b in $branches) {
@@ -651,6 +655,9 @@ if ($SelfTest) {
             @("false &&`n  Set-Location '$clean'; git restore a.txt", $repo, 'PowerShell', 'refused', "``Set-Location '$clean'``, after ``&&``, may not run"),
             @("false`n  cd '$clean'; git restore a.txt", $repo, 'Bash', 'through', ''),
             @("cd '$clean' && ls`n  git restore a.txt", $repo, 'Bash', 'through', ''),
+            # An assignment alone is a command, so a line break after it ends the list.
+            @("false && X=1`n  cd '$clean'; git restore a.txt", $repo, 'Bash', 'through', ''),
+            @("pushd '$clean'; popd || X=1`n  cd '$repo'; git restore a.txt", $clean, 'Bash', 'refused', ''),
             @("Push-Location '$clean'; Pop-Location; git restore a.txt", $repo, 'PowerShell', 'refused', "``Pop-Location`` returns to where ``Push-Location '$clean'`` started"),
             @("cd '$clean' && git restore a.txt", $repo, 'Bash', 'through', ''),
             @("cd '$repo' && git restore a.txt", $clean, 'Bash', 'refused', ''),
