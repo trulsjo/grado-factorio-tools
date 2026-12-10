@@ -694,9 +694,19 @@ if ($SelfTest) {
             @{ Code = $LASTEXITCODE; Text = $out }
         }
         # Each move case runs the script, as the hook runs, not Get-GitRefusal in this process: a
-        # throw is NOT checked only there (PR #576's review, finding J).
-        foreach ($m in $moves) {
-            $r = & $run (@{ tool_name = $m[2]; cwd = $m[1]; tool_input = @{ command = $m[0] } } | ConvertTo-Json -Compress)
+        # throw is NOT checked only there (PR #576's review, finding J). Several run at once, each
+        # pwsh taking seconds to start, and each result is kept by its case's place in the list, so
+        # the cases are checked in the list's order (Truls, 2026-12-10, on the self-test's time).
+        $hook = $PSCommandPath
+        $ran = @(0..($moves.Count - 1) | ForEach-Object -ThrottleLimit ([Environment]::ProcessorCount) -Parallel {
+                $m = ($using:moves)[$_]
+                $out = @{ tool_name = $m[2]; cwd = $m[1]; tool_input = @{ command = $m[0] } } | ConvertTo-Json -Compress | & pwsh -NoProfile -File $using:hook 2>&1 | Out-String
+                @{ At = $_; Code = $LASTEXITCODE; Text = $out }
+            })
+        $byPlace = @($null) * $moves.Count
+        foreach ($r in $ran) { $byPlace[$r.At] = $r }
+        for ($k = 0; $k -lt $moves.Count; $k++) {
+            $m = $moves[$k]; $r = $byPlace[$k]
             $json = try { $r.Text | ConvertFrom-Json } catch { $null }
             $got, $said = if ($r.Code -eq 2) { 'refused', $r.Text }
             elseif ($r.Code -eq 0 -and $json) { 'unchecked', [string] $json.hookSpecificOutput.additionalContext }
