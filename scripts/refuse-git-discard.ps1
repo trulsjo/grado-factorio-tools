@@ -65,9 +65,10 @@
     a failed move is read only by an `||` after it, in its and-or list. A line break straight after
     `&&` or `||` goes on with the list, as in Git Bash and pwsh 7.6.10. `popd` and `Pop-Location`
     return to where the matching `pushd` or `Push-Location` started; one with none leaves the place
-    not known, so a git call after it is NOT checked, as after a lost move. So does a `pushd` with
-    an option, as `-n` or `+1`, or with none, a `popd` with any, and `cd -` or `cd +`: where each
-    leaves the shell, and the stack, is not followed. Under the Bash tool, a
+    not known, so a git call after it is NOT checked, as after a lost move. So does, under the Bash
+    tool, a `pushd` with an option, as `-n` or `+1`, or with none, and a `popd` with any word, a
+    redirection or a comment not counted, and `cd -` or `cd +` under either: where each leaves the
+    shell, and the stack, is not followed. Under the Bash tool, a
     move inside parentheses ends at the `)`: Git Bash runs them in a subshell. Under the PowerShell
     tool a move inside parentheses lasts, as it does inside `& { }` (pwsh 7.6.10, measured at
     triage), and a move inside braces is read as lasting under either tool: a group in Git Bash, and
@@ -150,7 +151,8 @@
     tool, and one with no git call after it let through; after such a move, a `git -C`, `cd` or
     `pushd` to the dirty tree by its whole path refused, and by a relative one NOT checked; a move
     after `&&` or `||`, `popd` and `Pop-Location`, a `pushd` or `popd` with an option, a bare
-    `pushd` and `cd -`, a subshell and braces, each read as the section
+    `pushd` and `cd -`, a `pushd --`, a `popd` with a redirection or a comment, and pwsh's
+    `pushd -Path` and `popd -PassThru`, a subshell and braces, each read as the section
     on a move that may not run says, the script run, and each refusal or NOT checked naming the
     move; six pushes that may not run refused, and seven NOT checked, past the bound; a call that
     holds no command, one outside a repository, one with `--git-dir` and one with an unpaired quote
@@ -333,9 +335,15 @@ function Get-GitRefusal {
                 # A pushd with an option, as `-n` or `+1`, or with none, which swaps the top two;
                 # a popd with any; and `cd -` or `cd +`, back or on through the places visited:
                 # where each leaves the shell is not followed, so it is not known, and so is the
-                # stack a pushd or popd leaves (PR #576's review, finding B, route (b)).
-                $rest = @($s | Select-Object -Skip 1)
-                if (($s[0] -ceq 'pushd' -and (-not $rest -or @($rest -match '^[-+]'))) -or ($s[0] -ceq 'popd' -and $rest) -or
+                # stack a pushd or popd leaves (PR #576's review, finding B, route (b)). Its words
+                # are read less a redirection and a comment, and the options end at `--`; under
+                # the PowerShell tool, pushd and popd are Push-Location and Pop-Location, read as
+                # before, `-Path` and `-PassThru` included (finding L).
+                $rest = @(foreach ($r in Remove-Redirection @($s | Select-Object -Skip 1)) { if ($r -like '#*') { break }; $r })
+                $dash = [array]::IndexOf([string[]] $rest, '--')
+                $opts = if ($dash -ge 0) { @($rest | Select-Object -First $dash) } else { $rest }
+                $named = if ($dash -ge 0) { @($rest | Select-Object -Skip ($dash + 1)) } else { @($rest -notmatch '^[-+]') }
+                if (($GitBash -and $s[0] -ceq 'pushd' -and (-not $named -or @($opts -match '^[-+]'))) -or ($GitBash -and $s[0] -ceq 'popd' -and $rest) -or
                     ($s[0] -in 'cd', 'chdir', 'sl', 'Set-Location' -and @($rest | Where-Object { $_ -in '-', '+' }))) {
                     $why = "``$written`` moves where this does not follow"
                     $stack = if ($s[0] -in 'pushd', 'popd') { , @(@{ Dir = $b.Dir; Lost = $why; Notes = @(); By = $written }) } else { , $b.Pushed }
@@ -689,6 +697,14 @@ if ($SelfTest) {
             @("pushd -n '$clean'; popd; git restore a.txt", $repo, 'Bash', 'unchecked', "``pushd -n '$clean'`` moves where this does not follow"),
             @("pushd '$clean'; pushd; git restore a.txt", $repo, 'Bash', 'unchecked', '`pushd` moves where this does not follow'),
             @("cd '$repo'; cd '$clean'; cd -; git restore a.txt", $clean, 'Bash', 'unchecked', '`cd -` moves where this does not follow'),
+            # Not so a redirection or a comment, the options' end, or pwsh's own parameters.
+            @("pushd -- '$repo'; git restore a.txt", $clean, 'Bash', 'refused', ''),
+            @("pushd '$clean'; popd > /dev/null; git restore a.txt", $repo, 'Bash', 'refused', "``popd`` returns to where ``pushd '$clean'`` started"),
+            @("pushd '$clean'; popd # back`ngit restore a.txt", $repo, 'Bash', 'refused', "``popd`` returns to where ``pushd '$clean'`` started"),
+            @("pushd '$repo'; popd -n > /dev/null; git restore a.txt", $clean, 'Bash', 'unchecked', "``popd -n > '/dev/null'`` moves where this does not follow"),
+            @("pushd -Path '$repo'; git restore a.txt", $clean, 'PowerShell', 'refused', ''),
+            @("pushd -LiteralPath '$repo'; git restore a.txt", $clean, 'PowerShell', 'refused', ''),
+            @("pushd '$clean'; popd -PassThru; git restore a.txt", $repo, 'PowerShell', 'refused', "``popd`` returns to where ``pushd '$clean'`` started"),
             @("Pop-Location; git restore a.txt", $repo, 'PowerShell', 'unchecked', '`Pop-Location` has no `Push-Location` before it'),
             @("Push-Location '$clean'; Pop-Location; git restore a.txt", $repo, 'Bash', 'unchecked', '`Pop-Location` is no Git Bash command')
         )
