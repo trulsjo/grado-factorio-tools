@@ -152,7 +152,7 @@
     after `&&` or `||`, `popd` and `Pop-Location`, a `pushd` or `popd` with an option, a bare
     `pushd` and `cd -`, a subshell and braces, each read as the section
     on a move that may not run says, the script run, and each refusal or NOT checked naming the
-    move; a call that
+    move; six pushes that may not run refused, and seven NOT checked, past the bound; a call that
     holds no command, one outside a repository, one with `--git-dir` and one with an unpaired quote
     let through with the NOT-checked message; the script run on a Git Bash path to the dirty tree,
     exit 2 under the Bash tool, and exit 0 with the NOT-checked JSON under the PowerShell tool,
@@ -712,6 +712,16 @@ if ($SelfTest) {
         # stack and result would merge.
         $wholeRun = & $run (@{ tool_name = 'Bash'; cwd = $repo; tool_input = @{ command = "false && pushd '$clean'; cd '$repo'; git restore a.txt" } } | ConvertTo-Json -Compress)
         & $check '`false && pushd <clean>; cd <dirty>; git restore a.txt` from the dirty tree under the Bash tool, the script run: refused, naming no move' ($wholeRun.Code -eq 2 -and $wholeRun.Text -notmatch 'may not run|Judged there') "$($wholeRun.Code) $($wholeRun.Text)"
+        # The bound of 64 branches, on either side (PR #576's review, finding H): six pushes that
+        # may not run, each to a directory of its own, still refused; seven NOT checked.
+        $far = 1..7 | ForEach-Object { $d = Join-Path $temp "far$_"; $null = New-Item -ItemType Directory -Force $d; $d }
+        $bound = foreach ($pushes in 6, 7) {
+            $c = (@($far | Select-Object -First $pushes | ForEach-Object { "true && pushd '$_';" }) + 'git restore a.txt') -join ' '
+            $r = & $run (@{ tool_name = 'Bash'; cwd = $repo; tool_input = @{ command = $c } } | ConvertTo-Json -Compress)
+            $json = try { $r.Text | ConvertFrom-Json } catch { $null }
+            @{ N = $pushes; Code = $r.Code; Text = $r.Text; Told = [bool] ($json -and $json.hookSpecificOutput.additionalContext -match 'branch more ways than this follows') }
+        }
+        & $check 'six `true && pushd <dir>;` before `git restore a.txt` from the dirty tree, the script run: refused; seven: NOT checked, past the bound of 64 branches' ($bound[0].Code -eq 2 -and $bound[1].Code -eq 0 -and $bound[1].Told) (($bound | ForEach-Object { "$($_.N): $($_.Code) $($_.Text)" }) -join ' | ')
         $no = & $run '{"cwd":"."}'
         $outRun = & $run (@{ cwd = $outside; tool_input = @{ command = 'git stash' } } | ConvertTo-Json -Compress)
         $toldNo = try { ($no.Text | ConvertFrom-Json).hookSpecificOutput.additionalContext -match 'NOT checked' } catch { $false }
