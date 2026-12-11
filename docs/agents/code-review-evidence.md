@@ -43,8 +43,9 @@ is `main`, so the skill does not stop to ask for one; `/implement-spec` takes th
 the review on the pull request stays. The reason it stays: the skill, read on 2026-12-11 at
 version 1.3.2 of the `mattpocock-skills` plugin, sends two sub-agents, one reading the diff
 against the repository's written standards and a list of code smells and one against the ticket.
-It looks for no bugs and runs no `check.ps1`, no reverts, no prose lane and no scoring, so it
-cannot stand in for that review. Its two sub-agents are fewer than the 8 to 14 of #62's figures;
+It has no bug scan, though its ticket reader reports a requirement that looks implemented wrongly,
+and runs no `check.ps1`, no reverts, no prose lane and no scoring, so it cannot stand in for that
+review. Its two sub-agents are fewer than the 8 to 14 of #62's figures;
 its cost was not measured.
 
 The rule against a header listing what the code lists was added the same day, settling
