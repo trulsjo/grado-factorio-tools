@@ -117,26 +117,27 @@
     loaded fails at once, exit 1, naming it.
 
     WHAT IT CANNOT SEE. A git call it does not read as one: through an alias, git's own or the
-    shell's, through a variable, or from a script or program that runs git itself. A directory
-    reached through a variable, a substitution or a wildcard. A move that does not last, read as if
-    it did: one in a pipeline or before `&`, which Git Bash runs in a subshell, and one inside an
-    `if`, `while` or `for`, or a pwsh script block run later, which may not run; so a git call after
-    one is judged at the move's target alone, and passes in silence where that is clean though git
-    runs in a dirty tree (#572 leaves the pipeline and `&` open). A move that fails, as a `cd` to a
-    directory that is not there, read as made where no `||` follows it, or after `!` no `&&`. A
-    `!` before a pipeline, which flips the result of the pipeline's last command, read as flipping
-    its first's. A comment between `&&` or `||` and a line break, which ends the skip there
-    though the list goes on: from a dirty tree, `false && # note`, a line break, then
-    `cd <clean>; git restore a.txt` passes in silence where git runs in the dirty one (finding M).
-    Short options run together,
-    as `git restore -SW`, and an option written `-bnew` or `--create=x`. A Git Bash call that turns
-    path conversion off, as `MSYS_NO_PATHCONV=1 git -C /c/x ...`: git reads `/c/x` as written and
-    fails, where this reads `C:/x`. Both shells' quoting is read roughly: a word in double or single
-    quotes is one word with its quotes taken off, a backslash or backtick escapes the character
-    after it, and nothing is expanded. And whether a session hands a subagent's calls to the hook at
-    all, which is not measured. And whether the settings still reach it, unless -SelfTest is run on
-    them: that reads the wired command and the matchers of the entries that run it, and nothing else
-    of the settings.
+    shell's, through a variable, or from a script or program that runs git itself; and under the
+    Bash tool one after a shell keyword, as `if`, `then`, `else`, `while`, `until`, `do` or `time`,
+    which is read as the command, so `if ! git restore a.txt; then :; fi` from a dirty tree passes
+    in silence where bash runs it (#588). A directory reached through a variable, a substitution or
+    a wildcard. A move that does not last, read as if it did: one in a pipeline or before `&`, which
+    Git Bash runs in a subshell, and one inside an `if`, `while` or `for`, or a pwsh script block
+    run later, which may not run; so a git call after one is judged at the move's target alone, and
+    passes in silence where that is clean though git runs in a dirty tree (#572 leaves the pipeline
+    and `&` open). A move that fails, as a `cd` to a directory that is not there, read as made where
+    no `||` follows it, or after `!` no `&&`. A `!` before a pipeline, which flips the result of the
+    pipeline's last command, read as flipping its first's. A comment between `&&` or `||` and a line
+    break, which ends the skip there though the list goes on: from a dirty tree, `false && # note`,
+    a line break, then `cd <clean>; git restore a.txt` passes in silence where git runs in the dirty
+    one (finding M). Short options run together, as `git restore -SW`, and an option written `-bnew`
+    or `--create=x`. A Git Bash call that turns path conversion off, as `MSYS_NO_PATHCONV=1 git -C
+    /c/x ...`: git reads `/c/x` as written and fails, where this reads `C:/x`. Both shells' quoting
+    is read roughly: a word in double or single quotes is one word with its quotes taken off, a
+    backslash or backtick escapes the character after it, and nothing is expanded. And whether a
+    session hands a subagent's calls to the hook at all, which is not measured. And whether the
+    settings still reach it, unless -SelfTest is run on them: that reads the wired command and the
+    matchers of the entries that run it, and nothing else of the settings.
 
     TO CHECK IT, run the second example below.
 
