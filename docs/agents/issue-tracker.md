@@ -141,8 +141,10 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
   run is not on the head, or whose `check.ps1` step did not pass on every job, so after a push
   the body is edited to cite the new run once its `check.ps1` steps have passed (#455). A run of
   an earlier commit is not cited beside it: every cited run is held to the head.
-  The body does not recount the review: each review posts its findings as one comment on the
-  pull request, by the rule in [`code-review.md`](code-review.md).
+  The body does not recount the review on the pull request, which posts its findings as one
+  comment there, by the rule in [`code-review.md`](code-review.md). The one exception is the
+  review inside `/implement` and `/implement-spec`: the body lists the findings of that review
+  the session left unfixed (#585, ruling 3).
 - **The Blast Radius of a change to a script names each place a sibling uses it**, found by two
   greps of the whole sibling at a cited commit, documents included, not its gates alone. The
   first, `git -C <sibling> grep -n vendor/grado-factorio-tools/scripts/<script> <commit>`, lists
