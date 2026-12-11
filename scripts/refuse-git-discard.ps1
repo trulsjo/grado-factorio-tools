@@ -64,19 +64,18 @@
     session stood. Every command's result is read as not known but a move's, which is read as made;
     a failed move is read only by an `||` after it, in its and-or list, or after `!` an `&&`. A
     line break straight after `&&` or `||` goes on with the list, as in Git Bash and pwsh 7.6.10.
-    `popd` and `Pop-Location`
-    return to where the matching `pushd` or `Push-Location` started; one with none leaves the place
-    not known, so a git call after it is NOT checked, as after a lost move. So does, under the Bash
-    tool, a `pushd` with an option, as `-n` or `+1`, or with none, and a `popd` with any word, a
-    redirection or a comment not counted, and under either a move of any kind it follows with no
-    target, as a bare `cd`, `pushd`, `Set-Location` or `Push-Location`, `pushd -- -n` or
-    `pushd # here`, a comment, a redirection and an option being no target (#582), and `cd -` or
-    `cd +`: where each leaves the shell, and the stack, is not followed. Under the Bash tool, a
-    move inside parentheses ends at the `)`: Git Bash runs them in a subshell. Under the PowerShell
-    tool a move inside parentheses lasts, as it does inside `& { }` (pwsh 7.6.10, measured at
-    triage), and a move inside braces is read as lasting under either tool: a group in Git Bash, and
-    in pwsh as `& { }` runs it. A refusal or NOT checked says which move put the call where it was
-    judged. A command that branches more than 64 ways is NOT checked.
+    `popd` and `Pop-Location` return to where the matching `pushd` or `Push-Location` started; one
+    with none leaves the place not known, so a git call after it is NOT checked, as after a lost
+    move. So does, under the Bash tool, a `pushd` with an option, as `-n` or `+1`, or with none, and
+    a `popd` with any word, a redirection or a comment not counted, and under either a move of any
+    kind it follows with no target, as a bare `cd`, `pushd`, `Set-Location` or `Push-Location`,
+    `pushd -- -n` or `pushd # here`, a comment, a redirection and an option being no target (#582),
+    and `cd -` or `cd +`: where each leaves the shell, and the stack, is not followed. Under the
+    Bash tool, a move inside parentheses ends at the `)`: Git Bash runs them in a subshell. Under
+    the PowerShell tool a move inside parentheses lasts, as it does inside `& { }` (pwsh 7.6.10,
+    measured at triage), and a move inside braces is read as lasting under either tool: a group in
+    Git Bash, and in pwsh as `& { }` runs it. A refusal or NOT checked says which move put the call
+    where it was judged. A command that branches more than 64 ways is NOT checked.
 
     A COMMAND AFTER `!` (#582, ruled at triage 2026-12-11), under the Bash tool, runs as it would
     without the `!`, and is read so: a git call there is judged as the same call, a move there is
@@ -84,9 +83,9 @@
     command's result, a group's or a subshell's at its end, and so which side of `&&` and `||`
     after it runs: after `! cd <dir>`, read as made, a git call after `||` runs at `<dir>`, and one
     after `&&` only where the move failed, where the session stood. A result not known stays not
-    known, and each `!` flips it again. Under the PowerShell tool `!` is read as it was, a word
-    that is no command: pwsh reads it as `-not`, fails to parse it before a command, and flips no
-    side of `&&` or `||` (pwsh 7.6.11, measured at triage).
+    known, and a known one each `!` flips again. Under the PowerShell tool `!` is read as it was,
+    a word that is no command: pwsh reads it as `-not`, fails to parse it before a command, and
+    flips no side of `&&` or `||` (pwsh 7.6.11, measured at triage).
 
     The tree is read as it stands before the command runs, so `git commit -am x && git switch main`
     on a dirty tree is refused: the commit goes in a call of its own, and the switch in the next.
