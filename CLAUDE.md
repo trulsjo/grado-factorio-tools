@@ -72,8 +72,9 @@ submodule, [ADR 0001](docs/adr/0001-siblings-consume-this-repo-as-a-submodule.md
   `ready-for-agent` one, on a branch, never `main`. Tracker and pull request conventions are
   there; the shared ones in [`docs/tracker-conventions.md`](docs/tracker-conventions.md).
 - **Triage labels**: `docs/agents/triage-labels.md`.
-- **Code review**: **load `docs/agents/code-review.md` to review a pull request**, the prose
-  read as carefully as the code. It names the review inside `/implement` and `/implement-spec`.
+- **Code review**: **load `docs/agents/code-review.md` before a review, on a pull request or
+  inside `/implement` and `/implement-spec`.** On a pull request the prose is read as carefully
+  as the code.
 - **Domain docs**: `GLOSSARY.md` and `docs/adr/`. `docs/agents/domain.md`.
 
 ## Coding standards
