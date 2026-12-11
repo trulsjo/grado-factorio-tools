@@ -62,19 +62,31 @@
     that runs only if the move ran, as in `cd <dir> && git restore a.txt`, at `<dir>` alone; and one
     after `||` that runs only if the move failed, as in `cd <dir> || git restore a.txt`, where the
     session stood. Every command's result is read as not known but a move's, which is read as made;
-    a failed move is read only by an `||` after it, in its and-or list. A line break straight after
-    `&&` or `||` goes on with the list, as in Git Bash and pwsh 7.6.10. `popd` and `Pop-Location`
+    a failed move is read only by an `||` after it, in its and-or list, or after `!` an `&&`. A
+    line break straight after `&&` or `||` goes on with the list, as in Git Bash and pwsh 7.6.10.
+    `popd` and `Pop-Location`
     return to where the matching `pushd` or `Push-Location` started; one with none leaves the place
     not known, so a git call after it is NOT checked, as after a lost move. So does, under the Bash
     tool, a `pushd` with an option, as `-n` or `+1`, or with none, and a `popd` with any word, a
-    redirection or a comment not counted, and under either a `pushd` with no target, as a bare one
-    or `pushd -- -n`, and `cd -` or `cd +`: where each leaves the shell, and the stack, is not
-    followed. Under the Bash tool, a
+    redirection or a comment not counted, and under either a move of any kind it follows with no
+    target, as a bare `cd`, `pushd`, `Set-Location` or `Push-Location`, `pushd -- -n` or
+    `pushd # here`, a comment, a redirection and an option being no target (#582), and `cd -` or
+    `cd +`: where each leaves the shell, and the stack, is not followed. Under the Bash tool, a
     move inside parentheses ends at the `)`: Git Bash runs them in a subshell. Under the PowerShell
     tool a move inside parentheses lasts, as it does inside `& { }` (pwsh 7.6.10, measured at
     triage), and a move inside braces is read as lasting under either tool: a group in Git Bash, and
     in pwsh as `& { }` runs it. A refusal or NOT checked says which move put the call where it was
     judged. A command that branches more than 64 ways is NOT checked.
+
+    A COMMAND AFTER `!` (#582, ruled at triage 2026-12-11), under the Bash tool, runs as it would
+    without the `!`, and is read so: a git call there is judged as the same call, a move there is
+    followed, and a group or a subshell there is read as the same group or subshell. `!` flips the
+    command's result, a group's or a subshell's at its end, and so which side of `&&` and `||`
+    after it runs: after `! cd <dir>`, read as made, a git call after `||` runs at `<dir>`, and one
+    after `&&` only where the move failed, where the session stood. A result not known stays not
+    known, and each `!` flips it again. Under the PowerShell tool `!` is read as it was, a word
+    that is no command: pwsh reads it as `-not`, fails to parse it before a command, and flips no
+    side of `&&` or `||` (pwsh 7.6.11, measured at triage).
 
     The tree is read as it stands before the command runs, so `git commit -am x && git switch main`
     on a dirty tree is refused: the commit goes in a call of its own, and the switch in the next.
@@ -94,7 +106,8 @@
     It does not name `git clean -n`, which is refused as any clean is (Truls, 2026-12-07, on #569).
     A git call in a compound, after `&&`, `||`, `;`, `|`, `&` or a newline, or
     inside parentheses or braces, is found, and so is one after the assignments that lead a command,
-    as `MSYS_NO_PATHCONV=1 git ...`; a `x=y` word later in the call is an argument.
+    as `MSYS_NO_PATHCONV=1 git ...`, or under the Bash tool after `!`; a `x=y` word later in the
+    call is an argument.
 
     IT FAILS OPEN, LOUDLY (Truls's ruling). Where it cannot tell, it lets the command run and
     prints, on stdout, JSON whose additionalContext tells the agent the command was NOT checked: a
@@ -111,11 +124,9 @@
     `if`, `while` or `for`, or a pwsh script block run later, which may not run; so a git call after
     one is judged at the move's target alone, and passes in silence where that is clean though git
     runs in a dirty tree (#572 leaves the pipeline and `&` open). A move that fails, as a `cd` to a
-    directory that is not there, read as made where no `||` follows it. A command after `!`, which
-    flips its result, is not read at all: a git call there, as `! git restore a.txt`, passes in
-    silence, and a move there is not followed, so from a clean tree
-    `! cd <dirty> || git restore a.txt` passes in silence where git runs in the dirty one (PR #576's
-    review, finding D). A comment between `&&` or `||` and a line break, which ends the skip there
+    directory that is not there, read as made where no `||` follows it, or after `!` no `&&`. A
+    `!` before a pipeline, which flips the result of the pipeline's last command, read as flipping
+    its first's. A comment between `&&` or `||` and a line break, which ends the skip there
     though the list goes on: from a dirty tree, `false && # note`, a line break, then
     `cd <clean>; git restore a.txt` passes in silence where git runs in the dirty one (finding M).
     Short options run together,
@@ -159,9 +170,13 @@
     that opens `#` after `pushd` or `popd`, and pwsh's
     `pushd -Path` and `popd -PassThru`, a subshell and braces, each read as the section
     on a move that may not run says, the script run, and each refusal or NOT checked naming the
-    move; six pushes that may not run refused, and seven NOT checked, past the bound; a call that
-    holds no command, one outside a repository, one with `--git-dir` and one with an unpaired quote
-    let through with the NOT-checked message; the script run on a Git Bash path to the dirty tree,
+    move; a move of each kind with no target, a comment none, under either tool, NOT checked,
+    named; under the Bash tool a git call, a move, a group and a subshell after `!`, each read as
+    the section on a command after `!` says, `! !` flipping back and a group skipped whole not
+    flipped, and under the PowerShell tool `! git restore a.txt` let through as before; six pushes
+    that may not run refused, and seven NOT checked, past the bound; a call that holds no command,
+    one outside a repository, one with `--git-dir` and one with an unpaired quote let through with
+    the NOT-checked message; the script run on a Git Bash path to the dirty tree,
     exit 2 under the Bash tool, and exit 0 with the NOT-checked JSON under the PowerShell tool,
     where the call names no tool and where it names `bash`, on Windows. Then the first example's
     command, run through sh, refuses with exit 2 and a reason, and where the project holds no hook
@@ -294,6 +309,10 @@ function Get-GitRefusal {
     $branches = [Collections.Generic.List[hashtable]]::new()
     $branches.Add(@{ Dir = $Cwd; Lost = $null; Pushed = @(); Saved = @(); Status = 'unknown'; Skip = $false; Depth = 0; Failed = $false; Notes = @(); Last = $null })
     $copy = { param($b, $with) $c = $b.Clone(); foreach ($k in $with.Keys) { $c[$k] = $with[$k] }; $c }
+    # A result as `!` flips it; one not known stays so. And for each group open, whether a `!`
+    # leads it, which flips its result at its end (#582).
+    $flipped = @{ ok = 'fail'; fail = 'ok'; unknown = 'unknown' }
+    $flips = [Collections.Generic.Stack[bool]]::new()
     $keep = {
         param($list)
         $seen = @{}
@@ -316,8 +335,14 @@ function Get-GitRefusal {
             if ($w.Comment -and $remark -lt 0) { $remark = $segment.Count }
             $segment.Add($w.Word); continue
         }
+        # Under the Bash tool, a `!` that leads a command flips its result, and the command runs as
+        # without it, each `!` flipping it again (#582); one alone before `(` or `{` flips the
+        # group's, at its end. Under the PowerShell tool `!` is pwsh's `-not`, read as a word.
+        $bang = 0
+        if ($GitBash) { while ($bang -lt $segment.Count -and $segment[$bang] -ceq '!') { $bang++ } }
+        $flip = $bang % 2 -eq 1
         # The assignments that lead a command, as `MSYS_NO_PATHCONV=1 git ...`; not a later one.
-        $lead = 0
+        $lead = $bang
         while ($lead -lt $segment.Count -and $segment[$lead] -match '^\w+=') { $lead++ }
         $s = @($segment | Select-Object -Skip $lead)
         # How many words after the command's name come before a comment.
@@ -330,11 +355,14 @@ function Get-GitRefusal {
         if ($s) {
             # The command as a reason names it, a word holding a path quoted: one flat list, or two
             # words after it are joined as `System.Object[]` (PR #576's review, finding G).
-            $written = (@($s[0]) + @(@($s | Select-Object -Skip 1) | ForEach-Object { if ($_ -match '[\\/:]') { "'$_'" } else { $_ } })) -join ' '
+            $written = ('! ' * $bang) + ((@($s[0]) + @(@($s | Select-Object -Skip 1) | ForEach-Object { if ($_ -match '[\\/:]') { "'$_'" } else { $_ } })) -join ' ')
             $next = [Collections.Generic.List[hashtable]]::new()
+            # The branches that skip the command, whose result `!` does not flip.
+            $passed = [Collections.Generic.HashSet[hashtable]]::new()
             $judged = @()
             foreach ($b in $branches) {
                 if ($b.Skip) {
+                    $null = $passed.Add($b)
                     # A command skipped is no move, but named as one that may not run, inside a
                     # group skipped whole too (PR #576's review, finding F); one alone ends the
                     # skip, a group's `)` ends its.
@@ -354,18 +382,20 @@ function Get-GitRefusal {
                 # are read less a redirection and a comment, a `#` word in quotes no comment
                 # (finding P), and the options end at `--`; under the PowerShell tool, pushd and
                 # popd are Push-Location and Pop-Location, read as before, `-Path` and `-PassThru`
-                # included (finding L). A pushd with no word the move below takes for its target,
-                # as a bare one under the PowerShell tool or `pushd -- -n`, is not known either,
-                # by name (finding Q).
+                # included (finding L). A move with no word the move below takes for its target,
+                # of any kind, as a bare `cd`, `pushd` or `Set-Location`, `pushd -- -n`, or
+                # `pushd # here`, whose `#` opens a comment, is not known either, by name (finding
+                # Q; #582): a bare `cd` in Git Bash goes home, which is not followed.
                 $rest = @(Remove-Redirection @($s | Select-Object -Skip 1 | Select-Object -First $uncommented))
                 $dash = [array]::IndexOf([string[]] $rest, '--')
                 $opts = if ($dash -ge 0) { @($rest | Select-Object -First $dash) } else { $rest }
                 $named = if ($dash -ge 0) { @($rest | Select-Object -Skip ($dash + 1)) } else { @($rest -notmatch '^[-+]') }
+                $targets = @($rest | Where-Object { $_ -notlike '-*' })
                 if (($GitBash -and $s[0] -ceq 'pushd' -and (-not $named -or @($opts -match '^[-+]'))) -or ($GitBash -and $s[0] -ceq 'popd' -and $rest) -or
-                    ($s[0] -ceq 'pushd' -and -not @($s | Select-Object -Skip 1 | Where-Object { $_ -notlike '-*' })) -or
+                    ($s[0] -in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location' -and -not $targets) -or
                     ($s[0] -in 'cd', 'chdir', 'sl', 'Set-Location' -and @($rest | Where-Object { $_ -in '-', '+' }))) {
                     $why = "``$written`` moves where this does not follow"
-                    $stack = if ($s[0] -in 'pushd', 'popd') { , @(@{ Dir = $b.Dir; Lost = $why; Notes = @(); By = $written }) } else { , $b.Pushed }
+                    $stack = if ($s[0] -in 'pushd', 'popd', 'Push-Location') { , @(@{ Dir = $b.Dir; Lost = $why; Notes = @(); By = $written }) } else { , $b.Pushed }
                     $next.Add((& $copy $b @{ Lost = $why; Pushed = $stack; Status = 'unknown'; Notes = @(); Last = $written })); continue
                 }
                 # popd returns to where the matching pushd started; with none, where it stands is
@@ -389,21 +419,25 @@ function Get-GitRefusal {
                     # move to a whole path says where it stands, and drops them (finding F).
                     $moved = & $copy $b @{ Status = 'ok'; Failed = $false }
                     if ($s[0] -in 'pushd', 'Push-Location') { $moved.Pushed = @($b.Pushed) + @{ Dir = $b.Dir; Lost = $b.Lost; Notes = $b.Notes; By = $written } }
-                    $target = @($s | Select-Object -Skip 1 | Where-Object { $_ -notlike '-*' })[0]
-                    if ($target -and $target -notmatch '[$*?%]') {
+                    $target = $targets[0]
+                    if ($target -notmatch '[$*?%]') {
                         $nativeTarget = & $native $target
                         $moved.Dir = [IO.Path]::GetFullPath($nativeTarget, $b.Dir)
                         if ([IO.Path]::IsPathFullyQualified($nativeTarget)) { $moved.Lost = $null; $moved.Notes = @() }
                     }
+                    # After `!`, a move made fails, so what follows `||` runs where it moved, and a
+                    # move that failed runs what follows `&&` (#582).
+                    if ($flip) { $moved.Notes = @($moved.Notes) + "``$written`` is read as made, its result flipped by ``!``" }
                     $moved.Last = $written
                     $next.Add($moved)
-                    $next.Add((& $copy $b @{ Status = 'fail'; Failed = $true; Notes = @($b.Notes) + "``$written``, before ``||``, may fail" }))
+                    $next.Add((& $copy $b @{ Status = 'fail'; Failed = $true; Notes = @($b.Notes) + "``$written``, before ``$(if ($flip) { '&&' } else { '||' })``, may fail" }))
                     continue
                 }
                 $b.Status = 'unknown'
                 if ($s[0] -match '^(.*[\\/])?git(\.exe)?$') { $judged += $b }
                 $next.Add($b)
             }
+            if ($flip) { foreach ($b in $next) { if (-not $passed.Contains($b)) { $b.Status = $flipped[$b.Status] } } }
             if ($judged) {
                 $i = 1
                 $atPath = $null
@@ -471,6 +505,10 @@ function Get-GitRefusal {
         # too, ends the list (finding K).
         if ($op -eq "`n" -and -not $had -and $waits) { continue }
         $waits = $op -in '&&', '||'
+        if ($op -in '(', '{') { $flips.Push($flip) }
+        # A `)` or `}` with none open, which neither shell runs, flips nothing.
+        $flipGroup = $false
+        if ($op -in ')', '}') { $null = $flips.TryPop([ref] $flipGroup) }
         $next = [Collections.Generic.List[hashtable]]::new()
         foreach ($b in $branches) {
             if ($op -in '(', '{') {
@@ -483,8 +521,12 @@ function Get-GitRefusal {
                 if ($b.Skip) {
                     if ($b.Depth -gt 0) { $b.Depth-- }
                     if ($b.Depth -eq 0) { $b.Skip = $false }
+                    $next.Add($b); continue
                 }
-                elseif (@($b.Saved).Count) {
+                # A branch that ran the group has its result flipped by a `!` before it; one that
+                # skipped it whole, above, has not.
+                if ($flipGroup) { $b = & $copy $b @{ Status = $flipped[$b.Status] } }
+                if (@($b.Saved).Count) {
                     $was = @($b.Saved)[-1]
                     $b.Saved = @($b.Saved | Select-Object -SkipLast 1)
                     # A subshell's moves end at its `)`, under the Bash tool (#572), and so does a
@@ -714,6 +756,7 @@ if ($SelfTest) {
             # and the stack: a popd after them does not say where the shell stands again.
             @("pushd '$clean'; pushd '$repo'; popd +1; git restore a.txt", $repo, 'Bash', 'unchecked', '`popd +1` moves where this does not follow'),
             @("pushd '$repo'; popd -n; git restore a.txt", $clean, 'Bash', 'unchecked', '`popd -n` moves where this does not follow'),
+            @("pushd '$clean'; popd -n; popd; git restore a.txt", $repo, 'Bash', 'unchecked', '`popd -n` moves where this does not follow'),
             @("pushd -n '$clean'; git restore a.txt", $repo, 'Bash', 'unchecked', "``pushd -n '$clean'`` moves where this does not follow"),
             @("pushd -n '$clean'; popd; git restore a.txt", $repo, 'Bash', 'unchecked', "``pushd -n '$clean'`` moves where this does not follow"),
             @("pushd '$clean'; pushd; git restore a.txt", $repo, 'Bash', 'unchecked', '`pushd` moves where this does not follow'),
@@ -733,7 +776,40 @@ if ($SelfTest) {
             @("pushd -- -n; git restore a.txt", $repo, 'Bash', 'unchecked', '`pushd -- -n` moves where this does not follow'),
             @("pushd '$clean'; popd -PassThru; git restore a.txt", $repo, 'PowerShell', 'refused', "``popd`` returns to where ``pushd '$clean'`` started"),
             @("Pop-Location; git restore a.txt", $repo, 'PowerShell', 'unchecked', '`Pop-Location` has no `Push-Location` before it'),
-            @("Push-Location '$clean'; Pop-Location; git restore a.txt", $repo, 'Bash', 'unchecked', '`Pop-Location` is no Git Bash command')
+            @("Push-Location '$clean'; Pop-Location; git restore a.txt", $repo, 'Bash', 'unchecked', '`Pop-Location` is no Git Bash command'),
+            # A move with no target, of any kind, under either tool, leaves the place not known,
+            # named; a comment is no target (#582). A bare Push-Location leaves the stack not
+            # known too.
+            @("cd; git restore a.txt", $repo, 'Bash', 'unchecked', '`cd` moves where this does not follow'),
+            @("cd -- # here`ngit restore a.txt", $repo, 'Bash', 'unchecked', '`cd -- # here` moves where this does not follow'),
+            @("Push-Location; git restore a.txt", $repo, 'PowerShell', 'unchecked', '`Push-Location` moves where this does not follow'),
+            @("Set-Location; git restore a.txt", $repo, 'PowerShell', 'unchecked', '`Set-Location` moves where this does not follow'),
+            @("sl; git restore a.txt", $repo, 'PowerShell', 'unchecked', '`sl` moves where this does not follow'),
+            @("chdir > out.log; git restore a.txt", $repo, 'PowerShell', 'unchecked', '`chdir > out.log` moves where this does not follow'),
+            @("Push-Location; Pop-Location; git restore a.txt", $repo, 'PowerShell', 'unchecked', '`Push-Location` moves where this does not follow'),
+            @("pushd # here`ngit restore a.txt", $repo, 'PowerShell', 'unchecked', '`pushd # here` moves where this does not follow'),
+            @("pushd # here`ngit restore a.txt", $repo, 'Bash', 'unchecked', '`pushd # here` moves where this does not follow'),
+            # Under the Bash tool a command after `!` runs as without it, and `!` flips which side
+            # of `&&` and `||` runs after it, a group's or a subshell's at its end (#582).
+            @("! git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("! git restore a.txt", $clean, 'Bash', 'through', ''),
+            @("! ! git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("! cd '$repo' || git restore a.txt", $clean, 'Bash', 'refused', "``! cd '$repo'`` is read as made, its result flipped by ``!``"),
+            @("! cd '$clean' && git restore a.txt", $repo, 'Bash', 'refused', "``! cd '$clean'``, before ``&&``, may fail"),
+            @("! cd '$repo' && git restore a.txt", $clean, 'Bash', 'through', ''),
+            @("! ! cd '$repo' && git restore a.txt", $clean, 'Bash', 'refused', ''),
+            @("! { git restore a.txt; }", $repo, 'Bash', 'refused', ''),
+            @("! { cd '$repo'; }; git restore a.txt", $clean, 'Bash', 'refused', ''),
+            @("! (cd '$repo'); git restore a.txt", $clean, 'Bash', 'through', ''),
+            @("! { cd '$repo'; } || git restore a.txt", $clean, 'Bash', 'refused', ''),
+            @("! { cd '$repo'; } && git restore a.txt", $clean, 'Bash', 'through', ''),
+            # A group skipped whole is not flipped: its result is the skip's, here the popd's.
+            @("pushd '$clean'; popd || ! { ls; } || cd '$repo'; git restore a.txt", $clean, 'Bash', 'through', ''),
+            @("pushd '$clean'; popd || ! ls || cd '$repo'; git restore a.txt", $clean, 'Bash', 'through', ''),
+            # A subshell's result is flipped at its `)`: popd made, so `&&` is skipped.
+            @("pushd .; ! (popd) && cd '$repo'; git restore a.txt", $clean, 'Bash', 'through', ''),
+            # Under the PowerShell tool `!` is read as before: a word, so no git call follows it.
+            @("! git restore a.txt", $repo, 'PowerShell', 'through', '')
         )
         # The script itself, with the call on stdin: a refusal is exit 2 and a reason on stderr; a
         # call it cannot check is exit 0 and the JSON on stdout; one it lets through, exit 0 and
