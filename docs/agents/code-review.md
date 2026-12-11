@@ -10,8 +10,9 @@ values and its own steps. The evidence is in [code-review-evidence.md](code-revi
   no argument of it, `--comment` among them, changes when or how the review is recorded.
 - **When: on the pull request, and inside `/implement` and `/implement-spec`.** There it is
   `/mattpocock-skills:code-review` against `main`, by its own steps; no other `/code-review`
-  skill. Findings the session agrees with are fixed before the first push, the rest listed in the
-  pull request's body. Any other skill skips its review step. Before the first push the session
+  skill, on work committed first. Findings the session agrees with are fixed before the first
+  push, under `/implement-spec` before its draft is marked ready, the rest listed in the pull
+  request's body. Any other skill skips its review step. Before the first push the session
   walks the absolute-words list, and before each it runs whatever its diff or message says a
   script or a command does, prints, refuses or exits with.
 - **Second pass: `on request`**, the [panel](review-panel.md), when Truls asks.
