@@ -525,7 +525,22 @@ function Get-GitRefusal {
                 }
                 # A branch that ran the group has its result flipped by a `!` before it; one that
                 # skipped it whole, above, has not.
-                if ($flipGroup) { $b = & $copy $b @{ Status = $flipped[$b.Status] } }
+                if ($flipGroup) {
+                    $b = & $copy $b @{ Status = $flipped[$b.Status] }
+                    # A move that failed in the group is answered by the other operator once the
+                    # group's result is flipped (PR #587's review, finding C).
+                    if ($b.Failed) {
+                        $n = @($b.Notes)
+                        for ($i = $n.Count - 1; $i -ge 0; $i--) {
+                            if ($n[$i] -match ', before `(&&|\|\|)`, may fail$') {
+                                $other = if ($Matches[1] -eq '&&') { '||' } else { '&&' }
+                                $n[$i] = $n[$i] -replace '`(&&|\|\|)`, may fail$', "``$other``, may fail"
+                                break
+                            }
+                        }
+                        $b.Notes = $n
+                    }
+                }
                 if (@($b.Saved).Count) {
                     $was = @($b.Saved)[-1]
                     $b.Saved = @($b.Saved | Select-Object -SkipLast 1)
@@ -807,6 +822,9 @@ if ($SelfTest) {
             @("! (cd '$repo'); git restore a.txt", $clean, 'Bash', 'through', ''),
             @("! { cd '$repo'; } || git restore a.txt", $clean, 'Bash', 'refused', ''),
             @("! { cd '$repo'; } && git restore a.txt", $clean, 'Bash', 'through', ''),
+            # A move that failed in a group whose result `!` flips is answered by `&&`.
+            @("! (cd '$clean') && git restore a.txt", $repo, 'Bash', 'refused', "``cd '$clean'``, before ``&&``, may fail"),
+            @("(cd '$clean') || git restore a.txt", $repo, 'Bash', 'refused', "``cd '$clean'``, before ``||``, may fail"),
             # A group skipped whole is not flipped: its result is the skip's, here the popd's.
             @("pushd '$clean'; popd || ! { ls; } || cd '$repo'; git restore a.txt", $clean, 'Bash', 'through', ''),
             @("pushd '$clean'; popd || ! ls || cd '$repo'; git restore a.txt", $clean, 'Bash', 'through', ''),
