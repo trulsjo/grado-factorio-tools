@@ -391,7 +391,7 @@ function Get-GitRefusal {
                 $named = if ($dash -ge 0) { @($rest | Select-Object -Skip ($dash + 1)) } else { @($rest -notmatch '^[-+]') }
                 $targets = @($rest | Where-Object { $_ -notlike '-*' })
                 if (($GitBash -and $s[0] -ceq 'pushd' -and (-not $named -or @($opts -match '^[-+]'))) -or ($GitBash -and $s[0] -ceq 'popd' -and $rest) -or
-                    ($s[0] -in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location' -and -not $targets) -or
+                    ($s[0] -in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location' -and $targets.Count -eq 0) -or
                     ($s[0] -in 'cd', 'chdir', 'sl', 'Set-Location' -and @($rest | Where-Object { $_ -in '-', '+' }))) {
                     $why = "``$written`` moves where this does not follow"
                     $stack = if ($s[0] -in 'pushd', 'popd', 'Push-Location') { , @(@{ Dir = $b.Dir; Lost = $why; Notes = @(); By = $written }) } else { , $b.Pushed }
@@ -418,8 +418,9 @@ function Get-GitRefusal {
                     # move to a whole path says where it stands, and drops them (finding F).
                     $moved = & $copy $b @{ Status = 'ok'; Failed = $false }
                     if ($s[0] -in 'pushd', 'Push-Location') { $moved.Pushed = @($b.Pushed) + @{ Dir = $b.Dir; Lost = $b.Lost; Notes = $b.Notes; By = $written } }
+                    # An empty target, as `cd ''`, leaves the shell where it is.
                     $target = $targets[0]
-                    if ($target -notmatch '[$*?%]') {
+                    if ($target -and $target -notmatch '[$*?%]') {
                         $nativeTarget = & $native $target
                         $moved.Dir = [IO.Path]::GetFullPath($nativeTarget, $b.Dir)
                         if ([IO.Path]::IsPathFullyQualified($nativeTarget)) { $moved.Lost = $null; $moved.Notes = @() }
@@ -788,6 +789,10 @@ if ($SelfTest) {
             @("Push-Location; Pop-Location; git restore a.txt", $repo, 'PowerShell', 'unchecked', '`Push-Location` moves where this does not follow'),
             @("pushd # here`ngit restore a.txt", $repo, 'PowerShell', 'unchecked', '`pushd # here` moves where this does not follow'),
             @("pushd # here`ngit restore a.txt", $repo, 'Bash', 'unchecked', '`pushd # here` moves where this does not follow'),
+            # An empty word is a target, which leaves the shell where it stands (PR #587's review,
+            # finding B).
+            @("cd ''; git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("cd ''; git restore a.txt", $repo, 'PowerShell', 'refused', ''),
             # Under the Bash tool a command after `!` runs as without it, and `!` flips which side
             # of `&&` and `||` runs after it, a group's or a subshell's at its end (#582).
             @("! git restore a.txt", $repo, 'Bash', 'refused', ''),
