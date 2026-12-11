@@ -34,14 +34,18 @@ caught, that is the evidence for bringing it back.
 
 **The review inside `/implement` came back, as a different skill.** Changed 2026-12-11, settling
 [#585](https://github.com/trulsjo/grado-factorio-tools/issues/585), after `/implement #582` ended
-with no review under the rule above. Truls asked that the review step inside `/implement` run
-again, as `/mattpocock-skills:code-review` and no other `/code-review` skill, and ruled that
-`/implement-spec` takes the same rule, against `main` so the skill does not stop to ask for a
-fixed point. The review on the pull request stays: the skill, read at version 1.3.2 of the
-`mattpocock-skills` plugin, sends two sub-agents, one reading the diff against the repository's
-written standards and a list of code smells and one against the ticket. It looks for no bugs and
-runs no `check.ps1`, no reverts, no prose lane and no scoring, so it cannot stand in for that
-review. Its two sub-agents are fewer than the 8 to 14 of #62's figures; its cost was not measured.
+with no review under `code-review.md`'s rule since #62, "Skip the review step inside `/implement`
+or any skill". Truls asked that the review step inside `/implement` run again, as
+`/mattpocock-skills:code-review` and no other `/code-review` skill. Truls ruled the rest at #585's
+triage: the skill follows its own steps, not that page's; the session fixes the findings it
+agrees with before the first push and lists the rest in the pull request's body; the fixed point
+is `main`, so the skill does not stop to ask for one; `/implement-spec` takes the same rule; and
+the review on the pull request stays. The reason it stays: the skill, read on 2026-12-11 at
+version 1.3.2 of the `mattpocock-skills` plugin, sends two sub-agents, one reading the diff
+against the repository's written standards and a list of code smells and one against the ticket.
+It looks for no bugs and runs no `check.ps1`, no reverts, no prose lane and no scoring, so it
+cannot stand in for that review. Its two sub-agents are fewer than the 8 to 14 of #62's figures;
+its cost was not measured.
 
 The rule against a header listing what the code lists was added the same day, settling
 [#61](https://github.com/trulsjo/grado-factorio-tools/issues/61): most findings across the reviews
