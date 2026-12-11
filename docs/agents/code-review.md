@@ -8,13 +8,12 @@ values and its own steps. The evidence is in [code-review-evidence.md](code-revi
 
 - **`/code-review` runs this page, not the plugin's steps**, for the review on the pull request;
   no argument of it, `--comment` among them, changes when or how the review is recorded.
-- **When: on the pull request.** Before the first push the session walks the absolute-words
-  list, and before each it runs whatever its diff or message says a script or a command does,
-  prints, refuses or exits with.
-- **Inside `/implement` and `/implement-spec`: `/mattpocock-skills:code-review` against
-  `main`**, by its own steps; no other `/code-review` skill. Findings the session agrees with
-  are fixed before the first push, the rest listed in the pull request's body. The review on the
-  pull request still runs. Any other skill skips its review step.
+- **When: on the pull request, and inside `/implement` and `/implement-spec`.** There it is
+  `/mattpocock-skills:code-review` against `main`, by its own steps; no other `/code-review`
+  skill. Findings the session agrees with are fixed before the first push, the rest listed in the
+  pull request's body. Any other skill skips its review step. Before the first push the session
+  walks the absolute-words list, and before each it runs whatever its diff or message says a
+  script or a command does, prints, refuses or exits with.
 - **Second pass: `on request`**, the [panel](review-panel.md), when Truls asks.
 - **Trigger page:** this page. **Brief template:** [review-brief.md](review-brief.md).
   **Reviewer's copy:** a clone. **Raw output:** none. **Merge workflow:** `check.yml`.
