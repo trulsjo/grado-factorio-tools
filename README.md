@@ -860,7 +860,8 @@ also reads its hooks and workflows passes them:
     pwsh -File scripts/comment-line-check.ps1 -All -Path 'scripts/*.ps1,.githooks/*,.github/workflows/*.yml'
 
 `-All` that reads no file fails. What it cannot see is in its header. `-SelfTest` runs it on a
-scratch repository.
+scratch repository. With `-All` too it reads the staged copy, and says so; it names each file
+whose working-tree copy differs, "stage it to read your edit", and does not fail on one (#584).
 
 ## Running a review's reverts
 
