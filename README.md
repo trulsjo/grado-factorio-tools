@@ -726,6 +726,20 @@ the body of every pull request here, and again when the body is edited. A word t
 commit in the clone, such as a commit of a sibling, is said to be unchecked and passes. What else
 it cannot see is in its header. `-SelfTest` proves it can fail.
 
+## Checking the citations in the prose a pull request adds
+
+`scripts/cite-check.ps1` holds the Markdown lines a range adds to the rule `-CiteSiblings`
+holds a body to (#583): a sentence that names another of these repositories carries a commit and
+an ISO date. It reads each `*.md` file the range adds lines to whole, as at the range's end, and
+fails on such a sentence only where it spans an added line, so text already on `main` passes.
+
+    pwsh -File scripts/cite-check.ps1 -Range origin/main...HEAD
+
+The rule has one home, `scripts/cite-lib.ps1`, which `pr-body-check.ps1` loads too. CI runs the
+check on a pull request; `scripts/check.ps1`, and so the pre-push hook, runs its `-SelfTest`
+alone, by #583's ruling. A script's help is not read. `-SelfTest` builds a scratch repository and
+needs git.
+
 ## Checking that the commits the tree cites are on main
 
 A rebase merge leaves a branch's own commits reachable from no ref, and a page that cites one
@@ -1000,6 +1014,8 @@ scripts/     PowerShell entry points, one job each, and the libraries they
              and pr-body-check.ps1 share,
              format-character-lib.ps1, the reading of a format character, as U+FEFF,
              the same two share,
+             cite-lib.ps1, the rule pr-body-check.ps1 -CiteSiblings holds a body to,
+             which cite-check.ps1 holds a range's added Markdown lines to,
              self-test-halves.ps1, the runner a -SelfTest hands its halves to,
              and hook-matcher.ps1, which reads a session hook's matcher, and a Git Bash
              path, /c/..., for refuse-git-discard.ps1, refuse-pr-body.ps1 and
