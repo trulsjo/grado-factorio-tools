@@ -151,7 +151,11 @@
     which bash runs as a command it does not have, read as the keyword: from a dirty tree,
     `'if' cd <clean>; git restore a.txt` is NOT checked, naming the move, where bash fails the
     `'if'` and runs git in the dirty tree, and `'if' git restore a.txt` is refused though bash runs
-    no git (PR #589's review, finding D). A directory reached
+    no git (PR #589's review, finding D). A group after a keyword, `{ ... }`, read as run, its move
+    followed where a bare move there would not be: from a dirty tree,
+    `if false; then { cd <clean>; }; fi; git restore a.txt` passes in silence where bash skips the
+    group and runs git in the dirty tree (finding H); a subshell there, `( ... )`, does not last,
+    so the same call with `(cd <clean>)` is refused. A directory reached
     through a variable, a substitution or a wildcard. A move that does not last, read as if it did:
     one in a pipeline or before `&`, which Git Bash runs in a subshell, and one inside an `if`,
     `while` or `for` that no keyword leads, as on a line of its own or after a `;` there, or a pwsh
