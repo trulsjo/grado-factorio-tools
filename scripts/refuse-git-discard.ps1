@@ -307,11 +307,11 @@ function Get-GitRefusal {
     # the places a pushd saved; Saved, the places a subshell's `(` keeps for its `)`; Status of the
     # last command run, ok, fail or unknown; Skip, whether the branch skips the command now read,
     # and Depth, the groups it is inside while skipping; Failed, a move that failed, kept only to
-    # the end of its and-or list; Notes, each move that may not have run or was undone; and Last,
-    # the last move, which a subshell's `)` names (PR #576's review, finding E: every branch holds
-    # it, which strict mode reads).
+    # the end of its and-or list, and FailedIn, the groups open where it failed; Notes, each move
+    # that may not have run or was undone; and Last, the last move, which a subshell's `)` names
+    # (PR #576's review, finding E: every branch holds it, which strict mode reads).
     $branches = [Collections.Generic.List[hashtable]]::new()
-    $branches.Add(@{ Dir = $Cwd; Lost = $null; Pushed = @(); Saved = @(); Status = 'unknown'; Skip = $false; Depth = 0; Failed = $false; Notes = @(); Last = $null })
+    $branches.Add(@{ Dir = $Cwd; Lost = $null; Pushed = @(); Saved = @(); Status = 'unknown'; Skip = $false; Depth = 0; Failed = $false; FailedIn = 0; Notes = @(); Last = $null })
     $copy = { param($b, $with) $c = $b.Clone(); foreach ($k in $with.Keys) { $c[$k] = $with[$k] }; $c }
     # A result as `!` flips it; one not known stays so. And for each group open, whether a `!`
     # leads it, which flips its result at its end (#582).
@@ -435,7 +435,7 @@ function Get-GitRefusal {
                     if ($flip) { $moved.Notes = @($moved.Notes) + "``$written`` is read as made, its result flipped by ``!``" }
                     $moved.Last = $written
                     $next.Add($moved)
-                    $next.Add((& $copy $b @{ Status = 'fail'; Failed = $true; Notes = @($b.Notes) + "``$written``, before ``$(if ($flip) { '&&' } else { '||' })``, may fail" }))
+                    $next.Add((& $copy $b @{ Status = 'fail'; Failed = $true; FailedIn = @($b.Saved).Count; Notes = @($b.Notes) + "``$written``, before ``$(if ($flip) { '&&' } else { '||' })``, may fail" }))
                     continue
                 }
                 $b.Status = 'unknown'
@@ -530,11 +530,13 @@ function Get-GitRefusal {
                 }
                 # A branch that ran the group has its result flipped by a `!` before it; one that
                 # skipped it whole, above, has not.
+                $open = @($b.Saved).Count
                 if ($flipGroup) {
                     $b = & $copy $b @{ Status = $flipped[$b.Status] }
                     # A move that failed in the group is answered by the other operator once the
-                    # group's result is flipped (PR #587's review, finding C).
-                    if ($b.Failed) {
+                    # group's result is flipped (PR #587's review, finding C); one that failed
+                    # before the group is not (finding J).
+                    if ($b.Failed -and $b.FailedIn -ge $open) {
                         $n = @($b.Notes)
                         for ($i = $n.Count - 1; $i -ge 0; $i--) {
                             if ($n[$i] -match ', before `(&&|\|\|)`, may fail$') {
@@ -557,6 +559,8 @@ function Get-GitRefusal {
                     }
                     elseif ($was) { $b = & $copy $b @{ Pushed = $was.Pushed } }
                 }
+                # A move that failed in the group failed, once it ends, in the group around it.
+                if ($open -and $b.FailedIn -ge $open) { $b = & $copy $b @{ FailedIn = $open - 1 } }
                 $next.Add($b); continue
             }
             if ($b.Skip -and $b.Depth -gt 0) { $next.Add($b); continue }
@@ -830,6 +834,11 @@ if ($SelfTest) {
             # A move that failed in a group whose result `!` flips is answered by `&&`.
             @("! (cd '$clean') && git restore a.txt", $repo, 'Bash', 'refused', "``cd '$clean'``, before ``&&``, may fail"),
             @("(cd '$clean') || git restore a.txt", $repo, 'Bash', 'refused', "``cd '$clean'``, before ``||``, may fail"),
+            # One that failed before the flipped group keeps its operator (finding J), and one
+            # that failed in a group inside it is answered by `&&`.
+            @("cd '$clean' || ! (ls) && git restore a.txt", $repo, 'Bash', 'refused', "``cd '$clean'``, before ``||``, may fail"),
+            @("(cd '$clean') || ! (ls) && git restore a.txt", $repo, 'Bash', 'refused', "``cd '$clean'``, before ``||``, may fail"),
+            @("! ( (cd '$clean') ) && git restore a.txt", $repo, 'Bash', 'refused', "``cd '$clean'``, before ``&&``, may fail"),
             # A group skipped whole is not flipped: its result is the skip's, here the popd's.
             @("pushd '$clean'; popd || ! { ls; } || cd '$repo'; git restore a.txt", $clean, 'Bash', 'through', ''),
             @("pushd '$clean'; popd || ! ls || cd '$repo'; git restore a.txt", $clean, 'Bash', 'through', ''),
