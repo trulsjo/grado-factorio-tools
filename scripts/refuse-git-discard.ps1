@@ -933,8 +933,10 @@ if ($SelfTest) {
             @("if pushd '$repo'; then git restore a.txt; fi", $clean, 'Bash', 'unchecked', "``if pushd '$repo'`` moves after a shell keyword"),
             @("pushd '$clean'; if popd; then git restore a.txt; fi", $repo, 'Bash', 'unchecked', '`if popd` moves after a shell keyword'),
             @("if false; then cd '$clean'; fi; git restore a.txt", $repo, 'Bash', 'unchecked', "``then cd '$clean'`` moves after a shell keyword"),
-            # Just outside: a word that only starts like a keyword, or a keyword as an argument.
+            # Just outside: a word that only starts like a keyword, one in capitals, which bash runs
+            # as a command it does not have, or a keyword as an argument.
             @("iffy git restore a.txt", $repo, 'Bash', 'through', ''),
+            @("IF git restore a.txt", $repo, 'Bash', 'through', ''),
             @("timer git restore a.txt", $repo, 'Bash', 'through', ''),
             @("dog git restore a.txt", $repo, 'Bash', 'through', ''),
             @("echo if git restore a.txt", $repo, 'Bash', 'through', ''),
