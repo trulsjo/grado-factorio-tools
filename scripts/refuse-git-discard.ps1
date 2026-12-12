@@ -87,6 +87,21 @@
     a word that is no command: pwsh reads it as `-not`, fails to parse it before a command, and
     flips no side of `&&` or `||` (pwsh 7.6.11, measured at triage).
 
+    A COMMAND AFTER A SHELL KEYWORD (#588, ruled at triage 2026-12-12), under the Bash tool, is read
+    as the command after it: after `if`, `then`, `else`, `elif`, `while`, `until`, `do` or `time`,
+    `time -p` with its option, one or more of them, in any order with `!`, as `time ! git ...` and
+    `! time git ...`, which Git Bash 5.3.15 runs alike. A git call there is judged as the same
+    call, and a `!` among those words is read as the section above reads it. A move there, a `cd`,
+    `pushd` or `popd`, may or may not run, as in a condition, a loop's body or an `else`, so where
+    the shell stands after it is not known: a git call after it that this would judge is NOT
+    checked, naming the move, as after a move with no target. A move Git Bash has no command for
+    is lost there as anywhere. So `if false; then cd <clean>; fi; git restore a.txt` from a dirty
+    tree is NOT checked, where it was refused before only because the move was not read. A word
+    that closes a keyword's block, `fi`, `done` or `esac`, is a command this does not know, and a
+    keyword is one only where it leads the command: `iffy`, `timer` or `echo if` is no keyword.
+    Under the PowerShell tool keywords are read as before: pwsh's `if`, `while` and the like take
+    their body in braces, which are read as a group.
+
     The tree is read as it stands before the command runs, so `git commit -am x && git switch main`
     on a dirty tree is refused: the commit goes in a call of its own, and the switch in the next.
     Every refusal says so, whatever the command holds (Truls, 2026-12-06, on #531), but that of a
@@ -105,8 +120,8 @@
     It does not name `git clean -n`, which is refused as any clean is (Truls, 2026-12-07, on #569).
     A git call in a compound, after `&&`, `||`, `;`, `|`, `&` or a newline, or
     inside parentheses or braces, is found, and so is one after the assignments that lead a command,
-    as `MSYS_NO_PATHCONV=1 git ...`, or under the Bash tool after `!`; a `x=y` word later in the
-    call is an argument.
+    as `MSYS_NO_PATHCONV=1 git ...`, or under the Bash tool after `!` or a shell keyword, as the
+    sections above say; a `x=y` word later in the call is an argument.
 
     IT FAILS OPEN, LOUDLY (Truls's ruling). Where it cannot tell, it lets the command run and
     prints, on stdout, JSON whose additionalContext tells the agent the command was NOT checked: a
@@ -117,13 +132,26 @@
     loaded fails at once, exit 1, naming it.
 
     WHAT IT CANNOT SEE. A git call it does not read as one: through an alias, git's own or the
-    shell's, through a variable, or from a script or program that runs git itself; and under the
-    Bash tool one after a shell keyword, as `if`, `then`, `else`, `while`, `until`, `do` or `time`,
-    which is read as the command, so `if ! git restore a.txt; then :; fi` from a dirty tree passes
-    in silence where bash runs it (#588). A directory reached through a variable, a substitution or
-    a wildcard. A move that does not last, read as if it did: one in a pipeline or before `&`, which
-    Git Bash runs in a subshell, and one inside an `if`, `while` or `for`, or a pwsh script block
-    run later, which may not run; so a git call after one is judged at the move's target alone, and
+    shell's, through a variable, through a shell function, as
+    `function f { git "$@"; }; f restore a.txt`, which passes in silence from a dirty tree, or from
+    a script or program that runs git itself. The shell keywords this does not read (#588's ruling),
+    each a command it does not know, measured under the Bash tool from a dirty tree, Git Bash
+    5.3.15 running each with `pwd` for the git call: `case` and its patterns, so a move in a branch
+    whose pattern does not match is read as made, and `case x in y) cd <clean>;; esac;
+    git restore a.txt` passes in silence where bash runs git in the dirty tree; `select`, whose body
+    is read as any `do` body, though select reads its choice from stdin and with none runs no body,
+    so `select x in 1; do git restore a.txt; break; done` is refused where it may not run;
+    `function`, whose body is read where it is defined, not where it is called, so
+    `function f { git restore a.txt; }` is refused though it runs nothing, and
+    `function f { cd <clean>; }; git restore a.txt` passes in silence where bash runs git in the
+    dirty tree; and `[[`, whose result is read as not known and whose `&&`, `||` and parentheses
+    are read as the shell's, so `[[ -z x ]] || cd <clean>; git restore a.txt` is refused, naming the
+    `cd` as one that may not run, where bash runs it and git in the clean tree. A directory reached
+    through a variable, a substitution or a wildcard. A move that does not last, read as if it did:
+    one in a pipeline or before `&`, which Git Bash runs in a subshell, and one inside an `if`,
+    `while` or `for` that no keyword leads, as on a line of its own or after a `;` there, or a pwsh
+    script block run later, which may not run; so a git call after one is judged at the move's
+    target alone, and
     passes in silence where that is clean though git runs in a dirty tree (#572 leaves the pipeline
     and `&` open). A move that fails, as a `cd` to a directory that is not there, read as made where
     no `||` follows it, or after `!` no `&&`. A `!` before a pipeline, which flips the result of the
@@ -177,7 +205,11 @@
     move; a move of each kind with no target, a comment none, under either tool, NOT checked,
     named; under the Bash tool a git call, a move, a group and a subshell after `!`, each read as
     the section on a command after `!` says, `! !` flipping back and a group skipped whole not
-    flipped, and under the PowerShell tool `! git restore a.txt` let through as before; six pushes
+    flipped, and under the PowerShell tool `! git restore a.txt` let through as before; under the
+    Bash tool a git call after each keyword read, `time -p`, `time !` and `! time` refused from the
+    dirty tree, two let through from the clean one, a move after a keyword NOT checked, named, and
+    `iffy`, `timer`, `dog` and `echo if` before a git call let through, and under the PowerShell
+    tool a git call in an `if`'s braces refused; six pushes
     that may not run refused, and seven NOT checked, past the bound; a call that holds no command,
     one outside a repository, one with `--git-dir` and one with an unpaired quote let through with
     the NOT-checked message; the script run on a Git Bash path to the dirty tree,
@@ -341,12 +373,25 @@ function Get-GitRefusal {
         }
         # Under the Bash tool, a `!` that leads a command flips its result, and the command runs as
         # without it, each `!` flipping it again (#582); one alone before `(` or `{` flips the
-        # group's, at its end. Under the PowerShell tool `!` is pwsh's `-not`, read as a word.
+        # group's, at its end. Under the PowerShell tool `!` is pwsh's `-not`, read as a word. So
+        # do the shell keywords that lead a command, `time -p` with its option, in any order with
+        # `!`, read under the Bash tool alone (#588).
         $bang = 0
-        if ($GitBash) { while ($bang -lt $segment.Count -and $segment[$bang] -ceq '!') { $bang++ } }
+        $keyword = $false
+        $lead = 0
+        while ($GitBash -and $lead -lt $segment.Count) {
+            if ($segment[$lead] -ceq '!') { $bang++ }
+            elseif ($segment[$lead] -cin 'if', 'then', 'else', 'elif', 'while', 'until', 'do', 'time') {
+                $keyword = $true
+                if ($segment[$lead] -ceq 'time' -and $lead + 1 -lt $segment.Count -and $segment[$lead + 1] -ceq '-p') { $lead++ }
+            }
+            else { break }
+            $lead++
+        }
         $flip = $bang % 2 -eq 1
+        # The words before the command as a reason names it: each `!` and keyword.
+        $before = @($segment | Select-Object -First $lead)
         # The assignments that lead a command, as `MSYS_NO_PATHCONV=1 git ...`; not a later one.
-        $lead = $bang
         while ($lead -lt $segment.Count -and $segment[$lead] -match '^\w+=') { $lead++ }
         $s = @($segment | Select-Object -Skip $lead)
         # How many words after the command's name come before a comment.
@@ -359,7 +404,7 @@ function Get-GitRefusal {
         if ($s) {
             # The command as a reason names it, a word holding a path quoted: one flat list, or two
             # words after it are joined as `System.Object[]` (PR #576's review, finding G).
-            $written = ('! ' * $bang) + ((@($s[0]) + @(@($s | Select-Object -Skip 1) | ForEach-Object { if ($_ -match '[\\/:]') { "'$_'" } else { $_ } })) -join ' ')
+            $written = (@($before | ForEach-Object { "$_ " }) -join '') + ((@($s[0]) + @(@($s | Select-Object -Skip 1) | ForEach-Object { if ($_ -match '[\\/:]') { "'$_'" } else { $_ } })) -join ' ')
             $next = [Collections.Generic.List[hashtable]]::new()
             # The branches that skip the command, whose result `!` does not flip.
             $passed = [Collections.Generic.HashSet[hashtable]]::new()
@@ -389,16 +434,19 @@ function Get-GitRefusal {
                 # included (finding L). A move with no word the move below takes for its target,
                 # of any kind, as a bare `cd`, `pushd` or `Set-Location`, `pushd -- -n`, or
                 # `pushd # here`, whose `#` opens a comment, is not known either, by name (finding
-                # Q; #582): a bare `cd` in Git Bash goes home, which is not followed.
+                # Q; #582): a bare `cd` in Git Bash goes home, which is not followed. So is a move
+                # after a shell keyword, which may or may not run (#588).
                 $rest = @(Remove-Redirection @($s | Select-Object -Skip 1 | Select-Object -First $uncommented))
                 $dash = [array]::IndexOf([string[]] $rest, '--')
                 $opts = if ($dash -ge 0) { @($rest | Select-Object -First $dash) } else { $rest }
                 $named = if ($dash -ge 0) { @($rest | Select-Object -Skip ($dash + 1)) } else { @($rest -notmatch '^[-+]') }
                 $targets = @($rest | Where-Object { $_ -notlike '-*' })
-                if (($GitBash -and $s[0] -ceq 'pushd' -and (-not $named -or @($opts -match '^[-+]'))) -or ($GitBash -and $s[0] -ceq 'popd' -and $rest) -or
+                $afterKeyword = $keyword -and $s[0] -in 'cd', 'pushd', 'popd'
+                if ($afterKeyword -or
+                    ($GitBash -and $s[0] -ceq 'pushd' -and (-not $named -or @($opts -match '^[-+]'))) -or ($GitBash -and $s[0] -ceq 'popd' -and $rest) -or
                     ($s[0] -in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location' -and $targets.Count -eq 0) -or
                     ($s[0] -in 'cd', 'chdir', 'sl', 'Set-Location' -and @($rest | Where-Object { $_ -in '-', '+' }))) {
-                    $why = "``$written`` moves where this does not follow"
+                    $why = if ($afterKeyword) { "``$written`` moves after a shell keyword, which may not run it" } else { "``$written`` moves where this does not follow" }
                     $stack = if ($s[0] -in 'pushd', 'popd', 'Push-Location') { , @(@{ Dir = $b.Dir; Lost = $why; Notes = @(); By = $written }) } else { , $b.Pushed }
                     $next.Add((& $copy $b @{ Lost = $why; Pushed = $stack; Status = 'unknown'; Notes = @(); Last = $written })); continue
                 }
@@ -845,7 +893,37 @@ if ($SelfTest) {
             # A subshell's result is flipped at its `)`: popd made, so `&&` is skipped.
             @("pushd .; ! (popd) && cd '$repo'; git restore a.txt", $clean, 'Bash', 'through', ''),
             # Under the PowerShell tool `!` is read as before: a word, so no git call follows it.
-            @("! git restore a.txt", $repo, 'PowerShell', 'through', '')
+            @("! git restore a.txt", $repo, 'PowerShell', 'through', ''),
+            # Under the Bash tool a command after a shell keyword is read as the command, a `!`
+            # among the keywords as above (#588).
+            @("if git restore a.txt; then :; fi", $repo, 'Bash', 'refused', ''),
+            @("if ! git restore a.txt; then :; fi", $repo, 'Bash', 'refused', ''),
+            @("if true; then git restore a.txt; fi", $repo, 'Bash', 'refused', ''),
+            @("if false; then :; else git restore a.txt; fi", $repo, 'Bash', 'refused', ''),
+            @("if false; then :; elif git restore a.txt; then :; fi", $repo, 'Bash', 'refused', ''),
+            @("while git restore a.txt; do break; done", $repo, 'Bash', 'refused', ''),
+            @("until git restore a.txt; do :; done", $repo, 'Bash', 'refused', ''),
+            @("for x in 1; do git restore a.txt; done", $repo, 'Bash', 'refused', ''),
+            @("time git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("time -p git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("time ! git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("! time git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("if git restore a.txt; then :; fi", $clean, 'Bash', 'through', ''),
+            @("time git restore a.txt", $clean, 'Bash', 'through', ''),
+            # A move after a keyword may or may not run, so where the shell stands after it is not
+            # known, named.
+            @("if cd '$repo'; then git restore a.txt; fi", $clean, 'Bash', 'unchecked', "``if cd '$repo'`` moves after a shell keyword"),
+            @("if cd '$repo'; then :; fi; git restore a.txt", $clean, 'Bash', 'unchecked', "``if cd '$repo'`` moves after a shell keyword"),
+            @("while cd '$repo'; do break; done; git restore a.txt", $clean, 'Bash', 'unchecked', "``while cd '$repo'`` moves after a shell keyword"),
+            @("time cd '$repo'; git restore a.txt", $clean, 'Bash', 'unchecked', "``time cd '$repo'`` moves after a shell keyword"),
+            @("if false; then cd '$clean'; fi; git restore a.txt", $repo, 'Bash', 'unchecked', "``then cd '$clean'`` moves after a shell keyword"),
+            # Just outside: a word that only starts like a keyword, or a keyword as an argument.
+            @("iffy git restore a.txt", $repo, 'Bash', 'through', ''),
+            @("timer git restore a.txt", $repo, 'Bash', 'through', ''),
+            @("dog git restore a.txt", $repo, 'Bash', 'through', ''),
+            @("echo if git restore a.txt", $repo, 'Bash', 'through', ''),
+            # Under the PowerShell tool keywords are read as before: an `if`'s body is a group.
+            @("if (`$true) { git restore a.txt }", $repo, 'PowerShell', 'refused', '')
         )
         # The script itself, with the call on stdin: a refusal is exit 2 and a reason on stderr; a
         # call it cannot check is exit 0 and the JSON on stdout; one it lets through, exit 0 and
