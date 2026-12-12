@@ -151,7 +151,10 @@
     which bash runs as a command it does not have, read as the keyword: from a dirty tree,
     `'if' cd <clean>; git restore a.txt` is NOT checked, naming the move, where bash fails the
     `'if'` and runs git in the dirty tree, and `'if' git restore a.txt` is refused though bash runs
-    no git (PR #589's review, finding D). A group after a keyword, `{ ... }`, read as run, its move
+    no git (PR #589's review, finding D). So is time's `-p` or `--` in quotes, read as time's option
+    where bash runs it as a command: `time '--' cd <clean>; git restore a.txt` is NOT checked
+    where bash runs git in the dirty tree, and `time '-p' git restore a.txt` is refused though
+    bash runs no git (finding I). A group after a keyword, `{ ... }`, read as run, its move
     followed where a bare move there would not be: from a dirty tree,
     `if false; then { cd <clean>; }; fi; git restore a.txt` passes in silence where bash skips the
     group and runs git in the dirty tree (finding H); a subshell there, `( ... )`, does not last,
