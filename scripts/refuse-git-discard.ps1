@@ -93,12 +93,12 @@
     `time ! git ...` and `! time git ...`, which Git Bash 5.3.15 runs alike; after `--` a `-p` is a
     command, not time's option. A git call there is judged as the same call, and a `!` among those
     words is read as the section above reads it. A move there, a `cd`, `pushd` or `popd`, is not
-    followed: in a condition, a loop's body or an `else` it may or may not run, and after `time` it
-    always runs, but this tells none of them apart, so where the shell stands after it is not known:
-    a git call after it that this would judge is NOT checked, naming the move, as after a move with
-    no target. A move Git Bash has no command for is lost there as anywhere. So `if false; then cd
-    <clean>; fi; git restore a.txt` from a dirty tree is NOT checked, where it was refused before
-    only because the move was not read. A word that closes a keyword's block, `fi`, `done` or
+    followed: after `if`, `while`, `until` or `time` it runs, after `elif`, `then`, `else` or `do`
+    it may or may not, and this tells none of them apart, so where the shell stands after it is not
+    known: a git call after it that this would judge is NOT checked, naming the move, as after a
+    move with no target. A move Git Bash has no command for is lost there as anywhere. So `if false;
+    then cd <clean>; fi; git restore a.txt` from a dirty tree is NOT checked, where it was refused
+    before only because the move was not read. A word that closes a keyword's block, `fi`, `done` or
     `esac`, is a command this does not know, and a keyword is one only where it leads the command:
     `iffy`, `timer` or `echo if` is no keyword. Under the PowerShell tool keywords are read as
     before: pwsh's `if`, `while` and the like take their body in braces, which are read as a group.
@@ -433,7 +433,7 @@ function Get-GitRefusal {
                 # of any kind, as a bare `cd`, `pushd` or `Set-Location`, `pushd -- -n`, or
                 # `pushd # here`, whose `#` opens a comment, is not known either, by name (finding
                 # Q; #582): a bare `cd` in Git Bash goes home, which is not followed. So is a move
-                # after a shell keyword, which may or may not run (#588).
+                # after a shell keyword, which is not followed (#588).
                 $rest = @(Remove-Redirection @($s | Select-Object -Skip 1 | Select-Object -First $uncommented))
                 $dash = [array]::IndexOf([string[]] $rest, '--')
                 $opts = if ($dash -ge 0) { @($rest | Select-Object -First $dash) } else { $rest }
@@ -916,7 +916,7 @@ if ($SelfTest) {
             @("! time git restore a.txt", $repo, 'Bash', 'refused', ''),
             @("if git restore a.txt; then :; fi", $clean, 'Bash', 'through', ''),
             @("time git restore a.txt", $clean, 'Bash', 'through', ''),
-            # A move after a keyword may or may not run, so where the shell stands after it is not
+            # A move after a keyword is not followed, so where the shell stands after it is not
             # known, named.
             @("if cd '$repo'; then git restore a.txt; fi", $clean, 'Bash', 'unchecked', "``if cd '$repo'`` moves after a shell keyword"),
             @("if cd '$repo'; then :; fi; git restore a.txt", $clean, 'Bash', 'unchecked', "``if cd '$repo'`` moves after a shell keyword"),
