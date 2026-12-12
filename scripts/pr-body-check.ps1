@@ -124,7 +124,8 @@
     check.yml at dcb10df and realistic-fusion-refreshed's gates.yml at 9f3504f, read 2026-10-20),
     and a run there that does not ask checks what it did before (Truls, 2026-10-20). This
     repository's CI asks, and so does the command before `gh pr create` in
-    docs/agents/issue-tracker.md.
+    docs/agents/issue-tracker.md. The reading is cite-lib.ps1's, which cite-check.ps1 loads too, to
+    hold the Markdown lines a pull request adds to it (#583).
 
     `## Summary` HOLDS A VISUAL, WITH -RequireSummaryVisual (grado-factorio-tools#264). The
     `mattpocock-skills:pr` template's Summary is a diagram, a diff sketch or a tree, and each of the
@@ -384,6 +385,9 @@ function Test-Body {
 . "$PSScriptRoot/markdown-lib.ps1"
 # What a format character is, read the same way for a commit message by commit-check.ps1 (#563).
 . "$PSScriptRoot/format-character-lib.ps1"
+# What a statement about a sibling lacking a commit or a date is, read the same way for the
+# Markdown lines a range adds by cite-check.ps1 (#583).
+. "$PSScriptRoot/cite-lib.ps1"
 
 function Get-LongLine {
     <#  Each line of $Text over $Max characters, as @{ Line; Message }, by the rule
@@ -526,54 +530,6 @@ function Get-VisualProblem {
         elseif ($line -match '^\S') { $inList = $false }
     }
     if ($seen) { '`## Summary` holds no visual: no fenced or indented code block stands under it' }
-}
-
-function Get-SiblingProblem {
-    <#  Each sentence of $Text that is a statement about a sibling repository and lacks a commit or
-        an ISO date, as @{ Line; Missing; Sentence }: the line its block starts on, what it lacks,
-        and the sentence.  #>
-    param([Parameter(Mandatory)] [AllowEmptyString()] [string] $Text)
-    # Blocks: a paragraph's lines joined, a list item, a heading or a table row; nothing fenced,
-    # and no indented code block: a line indented four spaces or a tab after a blank line or the
-    # start, outside a list item, and the indented and blank lines after it (#233).
-    $blocks = [System.Collections.Generic.List[hashtable]]::new()
-    $current = $null; $fenced = $false; $blank = $true; $inList = $false; $n = 0
-    foreach ($line in $Text -split '\r?\n') {
-        $n++
-        # Inside such a block $blank stays true, so each indented line after it is skipped too.
-        if (-not $fenced -and $blank -and -not $inList -and $line -match '^(?: {4}|\t)\s*\S') { $current = $null; continue }
-        if ($line -match '^\s*(```|~~~)') {
-            # A fence at the margin ends a list item, as a paragraph there does.
-            $fenced = -not $fenced; $current = $null; $blank = $false
-            if ($line -match '^\S') { $inList = $false }
-            continue
-        }
-        if ($fenced) { continue }
-        if ($line -match '^\s*$') { $current = $null; $blank = $true; continue }
-        $blank = $false
-        if ($null -eq $current -or $line -match '^\s*(?:[-*+]|\d+[.)]|#{1,6})\s|^\s*\|') {
-            $current = @{ Line = $n; Text = $line.Trim() }; $blocks.Add($current)
-            # An indented block after a list item is the item's, until a block at the margin.
-            $inList = $line -match '^\s*(?:[-*+]|\d+[.)])\s' -or ($inList -and $line -match '^\s')
-        }
-        else { $current.Text += ' ' + $line.Trim() }
-    }
-    foreach ($b in $blocks) {
-        # A sentence ends at . ! or ? before a space and anything but a lower-case letter.
-        # Not inside a code span: its spaces are held out of the cut and put back after.
-        $held = [regex]::Replace($b.Text, '(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)', { param($m) $m.Value.Replace(' ', [char] 1) })
-        foreach ($sentence in [regex]::Split($held, '(?<=[.!?])\s+(?=[^a-z\s])') | ForEach-Object { $_.Replace([char] 1, ' ') }) {
-            $plain = $sentence -replace '(?<![\w.-])(?:trulsjo/)?(?:grado-factorio-modpack|realistic-fusion-refreshed)#\d+', ''
-            # The two short spellings are not read in a code span; the full names are (#234).
-            $spanless = $plain -replace '(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)', ''
-            if ($plain -notmatch 'grado-factorio-modpack|realistic-fusion-refreshed|\bsiblings?\b' -and
-                $spanless -notmatch '(?<![\w-])(?:modpack|(?-i:RFR))(?![\w-])') { continue }
-            $missing = @()
-            if ($sentence -notmatch '(?<![0-9A-Za-z_])(?=[a-fA-F]*\d)[0-9a-fA-F]{7,40}(?![0-9A-Za-z_])') { $missing += 'a commit' }
-            if ($sentence -notmatch '(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)') { $missing += 'an ISO date' }
-            if ($missing) { @{ Line = $b.Line; Missing = $missing -join ' and '; Sentence = $sentence } }
-        }
-    }
 }
 
 function Get-CitedRun {

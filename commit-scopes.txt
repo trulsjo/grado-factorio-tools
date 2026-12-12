@@ -14,6 +14,7 @@ markdown-check
 param-check
 cited-commit-check
 glossary-check
+cite-check
 absolute-words
 check-input
 comment-line-check

@@ -1,0 +1,211 @@
+<#
+.SYNOPSIS
+    Reads the lines a commit range adds to tracked Markdown and fails on each sentence holding one
+    that is a statement about a sibling repository with no commit or no ISO date, by the rule
+    pr-body-check.ps1 -CiteSiblings holds a pull request's body to. Exit 0 means no sentence that
+    holds an added line of a *.md file is such a statement; exit 1 names each that is, by file and
+    line, and what it lacks.
+
+.DESCRIPTION
+    WHY (grado-factorio-tools#583). pr-body-check.ps1 -CiteSiblings failed a body's statement about
+    a sibling with no commit and no date, and nothing held a tracked page to the same rule. On PR
+    #577 (2026-12-11) a README sentence about a sibling's CI, with neither, passed the hooks and CI
+    at its first head, and only the review panel raised it; the same sentence in the body's edit was
+    refused at once. Truls ruled at triage (#583, 2026-12-11): added *.md lines only, failing in CI,
+    run by CI alone.
+
+    WHAT RUNS IT. .github/workflows/check.yml's step on a pull request, over origin/main...HEAD.
+    check.ps1 and the pre-push hook do not run it, by that ruling; check.ps1 runs its -SelfTest.
+
+    WHAT IT READS AS WHAT. The rule is cite-lib.ps1's Get-SiblingProblem, which pr-body-check.ps1
+    loads too: what a statement is, and what a commit and a date are, is pr-body-check.ps1's header,
+    A STATEMENT ABOUT A SIBLING CARRIES ITS COMMIT AND ITS DATE. Each *.md file the range adds or
+    changes lines in is read whole, as it is at the range's end, so a paragraph, a list item or a
+    fence is read as it stands; a sentence is reported only where one of the lines it spans is one
+    the range adds. So a sentence already on the base, with no line added, never fails, though it
+    lacks both; and an old sentence in a paragraph whose other line is added is not reported.
+
+    WHAT FAILS WITH NOTHING READ. An end of -Range git cannot resolve, as an origin/main never
+    fetched: exit 1, naming it. A -Range with one end, and a git that cannot list the range's lines,
+    as outside a repository: each throws, exit 1, saying why. A range that adds no line to a *.md
+    file passes, and says it read none: that run had nothing to check.
+
+    WHAT IT CANNOT SEE. A *.ps1 file's help block or comments, or any file but *.md (the ruling). A
+    line that was moved and not changed is read as added. A sentence whose only added line is a
+    blank one, or a fence's, which is no line of it. What pr-body-check.ps1's WHAT IT CANNOT SEE
+    names of statements about a sibling: whether the commit and the date are the sibling's, or true.
+
+.PARAMETER Range
+    Read the lines a commit range adds: -Range origin/main...HEAD. Three dots over a branch: two
+    would compare the two tips, and judge a branch behind `main` on what `main` changed since.
+
+.PARAMETER SelfTest
+    Run the cases that hold the check to what this header says, naming each as it runs. Needs git,
+    for a scratch repository in a temp directory, whose git reads an empty global config of its own.
+
+.EXAMPLE
+    pwsh -File scripts/cite-check.ps1 -Range origin/main...HEAD
+#>
+
+#Requires -Version 7
+[CmdletBinding(DefaultParameterSetName = 'Range')]
+param(
+    [Parameter(ParameterSetName = 'Range', Mandatory)] [string] $Range,
+    [Parameter(ParameterSetName = 'SelfTest', Mandatory)] [switch] $SelfTest
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+
+# The rule, pr-body-check.ps1's -CiteSiblings, read from its one home (#583).
+. "$PSScriptRoot/cite-lib.ps1"
+
+function Find-AddedProblem {
+    <#  Each problem Get-SiblingProblem finds in $Text, a file's lines, whose sentence spans a line
+        in $Added, as @{ Line; Missing; Sentence }: the first such line it spans.  #>
+    param(
+        [Parameter(Mandatory)] [AllowEmptyString()] [string] $Text,
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [int[]] $Added
+    )
+    foreach ($p in Get-SiblingProblem -Text $Text) {
+        $hit = @($p.Lines | Where-Object { $_ -in $Added })
+        if ($hit) { @{ Line = $hit[0]; Missing = $p.Missing; Sentence = $p.Sentence } }
+    }
+}
+
+if ($SelfTest) {
+    # A case passes on one output, $true (#419). Any other output fails it, saying why: [bool] of
+    # two values or more is true whatever they are, so a case that leaked a line passed on a false
+    # verdict.
+    $judgeCase = {
+        param([scriptblock] $CaseBlock)
+        $caseOutput = @(& $CaseBlock)
+        if ($caseOutput.Count -ne 1) { Write-Host "    gave $($caseOutput.Count) values, not one [bool]"; return $false }
+        if ($caseOutput[0] -isnot [bool]) { Write-Host "    gave $($null -eq $caseOutput[0] ? '$null' : $caseOutput[0].GetType().Name), not a [bool]"; return $false }
+        $caseOutput[0]
+    }
+    # A case that leaks a value, judged by the loop's own line, which must fail it: so a loop put
+    # back to [bool] of the whole output fails the run (#419).
+    $leakCase = 'the loop fails a case giving $null and then $false (#419); ok here means it was failed'
+    $temp = Join-Path ([IO.Path]::GetTempPath()) "cite-check-selftest-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    New-Item -ItemType Directory -Path $temp -Force | Out-Null
+    # The scratch repository's git, and each process it starts, reads an empty global config of
+    # its own: a global core.hooksPath would run the machine's own hooks on each commit (#544).
+    $callerGlobal = $env:GIT_CONFIG_GLOBAL
+    $env:GIT_CONFIG_GLOBAL = Join-Path $temp 'global.gitconfig'
+    New-Item -ItemType File -Path $env:GIT_CONFIG_GLOBAL | Out-Null
+    $repo = Join-Path $temp 'repo'
+    $git = { git -C $repo -c user.name=selftest -c user.email=selftest@example.invalid -c core.autocrlf=false -c commit.gpgsign=false @args | Out-Null; if ($LASTEXITCODE -ne 0) { throw "git $args failed; the self-test needs git." } }
+    # Writes each file, path to lines, commits them, and gives the commit's hash.
+    $commit = {
+        param([hashtable] $Files)
+        foreach ($f in $Files.Keys) { Set-Content -LiteralPath (Join-Path $repo $f) -Value $Files[$f] }
+        & $git add -A; & $git commit --quiet --allow-empty -m x
+        (git -C $repo rev-parse HEAD).Trim()
+    }
+    $run = { param([string] $range) Push-Location $repo; try { $text = (& pwsh -NoProfile -File $PSCommandPath -Range $range 2>&1 | Out-String) } finally { Pop-Location }; @{ Code = $LASTEXITCODE; Text = $text } }
+    $bare = 'The modpack runs this check too.'
+    $cited = 'The modpack runs this check too, at 3e86514, read 2026-12-11.'
+    try {
+        New-Item -ItemType Directory -Path $repo | Out-Null
+        & $git init --quiet
+        $base = & $commit @{ 'README.md' = '# Readme', '', 'An old line.', '', $bare, 'Its second line.' }
+        $cases = @(
+            @{ Name = $leakCase; Test = { $null; $false } }
+            @{ Name = 'a case passes on one $true; two values, a string or none fail it, and say so (#419)'; Test = {
+                (& $judgeCase { $true }) -eq $true -and (& $judgeCase { $false }) -eq $false -and
+                    "$(& $judgeCase { $null; $true } 6>&1)" -ceq '    gave 2 values, not one [bool] False' -and
+                    "$(& $judgeCase { 'x' } 6>&1)" -ceq '    gave String, not a [bool] False' -and "$(& $judgeCase { } 6>&1)" -ceq '    gave 0 values, not one [bool] False' } }
+            @{ Name = 'an added *.md line naming a sibling with no commit and no date fails, naming the file, the line and what it lacks'; Test = {
+                & $git checkout --quiet -B added $base
+                $null = & $commit @{ 'docs.md' = 'Intro.', '', 'A new paragraph.', $bare }
+                $r = & $run "$base...HEAD"
+                Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ')
+                $r.Code -eq 1 -and $r.Text -match '(?m)^docs\.md:4: says "The modpack runs this check too\.", a statement about a sibling with no commit and no ISO date\.' -and
+                    $r.Text -match 'FAILED - cite-check: 1 statement\(s\) about a sibling' } }
+            @{ Name = 'the same sentence with a commit and an ISO date passes'; Test = {
+                & $git checkout --quiet -B cited $base
+                $null = & $commit @{ 'docs.md' = 'Intro.', '', $cited }
+                $r = & $run "$base...HEAD"
+                if ($r.Code -ne 0) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+                $r.Code -eq 0 -and $r.Text -match 'OK - cite-check: 1 Markdown file\(s\) read' } }
+            @{ Name = 'a sentence already on the base passes though it lacks both: a line added elsewhere in its file, and one added to its paragraph past it'; Test = {
+                & $git checkout --quiet -B old $base
+                $null = & $commit @{ 'README.md' = '# Readme', '', 'An old line, changed.', '', $bare, 'Its second line. A new sentence here.' }
+                $r = & $run "$base...HEAD"
+                if ($r.Code -ne 0) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+                $r.Code -eq 0 } }
+            @{ Name = 'a sentence on the base whose line the range changes is read, and fails'; Test = {
+                & $git checkout --quiet -B touched $base
+                $null = & $commit @{ 'README.md' = '# Readme', '', 'An old line.', '', 'The modpack runs this check, too.', 'Its second line.' }
+                $r = & $run "$base...HEAD"
+                if ($r.Code -ne 1) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+                $r.Code -eq 1 -and $r.Text -match '(?m)^README\.md:5: ' } }
+            @{ Name = 'a *.ps1 file''s added lines are not read'; Test = {
+                & $git checkout --quiet -B script $base
+                $null = & $commit @{ 'tool.ps1' = '<#', '.SYNOPSIS', "    $bare", '#>' }
+                $r = & $run "$base...HEAD"
+                if ($r.Code -ne 0) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+                $r.Code -eq 0 -and $r.Text -match 'OK - cite-check: .* adds no line to a Markdown file, so none was read' } }
+            @{ Name = 'an end of the range not there fails, naming it'; Test = {
+                $r = & $run 'not-there...HEAD'
+                if ($r.Code -ne 1) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+                $r.Code -eq 1 -and $r.Text -match 'FAILED - cite-check: not-there is not there, so no line of not-there\.\.\.HEAD was read' } }
+        )
+        $failures = 0
+        $n = 0
+        foreach ($c in $cases) {
+            $n++
+            $ok = try { & $judgeCase $c.Test } catch { Write-Host "    threw: $($_.Exception.Message)"; $false }
+            if ($c.Name -ceq $leakCase) { $ok = -not $ok }
+            Write-Host ("self-test {0}/{1}: {2} -- {3}" -f $n, $cases.Count, $c.Name, $(if ($ok) { 'ok' } else { 'FAILED' }))
+            if (-not $ok) { $failures++ }
+        }
+    }
+    finally {
+        $env:GIT_CONFIG_GLOBAL = $callerGlobal
+        Remove-Item -LiteralPath $temp -Recurse -Force
+    }
+    Write-Host ''
+    if ($failures) { Write-Host "FAILED - self-test: $failures of $($cases.Count) case(s) did not hold."; exit 1 }
+    Write-Host "OK - self-test passed: all $($cases.Count) cases."
+    exit 0
+}
+
+if ($Range -notmatch '\.\.+[^.]') { throw '-Range needs both ends, as origin/main...HEAD: the files are read at its end.' }
+$revision = $Range -replace '^.*\.\.+'
+# Both ends there before a line is read: a range git cannot resolve is no range read.
+foreach ($end in @($Range -split '\.\.\.?') | Where-Object { $_ }) {
+    git rev-parse --verify --quiet "$end^{commit}" *> $null
+    if ($LASTEXITCODE -ne 0) { Write-Host "FAILED - cite-check: $end is not there, so no line of $Range was read. Fetch it, or run where it is."; exit 1 }
+}
+
+# The added lines of each Markdown file, from the range's diff with no context.
+$added = [ordered] @{}
+$file = $null
+foreach ($d in git -c core.quotepath=off diff --unified=0 --diff-filter=ACMR $Range -- '*.md') {
+    # git ends the name with a tab where it holds a space.
+    if ($d -match '^\+\+\+ b/(.+?)\t?$') { $file = $Matches[1]; $added[$file] = [System.Collections.Generic.List[int]]::new() }
+    elseif ($d -match '^@@ -\S+ \+(\d+)(?:,(\d+))? @@') {
+        $count = if ($Matches[2]) { [int] $Matches[2] } else { 1 }
+        for ($k = 0; $k -lt $count; $k++) { $added[$file].Add([int] $Matches[1] + $k) }
+    }
+}
+if ($LASTEXITCODE -ne 0) { throw "git could not list the lines $Range adds. Run it inside the repository." }
+
+$read = @($added.Keys | Where-Object { $added[$_].Count })
+if (-not $read) { Write-Host "OK - cite-check: $Range adds no line to a Markdown file, so none was read."; exit 0 }
+$found = 0
+foreach ($f in $read) {
+    $text = @(git show "${revision}:$f") -join "`n"
+    if ($LASTEXITCODE -ne 0) { throw "git could not read ${revision}:$f." }
+    foreach ($p in Find-AddedProblem -Text $text -Added $added[$f]) {
+        Write-Host "${f}:$($p.Line): says `"$($p.Sentence)`", a statement about a sibling with no $($p.Missing -replace '^an? ' -replace ' and an? ', ' and no '). Give it the commit and the date it was read at."
+        $found++
+    }
+}
+Write-Host ''
+if ($found) { Write-Host "FAILED - cite-check: $found statement(s) about a sibling, in the lines $Range adds to $($read.Count) Markdown file(s), lack a commit or an ISO date."; exit 1 }
+Write-Host "OK - cite-check: $($read.Count) Markdown file(s) read; no sentence holding a line $Range adds is a statement about a sibling that lacks a commit or an ISO date."
+exit 0
