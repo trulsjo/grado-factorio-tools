@@ -147,7 +147,11 @@
     `function f { cd <clean>; }; git restore a.txt` passes in silence where bash runs git in the
     dirty tree; and `[[`, whose result is read as not known and whose `&&`, `||` and parentheses
     are read as the shell's, so `[[ -z x ]] || cd <clean>; git restore a.txt` is refused, naming the
-    `cd` as one that may not run, where bash runs it and git in the clean tree. A directory reached
+    `cd` as one that may not run, where bash runs it and git in the clean tree. A keyword in quotes,
+    which bash runs as a command it does not have, read as the keyword: from a dirty tree,
+    `'if' cd <clean>; git restore a.txt` is NOT checked, naming the move, where bash fails the
+    `'if'` and runs git in the dirty tree, and `'if' git restore a.txt` is refused though bash runs
+    no git (PR #589's review, finding D). A directory reached
     through a variable, a substitution or a wildcard. A move that does not last, read as if it did:
     one in a pipeline or before `&`, which Git Bash runs in a subshell, and one inside an `if`,
     `while` or `for` that no keyword leads, as on a line of its own or after a `;` there, or a pwsh
