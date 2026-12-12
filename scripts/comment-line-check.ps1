@@ -44,12 +44,16 @@
     reviewer alone. A # line is not read for it, being wrapped by sense more often than by width,
     nor a file that is not PowerShell. On 2026-11-13, `-All` over scripts/*.ps1 named 1120 lines in
     49 scripts, and 1064 in 49 once the report read words as the fill does, after PR #452's review.
+    With -All, each file read whose working-tree copy differs from the staged one is named, with
+    "stage it to read your edit" (grado-factorio-tools#584, Truls's route (b) at triage). The line
+    that ends a run which read a file says ", as staged", with -All or without; with -All, so does
+    each line that names a refused file or its short help lines.
 
-    WHAT IT CANNOT SEE. An edit not staged. In a file that is not PowerShell, whether a # line is a
-    comment, and a block comment of another language. What the PowerShell rule cannot see is in
-    check.ps1's header, under A COMMENT OR HEADER LINE. -SelfTest runs the reading and the rule on a
-    scratch repository, and the script once through pwsh with a comma list, from a folder whose name
-    is not ASCII.
+    WHAT IT CANNOT SEE. An edit not staged, which -All names the file of. In a file that is not
+    PowerShell, whether a # line is a comment, and a block comment of another language. What the
+    PowerShell rule cannot see is in check.ps1's header, under A COMMENT OR HEADER LINE. -SelfTest
+    runs the reading and the rule on a scratch repository, and the script once through pwsh with a
+    comma list, from a folder whose name is not ASCII.
 
 .PARAMETER Path
     The git pathspecs to read, as globs from the repository root. scripts/*.ps1 unless given.
@@ -113,7 +117,17 @@ function Invoke-CommentLineCheck {
             })
     }
     finally { Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue }
-    $as = if ($All) { '' } else { ', as staged' }
+    # The staged copy is what is read, -All's included (#584); with -All a file's own lines say so
+    # too, as they list every file tracked, not only those staged.
+    $asStaged = ', as staged'
+    $fileAsStaged = if ($All) { $asStaged } else { '' }
+    # With -All, a file read whose working-tree copy is not the staged one is named: a run after an
+    # edit not staged did not read the edit. Never a failure.
+    $differs = @(if ($All) {
+            $out = git -C $Root diff --name-only -z -- @($files | ForEach-Object { ":(literal)$_" })
+            if ($LASTEXITCODE) { throw "git could not compare the staged files of $Root with the working tree." }
+            "$out".Split("`0") | Where-Object { $_ } | ForEach-Object { "$($_): the working tree's copy differs from the staged one read here; stage it to read your edit." }
+        })
     $rewrap = [IO.Path]::GetRelativePath($Root, (Join-Path $PSScriptRoot 'markdown-rewrap.ps1')) -replace '\\', '/'
     # Each path quoted for PowerShell, each kind of single quote it reads doubled, the curly
     # ones too, so the command runs as printed for any path git lists (#378).
@@ -122,18 +136,19 @@ function Invoke-CommentLineCheck {
     # line by number, for a session that fills or reviews them.
     $report = @(foreach ($s in $short) {
             $n = @($s.Lines).Count
-            if ($All) { "$($s.File): help lines the next line's first word would fit on, line $($s.Lines -join ', '); not a failure. Fill them:" }
+            if ($All) { "$($s.File)$($fileAsStaged): help lines the next line's first word would fit on, line $($s.Lines -join ', '); not a failure. Fill them:" }
             else { "$($s.File): $n short help line$(if ($n -ne 1) { 's' }), not a failure. Fill $(if ($n -ne 1) { 'them' } else { 'it' }):" }
             "    pwsh -NoProfile -File $(& $quote $rewrap) -Comment -Fill -MaxLineLength $Limit -Path $(& $quote $s.File)"
         })
     if (-not $refused) {
-        return @{ Code = 0; Lines = $report + @("OK - comment-line check$($as): $($files.Count) file(s) read, no comment line over $Limit.") }
+        return @{ Code = 0; Lines = $report + $differs + @("OK - comment-line check$($asStaged): $($files.Count) file(s) read, no comment line over $Limit.") }
     }
-    $lines = @($refused | ForEach-Object { "$($_.File): comment lines over $Limit characters, line $($_.Lines -join ', ')." })
+    $lines = @($refused | ForEach-Object { "$($_.File)$($fileAsStaged): comment lines over $Limit characters, line $($_.Lines -join ', ')." })
     $lines += 'Rewrap each with its command, then stage it again. The rewrap reads the file on disk, so staging it again stages with it any edit that was not staged:'
     $lines += @($refused | ForEach-Object { "    pwsh -NoProfile -File $(& $quote $rewrap) -Comment -MaxLineLength $Limit -Path $(& $quote $_.File)" })
     $lines += $report
-    $lines += "FAILED - comment-line check$($as): $($refused.Count) of $($files.Count) file(s) read have a comment line over $Limit."
+    $lines += $differs
+    $lines += "FAILED - comment-line check$($asStaged): $($refused.Count) of $($files.Count) file(s) read have a comment line over $Limit."
     @{ Code = 1; Lines = $lines }
 }
 
@@ -207,7 +222,7 @@ if ($SelfTest) {
                     $got.Lines[1] -ceq "    pwsh -NoProfile -File '$rewrap' -Comment -Fill -MaxLineLength 40 -Path 'scripts/h.ps1'" -and
                     $got.Lines[2] -ceq 'OK - comment-line check, as staged: 1 file(s) read, no comment line over 40.' -and
                     $failed.Code -eq 1 -and $failed.Lines -ccontains 'scripts/h.ps1: 1 short help line, not a failure. Fill it:' }
-            '-All lists each short help line by number, and counts them in the plural (#457)' = {
+            '-All lists each short help line by number, and counts them in the plural (#457); its lines say ", as staged" (#584)' = {
                 & $file 'scripts/h.ps1' '<#', '.SYNOPSIS', '    One two', '    three four five six seven eight ten', '    nine',
                     '', '.DESCRIPTION', '    Ten', '    eleven twelve thirteen fourteen', '    sixteen', '#>'
                 & $git add scripts/h.ps1
@@ -215,16 +230,33 @@ if ($SelfTest) {
                 & $git rm --cached --quiet -f scripts/h.ps1; Remove-Item -LiteralPath (Join-Path $repo 'scripts/h.ps1')
                 $all.Lines | ForEach-Object { Write-Host "    $_" }
                 $all.Code -eq 0 -and
-                    $all.Lines[0] -ceq "scripts/h.ps1: help lines the next line's first word would fit on, line 3, 8; not a failure. Fill them:" -and
+                    $all.Lines[0] -ceq "scripts/h.ps1, as staged: help lines the next line's first word would fit on, line 3, 8; not a failure. Fill them:" -and
                     $all.Lines[1] -ceq "    pwsh -NoProfile -File '$rewrap' -Comment -Fill -MaxLineLength 40 -Path 'scripts/h.ps1'" -and
+                    $all.Lines[-1] -ceq 'OK - comment-line check, as staged: 1 file(s) read, no comment line over 40.' -and
                     $staged.Code -eq 0 -and $staged.Lines[0] -ceq 'scripts/h.ps1: 2 short help lines, not a failure. Fill them:' }
-            '-All reads a tracked file that is not staged, which the run with no switch does not' = {
+            '-All reads a tracked file that is not staged, which the run with no switch does not; its refused file''s line says ", as staged" (#584)' = {
                 & $file 'scripts/old.ps1' '<#', "    $long", '#>'; & $git add scripts/old.ps1; & $git commit --quiet -m old
                 $all = & $run -All; $staged = & $run
                 & $git rm --quiet -f scripts/old.ps1; & $git commit --quiet -m gone
-                $all.Code -eq 1 -and $all.Lines[0] -eq 'scripts/old.ps1: comment lines over 100 characters, line 2.' -and
-                    $all.Lines[-1] -eq 'FAILED - comment-line check: 1 of 1 file(s) read have a comment line over 100.' -and
+                $all.Code -eq 1 -and $all.Lines[0] -ceq 'scripts/old.ps1, as staged: comment lines over 100 characters, line 2.' -and
+                    $all.Lines[-1] -ceq 'FAILED - comment-line check, as staged: 1 of 1 file(s) read have a comment line over 100.' -and
                     $staged.Code -eq 0 }
+            '-All names a file whose working-tree copy differs from the staged one it read, and no file whose copies match, and the line changes no exit code (#584)' = {
+                $stageIt = "scripts/e.ps1: the working tree's copy differs from the staged one read here; stage it to read your edit."
+                & $file 'scripts/e.ps1' '# short'; & $file 'scripts/m.ps1' '# short'; & $git add -A; & $git commit --quiet -m two
+                $matched = & $run -All
+                # An edit not staged: the staged copy, read, still passes.
+                & $file 'scripts/e.ps1' "# $long"; $edited = & $run -All
+                # A long line staged, then fixed on disk and not staged: the staged copy fails.
+                & $git add scripts/e.ps1; $longMatched = & $run -All
+                & $file 'scripts/e.ps1' '# short'; $longEdited = & $run -All
+                & $git rm --quiet -f scripts/e.ps1 scripts/m.ps1; & $git commit --quiet -m gone
+                $edited.Lines | ForEach-Object { Write-Host "    $_" }
+                $matched.Code -eq 0 -and -not ($matched.Lines -match 'stage it to read your edit') -and
+                    $edited.Code -eq 0 -and @($edited.Lines -match 'stage it to read your edit').Count -eq 1 -and $edited.Lines -ccontains $stageIt -and
+                    $edited.Lines[-1] -ceq 'OK - comment-line check, as staged: 2 file(s) read, no comment line over 100.' -and
+                    $longMatched.Code -eq 1 -and -not ($longMatched.Lines -match 'stage it to read your edit') -and
+                    $longEdited.Code -eq 1 -and $longEdited.Lines -ccontains $stageIt }
             '-Path widens the scope to hooks and workflows, read by the # rule, and without it they are not read' = {
                 & $file '.githooks/pre-commit' '#!/bin/sh', "# $long", "echo $long"
                 & $file '.github/workflows/check.yml' 'jobs:', "        run: pwsh -File $long", "      # $long"
