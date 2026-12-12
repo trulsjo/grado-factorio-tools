@@ -89,19 +89,19 @@
 
     A COMMAND AFTER A SHELL KEYWORD (#588, ruled at triage 2026-12-12), under the Bash tool, is read
     as the command after it: after `if`, `then`, `else`, `elif`, `while`, `until`, `do` or `time`,
-    `time -p` with its option, one or more of them, in any order with `!`, as `time ! git ...` and
-    `! time git ...`, which Git Bash 5.3.15 runs alike. A git call there is judged as the same
-    call, and a `!` among those words is read as the section above reads it. A move there, a `cd`,
-    `pushd` or `popd`, is not followed: in a condition, a loop's body or an `else` it may or may
-    not run, and after `time` it always runs, but this tells none of them apart, so where the
-    shell stands after it is not known: a git call after it that this would judge is NOT checked,
-    naming the move, as after a move with no target. A move Git Bash has no command for is lost
-    there as anywhere. So `if false; then cd <clean>; fi; git restore a.txt` from a dirty
-    tree is NOT checked, where it was refused before only because the move was not read. A word
-    that closes a keyword's block, `fi`, `done` or `esac`, is a command this does not know, and a
-    keyword is one only where it leads the command: `iffy`, `timer` or `echo if` is no keyword.
-    Under the PowerShell tool keywords are read as before: pwsh's `if`, `while` and the like take
-    their body in braces, which are read as a group.
+    `time` with its `-p` and a `--` after either, one or more of them, in any order with `!`, as
+    `time ! git ...` and `! time git ...`, which Git Bash 5.3.15 runs alike; after `--` a `-p` is a
+    command, not time's option. A git call there is judged as the same call, and a `!` among those
+    words is read as the section above reads it. A move there, a `cd`, `pushd` or `popd`, is not
+    followed: in a condition, a loop's body or an `else` it may or may not run, and after `time` it
+    always runs, but this tells none of them apart, so where the shell stands after it is not known:
+    a git call after it that this would judge is NOT checked, naming the move, as after a move with
+    no target. A move Git Bash has no command for is lost there as anywhere. So `if false; then cd
+    <clean>; fi; git restore a.txt` from a dirty tree is NOT checked, where it was refused before
+    only because the move was not read. A word that closes a keyword's block, `fi`, `done` or
+    `esac`, is a command this does not know, and a keyword is one only where it leads the command:
+    `iffy`, `timer` or `echo if` is no keyword. Under the PowerShell tool keywords are read as
+    before: pwsh's `if`, `while` and the like take their body in braces, which are read as a group.
 
     The tree is read as it stands before the command runs, so `git commit -am x && git switch main`
     on a dirty tree is refused: the commit goes in a call of its own, and the switch in the next.
@@ -372,8 +372,8 @@ function Get-GitRefusal {
         # Under the Bash tool, a `!` that leads a command flips its result, and the command runs as
         # without it, each `!` flipping it again (#582); one alone before `(` or `{` flips the
         # group's, at its end. Under the PowerShell tool `!` is pwsh's `-not`, read as a word. The
-        # shell keywords that lead a command, `time -p` with its option, in any order with `!`,
-        # are passed over too, under the Bash tool alone (#588).
+        # shell keywords that lead a command, `time` with its `-p` and `--`, in any order with
+        # `!`, are passed over too, under the Bash tool alone (#588).
         $bang = 0
         $keyword = $false
         $lead = 0
@@ -382,6 +382,7 @@ function Get-GitRefusal {
             elseif ($segment[$lead] -cin 'if', 'then', 'else', 'elif', 'while', 'until', 'do', 'time') {
                 $keyword = $true
                 if ($segment[$lead] -ceq 'time' -and $lead + 1 -lt $segment.Count -and $segment[$lead + 1] -ceq '-p') { $lead++ }
+                if ($segment[$lead] -cin 'time', '-p' -and $lead + 1 -lt $segment.Count -and $segment[$lead + 1] -ceq '--') { $lead++ }
             }
             else { break }
             $lead++
@@ -904,9 +905,14 @@ if ($SelfTest) {
             @("time git restore a.txt", $repo, 'Bash', 'refused', ''),
             @("time -p git restore a.txt", $repo, 'Bash', 'refused', ''),
             @("time ! git restore a.txt", $repo, 'Bash', 'refused', ''),
-            # `-p` is time's option alone, and a `time` that ends the command times nothing.
+            # `-p` is time's option alone, and a `time` that ends the command times nothing. A `--`
+            # after `time` or `time -p` ends its options, and an option after `--` is a command.
             @("if -p git restore a.txt; then :; fi", $repo, 'Bash', 'through', ''),
             @("time; git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("time -- git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("time -p -- git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("time -- -p git restore a.txt", $repo, 'Bash', 'through', ''),
+            @("if -- git restore a.txt; then :; fi", $repo, 'Bash', 'through', ''),
             @("! time git restore a.txt", $repo, 'Bash', 'refused', ''),
             @("if git restore a.txt; then :; fi", $clean, 'Bash', 'through', ''),
             @("time git restore a.txt", $clean, 'Bash', 'through', ''),
