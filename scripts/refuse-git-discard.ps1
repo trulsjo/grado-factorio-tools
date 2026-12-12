@@ -207,7 +207,8 @@
     the section on a command after `!` says, `! !` flipping back and a group skipped whole not
     flipped, and under the PowerShell tool `! git restore a.txt` let through as before; under the
     Bash tool a git call after each keyword read, `time -p`, `time !` and `! time` refused from the
-    dirty tree, two let through from the clean one, a move after a keyword NOT checked, named, and
+    dirty tree, as is one after a `time` that ends its command, `if -p` read as no keyword's option,
+    two let through from the clean one, a move after a keyword NOT checked, named, and
     `iffy`, `timer`, `dog` and `echo if` before a git call let through, and under the PowerShell
     tool a git call in an `if`'s braces refused; six pushes
     that may not run refused, and seven NOT checked, past the bound; a call that holds no command,
@@ -907,6 +908,9 @@ if ($SelfTest) {
             @("time git restore a.txt", $repo, 'Bash', 'refused', ''),
             @("time -p git restore a.txt", $repo, 'Bash', 'refused', ''),
             @("time ! git restore a.txt", $repo, 'Bash', 'refused', ''),
+            # `-p` is time's option alone, and a `time` that ends the command times nothing.
+            @("if -p git restore a.txt; then :; fi", $repo, 'Bash', 'through', ''),
+            @("time; git restore a.txt", $repo, 'Bash', 'refused', ''),
             @("! time git restore a.txt", $repo, 'Bash', 'refused', ''),
             @("if git restore a.txt; then :; fi", $clean, 'Bash', 'through', ''),
             @("time git restore a.txt", $clean, 'Bash', 'through', ''),
@@ -916,6 +920,8 @@ if ($SelfTest) {
             @("if cd '$repo'; then :; fi; git restore a.txt", $clean, 'Bash', 'unchecked', "``if cd '$repo'`` moves after a shell keyword"),
             @("while cd '$repo'; do break; done; git restore a.txt", $clean, 'Bash', 'unchecked', "``while cd '$repo'`` moves after a shell keyword"),
             @("time cd '$repo'; git restore a.txt", $clean, 'Bash', 'unchecked', "``time cd '$repo'`` moves after a shell keyword"),
+            @("if pushd '$repo'; then git restore a.txt; fi", $clean, 'Bash', 'unchecked', "``if pushd '$repo'`` moves after a shell keyword"),
+            @("pushd '$clean'; if popd; then git restore a.txt; fi", $repo, 'Bash', 'unchecked', '`if popd` moves after a shell keyword'),
             @("if false; then cd '$clean'; fi; git restore a.txt", $repo, 'Bash', 'unchecked', "``then cd '$clean'`` moves after a shell keyword"),
             # Just outside: a word that only starts like a keyword, or a keyword as an argument.
             @("iffy git restore a.txt", $repo, 'Bash', 'through', ''),
