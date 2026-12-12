@@ -52,7 +52,9 @@
     so a git call after it that this would judge is NOT checked (Truls, 2026-12-07, PR #564's
     review, finding J), until a `cd` or `pushd` to a whole path says where the session stands, or
     unless the call's `git -C` names a whole path; a relative one after the lost move is NOT checked
-    too (finding N). Under the Bash tool `Pop-Location` is such a move too.
+    too (finding N). Under the Bash tool `Pop-Location` is such a move too, and so is a `cd`,
+    `pushd` or `popd` in any case but lowercase, as `CD`, wherever it stands, and one skipped is not
+    named as a move that may not run (Truls, 2026-12-12, #590's ruling).
 
     A MOVE THAT MAY NOT RUN, OR IS UNDONE (#572, ruled at triage 2026-12-07). Where the session may
     stand is followed down each branch the command can take, and a git call is judged at each place
@@ -418,19 +420,23 @@ function Get-GitRefusal {
             # The branches that skip the command, whose result `!` does not flip.
             $passed = [Collections.Generic.HashSet[hashtable]]::new()
             $judged = @()
+            # Git Bash's `cd`, `pushd` and `popd` are lowercase alone: `CD` is no command there, and
+            # no move (#590).
+            $noBashMove = $GitBash -and $s[0] -in 'cd', 'pushd', 'popd' -and $s[0] -cnotin 'cd', 'pushd', 'popd'
             foreach ($b in $branches) {
                 if ($b.Skip) {
                     $null = $passed.Add($b)
                     # A command skipped is no move, but named as one that may not run, inside a
                     # group skipped whole too (PR #576's review, finding F); one alone ends the
                     # skip, a group's `)` ends its.
-                    if ($s[0] -in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location', 'popd', 'Pop-Location') { $b.Notes = @($b.Notes) + "``$written``, after ``$($b.SkipBy)``, may not run" }
+                    if ($s[0] -in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location', 'popd', 'Pop-Location' -and -not $noBashMove) { $b.Notes = @($b.Notes) + "``$written``, after ``$($b.SkipBy)``, may not run" }
                     if ($b.Depth -eq 0) { $b.Skip = $false }
                     $next.Add($b); continue
                 }
                 # A move Git Bash has no command for fails there, so where a git call after it runs
-                # is not known (PR #564's review, finding J).
-                if ($GitBash -and $s[0] -in 'chdir', 'sl', 'Set-Location', 'Push-Location', 'Pop-Location') {
+                # is not known (PR #564's review, finding J); so is `CD`, so every move test below
+                # sees `cd`, `pushd` and `popd` in lowercase under the Bash tool.
+                if ($noBashMove -or ($GitBash -and $s[0] -in 'chdir', 'sl', 'Set-Location', 'Push-Location', 'Pop-Location')) {
                     $next.Add((& $copy $b @{ Lost = "``$($s[0])`` is no Git Bash command"; Status = 'unknown'; Notes = @(); Last = $written })); continue
                 }
                 # A pushd with an option, as `-n` or `+1`, or with none, which swaps the top two;
@@ -858,6 +864,17 @@ if ($SelfTest) {
             @("pushd '$clean'; popd -PassThru; git restore a.txt", $repo, 'PowerShell', 'refused', "``popd`` returns to where ``pushd '$clean'`` started"),
             @("Pop-Location; git restore a.txt", $repo, 'PowerShell', 'unchecked', '`Pop-Location` has no `Push-Location` before it'),
             @("Push-Location '$clean'; Pop-Location; git restore a.txt", $repo, 'Bash', 'unchecked', '`Pop-Location` is no Git Bash command'),
+            # Git Bash's `cd`, `pushd` and `popd` are lowercase alone; in any other case each is
+            # no command there, after a keyword too (#590). Under the PowerShell tool `CD` is
+            # pwsh's `cd`, and a git call is found in any case under either.
+            @("CD '$clean'; git restore a.txt", $repo, 'Bash', 'unchecked', '`CD` is no Git Bash command'),
+            @("Cd '$clean'; git restore a.txt", $repo, 'Bash', 'unchecked', '`Cd` is no Git Bash command'),
+            @("PUSHD '$clean'; git restore a.txt", $repo, 'Bash', 'unchecked', '`PUSHD` is no Git Bash command'),
+            @("pushd '$repo'; POPD; git restore a.txt", $clean, 'Bash', 'unchecked', '`POPD` is no Git Bash command'),
+            @("if CD '$clean'; then :; fi; git restore a.txt", $repo, 'Bash', 'unchecked', '`CD` is no Git Bash command'),
+            @("cd '$clean'; git restore a.txt", $repo, 'Bash', 'through', ''),
+            @("GIT restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("CD '$clean'; git restore a.txt", $repo, 'PowerShell', 'through', ''),
             # A move with no target, of any kind, under either tool, leaves the place not known,
             # named; a comment is no target (#582). A bare Push-Location leaves the stack not
             # known too.
@@ -983,6 +1000,15 @@ if ($SelfTest) {
         # stack and result would merge.
         $wholeRun = & $run (@{ tool_name = 'Bash'; cwd = $repo; tool_input = @{ command = "false && pushd '$clean'; cd '$repo'; git restore a.txt" } } | ConvertTo-Json -Compress)
         & $check '`false && pushd <clean>; cd <dirty>; git restore a.txt` from the dirty tree under the Bash tool, the script run: refused, naming no move' ($wholeRun.Code -eq 2 -and $wholeRun.Text -notmatch 'may not run|Judged there') "$($wholeRun.Code) $($wholeRun.Text)"
+        # A move skipped is named as one that may not run, each name the hook knows; a command
+        # that is no move is not, nor a `CD` under the Bash tool, which is no move there (#590).
+        # A list, not a hashtable, whose keys would hold `cd` and `CD` as one.
+        $wrong = @(foreach ($move in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location', 'popd', 'Pop-Location', 'echo', 'CD') {
+                $r = & $run (@{ tool_name = 'Bash'; cwd = $repo; tool_input = @{ command = "false && $move '$clean'; git restore a.txt" } } | ConvertTo-Json -Compress)
+                $got = if ($r.Code -ne 2) { "exit $($r.Code)" } elseif ($r.Text -match 'may not run') { 'named' } else { 'not named' }
+                if ($got -cne $(if ($move -cin 'echo', 'CD') { 'not named' } else { 'named' })) { "${move}: $got" }
+            })
+        & $check '`false && <move> <clean>; git restore a.txt` from the dirty tree under the Bash tool, the script run: refused, naming each of the eight moves as one that may not run, and neither `echo` nor `CD`' ($wrong.Count -eq 0) ($wrong -join '; ')
         # The bound of 64 branches, on either side (PR #576's review, finding H): six pushes that
         # may not run, each to a directory of its own, still refused; seven NOT checked.
         $far = 1..7 | ForEach-Object { $d = Join-Path $temp "far$_"; $null = New-Item -ItemType Directory -Force $d; $d }
