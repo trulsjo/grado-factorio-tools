@@ -51,11 +51,14 @@
     staged", with -All or without; with -All, so does each line that names a refused file or its
     short help lines.
 
-    WHAT IT CANNOT SEE. An edit not staged, which -All names the file of. In a file that is not
-    PowerShell, whether a # line is a comment, and a block comment of another language. What the
-    PowerShell rule cannot see is in check.ps1's header, under A COMMENT OR HEADER LINE. -SelfTest
-    runs the reading and the rule on a scratch repository, and the script once through pwsh with a
-    comma list, from a folder whose name is not ASCII.
+    WHAT IT CANNOT SEE. An edit not staged, which -All names the file of, and a file deleted on disk
+    too, as git compares them. So an edit to a file marked --assume-unchanged, which git does not
+    compare, is not named; nor is an executable bit changed alone, which changes nothing read (PR
+    #593's review, finding E). In a file that is not PowerShell, whether a # line is a comment, and
+    a block comment of another language. What the PowerShell rule cannot see is in check.ps1's
+    header, under A COMMENT OR HEADER LINE. -SelfTest runs the reading and the rule on a scratch
+    repository, and the script once through pwsh with a comma list, from a folder whose name is not
+    ASCII.
 
 .PARAMETER Path
     The git pathspecs to read, as globs from the repository root. scripts/*.ps1 unless given.
@@ -128,16 +131,23 @@ function Invoke-CommentLineCheck {
     # diff.orderFile it cannot read, a line says so and the staged copies' verdict stands (PR
     # #593's review, finding C). What git says on stderr is kept, and printed with the lines.
     # core.safecrlf off: under core.autocrlf, git warns of a file on disk whose line endings a
-    # checkout would change, which says nothing of what was read here (finding D).
+    # checkout would change, which says nothing of what was read here (finding D). Content only:
+    # core.fileMode off, as an executable bit changed alone changes nothing read, and the filter
+    # M and D, a file edited or deleted on disk, each with a line of its own (finding E).
     $differs = @(if ($All) {
-            $compared = @(git -C $Root -c core.safecrlf=false diff --name-only -z -- @($files | ForEach-Object { ":(literal)$_" }) 2>&1)
+            $compared = @(git -C $Root -c core.safecrlf=false -c core.fileMode=false diff --name-status --diff-filter=MD -z -- @($files | ForEach-Object { ":(literal)$_" }) 2>&1)
             $failed = $LASTEXITCODE
             $said = @($compared | Where-Object { $_ -is [Management.Automation.ErrorRecord] } | ForEach-Object { "$_" })
             $out = @($compared | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] }) -join "`n"
             if ($failed) { "git could not compare the files read with the working tree, so none is named for an edit not staged; not a failure. git said: $($said -join ' ')" }
             else {
                 $said
-                $out.Split("`0") | Where-Object { $_ } | ForEach-Object { "$($_): the working tree's copy differs from the staged one read here; stage it to read your edit." }
+                # Under -z, --name-status gives each file as its status and its name, in turn.
+                $parts = @($out.Split("`0") | Where-Object { $_ })
+                for ($i = 0; $i + 1 -lt $parts.Count; $i += 2) {
+                    if ($parts[$i] -ceq 'D') { "$($parts[$i + 1]): deleted from the working tree, not from the index; the staged copy was read here." }
+                    else { "$($parts[$i + 1]): the working tree's copy differs from the staged one read here; stage it to read your edit." }
+                }
             }
         })
     $rewrap = [IO.Path]::GetRelativePath($Root, (Join-Path $PSScriptRoot 'markdown-rewrap.ps1')) -replace '\\', '/'
@@ -307,6 +317,17 @@ if ($SelfTest) {
                 $got.Lines | ForEach-Object { Write-Host "    $_" }
                 $got.Code -eq 0 -and -not ($got.Lines -match 'LF will be replaced') -and
                     $got.Lines -ccontains "scripts/lf.ps1: the working tree's copy differs from the staged one read here; stage it to read your edit." }
+            '-All names a file deleted on disk as deleted, not as one to stage, and no file whose executable bit alone changed, under core.fileMode (PR #593''s review, finding E)' = {
+                & $file 'scripts/gone.ps1' '# short'; & $file 'scripts/x.ps1' '# short'; & $git add -A; & $git commit --quiet -m two
+                Remove-Item -LiteralPath (Join-Path $repo 'scripts/gone.ps1')
+                & $git config core.fileMode true; & $git update-index --chmod=+x scripts/x.ps1
+                try { $got = & $run -All }
+                finally { & $git config --unset core.fileMode }
+                & $git rm --quiet -f scripts/gone.ps1 scripts/x.ps1; & $git commit --quiet -m gone
+                $got.Lines | ForEach-Object { Write-Host "    $_" }
+                $got.Code -eq 0 -and @($got.Lines).Count -eq 2 -and
+                    $got.Lines[0] -ceq 'scripts/gone.ps1: deleted from the working tree, not from the index; the staged copy was read here.' -and
+                    $got.Lines[-1] -ceq 'OK - comment-line check, as staged: 2 file(s) read, no comment line over 100.' }
             '-All given to the script through pwsh reads every tracked file and names one whose copy differs, exit 0 (PR #593''s review, finding B)' = {
                 & $file 'scripts/cli.ps1' '# short'; & $git add -A; & $git commit --quiet -m cli
                 & $file 'scripts/cli.ps1' '# short', '# more'
