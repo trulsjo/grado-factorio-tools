@@ -127,8 +127,10 @@ function Invoke-CommentLineCheck {
     # edit not staged did not read the edit. Never a failure: where git cannot compare, as with a
     # diff.orderFile it cannot read, a line says so and the staged copies' verdict stands (PR
     # #593's review, finding C). What git says on stderr is kept, and printed with the lines.
+    # core.safecrlf off: under core.autocrlf, git warns of a file on disk whose line endings a
+    # checkout would change, which says nothing of what was read here (finding D).
     $differs = @(if ($All) {
-            $compared = @(git -C $Root diff --name-only -z -- @($files | ForEach-Object { ":(literal)$_" }) 2>&1)
+            $compared = @(git -C $Root -c core.safecrlf=false diff --name-only -z -- @($files | ForEach-Object { ":(literal)$_" }) 2>&1)
             $failed = $LASTEXITCODE
             $said = @($compared | Where-Object { $_ -is [Management.Automation.ErrorRecord] } | ForEach-Object { "$_" })
             $out = @($compared | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] }) -join "`n"
@@ -296,6 +298,15 @@ if ($SelfTest) {
                     $short.Lines[-1] -ceq 'OK - comment-line check, as staged: 1 file(s) read, no comment line over 100.' -and
                     $longOne.Code -eq 1 -and @($longOne.Lines -like $cannot).Count -eq 1 -and
                     $longOne.Lines[-1] -ceq 'FAILED - comment-line check, as staged: 1 of 1 file(s) read have a comment line over 100.' }
+            'under core.autocrlf, a file on disk saved with LF is named with no warning of git''s about its line endings (PR #593''s review, finding D)' = {
+                & $file 'scripts/lf.ps1' '# short'; & $git add -A; & $git commit --quiet -m lf
+                & $git config core.autocrlf true
+                try { [IO.File]::WriteAllText((Join-Path $repo 'scripts/lf.ps1'), "# short`n# more`n"); $got = & $run -All }
+                finally { & $git config --unset core.autocrlf }
+                & $git rm --quiet -f scripts/lf.ps1; & $git commit --quiet -m gone
+                $got.Lines | ForEach-Object { Write-Host "    $_" }
+                $got.Code -eq 0 -and -not ($got.Lines -match 'LF will be replaced') -and
+                    $got.Lines -ccontains "scripts/lf.ps1: the working tree's copy differs from the staged one read here; stage it to read your edit." }
             '-All given to the script through pwsh reads every tracked file and names one whose copy differs, exit 0 (PR #593''s review, finding B)' = {
                 & $file 'scripts/cli.ps1' '# short'; & $git add -A; & $git commit --quiet -m cli
                 & $file 'scripts/cli.ps1' '# short', '# more'
