@@ -196,6 +196,15 @@ if ($SelfTest) {
                 try { $r = & $run "$base...HEAD" } finally { & $git config --unset diff.dstPrefix }
                 if ($r.Code -ne 1) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
                 $r.Code -eq 1 -and $r.Text -match '(?m)^docs\.md:2: ' } }
+            @{ Name = 'a repository whose config sets diff.mnemonicPrefix, or diff.srcPrefix, is read as any other (PR #592''s review, finding R)'; Test = {
+                & $git checkout --quiet -B otherprefix $base
+                $null = & $commit @{ 'docs.md' = 'Intro.', $bare }
+                $wrong = @(foreach ($setting in @('diff.mnemonicPrefix', 'true'), @('diff.srcPrefix', 's/')) {
+                    & $git config $setting[0] $setting[1]
+                    try { $r = & $run "$base...HEAD" } finally { & $git config --unset $setting[0] }
+                    if ($r.Code -ne 1 -or $r.Text -notmatch '(?m)^docs\.md:2: ') { Write-Host "    under $($setting -join '='):"; Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    '); $setting[0] }
+                })
+                $wrong.Count -eq 0 } }
             @{ Name = 'run from a subdirectory, the Markdown files of the whole tree are read (PR #592''s review, finding D)'; Test = {
                 & $git checkout --quiet -B below $base
                 New-Item -ItemType Directory -Path (Join-Path $repo 'sub') -Force | Out-Null
