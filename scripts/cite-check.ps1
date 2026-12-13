@@ -34,8 +34,9 @@
     fetched, or any end where the run is outside a repository: exit 1, naming the first end and
     saying to fetch it or run where it is. A -Range without two ends, as ...HEAD, HEAD... or HEAD:
     throws, exit 1, saying so. A git diff or git show that fails once both ends are resolved:
-    throws, exit 1, naming what it could not read. A range that adds no line to a *.md file passes,
-    and says it read none: that run had nothing to check.
+    throws, exit 1, naming what it could not read. A hunk git lists before any file header read as
+    +++ b/<name>: throws, exit 1, quoting it. A range that adds no line to a *.md file passes, and
+    says it read none: that run had nothing to check.
 
     WHAT IT CANNOT SEE. A *.ps1 file's help block or comments, or any file but *.md (the ruling). A
     line that was moved and not changed is read as added. A sentence whose only added line is a
@@ -181,6 +182,20 @@ if ($SelfTest) {
                 try { $r = & $run "$base...HEAD" } finally { & $git config --unset diff.noprefix }
                 if ($r.Code -ne 1) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
                 $r.Code -eq 1 -and $r.Text -match '(?m)^docs\.md:2: ' } }
+            @{ Name = 'a repository whose config sets color.ui=always is read as any other (PR #592''s review, finding Q)'; Test = {
+                & $git checkout --quiet -B colour $base
+                $null = & $commit @{ 'docs.md' = 'Intro.', $bare }
+                & $git config color.ui always
+                try { $r = & $run "$base...HEAD" } finally { & $git config --unset color.ui }
+                if ($r.Code -ne 1) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+                $r.Code -eq 1 -and $r.Text -match '(?m)^docs\.md:2: ' } }
+            @{ Name = 'a repository whose config sets diff.dstPrefix is read as any other (PR #592''s review, finding Q)'; Test = {
+                & $git checkout --quiet -B dstprefix $base
+                $null = & $commit @{ 'docs.md' = 'Intro.', $bare }
+                & $git config diff.dstPrefix x/
+                try { $r = & $run "$base...HEAD" } finally { & $git config --unset diff.dstPrefix }
+                if ($r.Code -ne 1) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+                $r.Code -eq 1 -and $r.Text -match '(?m)^docs\.md:2: ' } }
             @{ Name = 'run from a subdirectory, the Markdown files of the whole tree are read (PR #592''s review, finding D)'; Test = {
                 & $git checkout --quiet -B below $base
                 New-Item -ItemType Directory -Path (Join-Path $repo 'sub') -Force | Out-Null
@@ -252,14 +267,16 @@ foreach ($end in $ends) {
 $added = [ordered] @{}
 $file = $null
 $inHunk = $false
-# The b/ prefix forced on, as a user's diff.noprefix or diff.mnemonicPrefix drops or renames it.
-foreach ($d in git -c core.quotepath=off -c diff.noprefix=false -c diff.mnemonicPrefix=false diff --unified=0 --diff-filter=ACMR $Range -- ':(top)*.md') {
+# The prefixes given and colour off, as a user's diff.noprefix or diff.dstPrefix renames b/ and
+# color.ui=always wraps each line in escapes (PR #592's review, finding Q).
+foreach ($d in git -c core.quotepath=off diff --no-color --src-prefix=a/ --dst-prefix=b/ --unified=0 --diff-filter=ACMR $Range -- ':(top)*.md') {
     # A header only before a file's first hunk: an added line that begins `++ b/` reaches here as
     # `+++ b/` (PR #592's review, finding C). git ends the name with a tab where it holds a space.
     if ($d.StartsWith('diff --git ')) { $file = $null; $inHunk = $false }
     elseif (-not $inHunk -and $d -match '^\+\+\+ b/(.+?)\t?$') { $file = $Matches[1]; $added[$file] = [System.Collections.Generic.List[int]]::new() }
     elseif ($d -match '^@@ -\S+ \+(\d+)(?:,(\d+))? @@') {
         $inHunk = $true
+        if ($null -eq $file) { throw "git listed a hunk of $Range under no file header read as +++ b/<name>, so its lines could not be placed: $d" }
         $count = if ($Matches[2]) { [int] $Matches[2] } else { 1 }
         for ($k = 0; $k -lt $count; $k++) { $added[$file].Add([int] $Matches[1] + $k) }
     }
