@@ -16,8 +16,10 @@
     as staged: with no -All the staged ones, added, copied, modified or renamed, which is what the
     commit will hold; with -All every tracked one. check-input-lib.ps1's Get-CheckInput lists them,
     and names what a run that read nothing failed at. They are written out of the index by
-    checkout-index into a scratch directory, so the working tree is neither read nor touched. It may
-    be run from anywhere in the repository.
+    checkout-index into a scratch directory, so the rule reads no working-tree copy. With -All, git
+    diff then compares the files read with the working tree, to name each that differs: that reads
+    the working tree, and changes nothing in it (PR #593's review, finding F). Nothing it runs
+    writes to the working tree. It may be run from anywhere in the repository.
 
     THE RULE is comment-line-lib.ps1's. A .ps1 file is read by Get-LongCommentLine, from the
     parser's comment tokens, a help block's .EXAMPLE section exempt; any other file by
