@@ -35,8 +35,11 @@
     saying to fetch it or run where it is. A -Range without two ends, as ...HEAD, HEAD... or HEAD:
     throws, exit 1, saying so. A git diff or git show that fails once both ends are resolved:
     throws, exit 1, naming what it could not read. A hunk git lists before any file header read as
-    +++ b/<name>: throws, exit 1, quoting it. A range that adds no line to a *.md file, as one that
-    only deletes one, passes, and says it read none: that run had nothing to check.
+    +++ b/<name>: throws, exit 1, quoting it. A *.md file the range adds lines to whose text at its
+    end holds a NUL byte, as UTF-16 does: exit 1, naming it, its lines unread; git diffs each file
+    as text, so attributes such as *.md -diff or binary list its hunks all the same. A range that
+    adds no line to a *.md file, as one that only deletes one, passes, and says it read none: that
+    run had nothing to check.
 
     WHAT IT CANNOT SEE. A *.ps1 file's help block or comments, or any file but *.md (the ruling). A
     line that was moved and not changed is read as added. A sentence whose only added line is a
@@ -231,6 +234,32 @@ if ($SelfTest) {
                 try { $r = & $run "$base...HEAD" } finally { & $git config --unset core.attributesFile; & $git config --unset diff.blank.textconv }
                 if ($r.Code -ne 1) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
                 $r.Code -eq 1 -and $r.Text -match '(?m)^docs\.md:2: ' } }
+            @{ Name = 'a range that adds *.md -diff, or *.md binary, to .gitattributes beside a statement, and a config driver with binary=true, are each read as any other (PR #592''s review, finding X)'; Test = {
+                $wrong = @(foreach ($attribute in '*.md -diff', '*.md binary') {
+                    & $git checkout --quiet -B attributes $base
+                    $null = & $commit @{ '.gitattributes' = $attribute; 'docs.md' = 'Intro.', $bare }
+                    $r = & $run "$base...HEAD"
+                    if ($r.Code -ne 1 -or $r.Text -notmatch '(?m)^docs\.md:2: ') { Write-Host "    under $($attribute):"; Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    '); $attribute }
+                })
+                # A driver git diffs as binary, whose textconv --no-textconv turns off (Codex 15).
+                & $git checkout --quiet -B attributes $base
+                $null = & $commit @{ 'docs.md' = 'Intro.', $bare }
+                $attributes = Join-Path $temp 'attributes'
+                Set-Content -LiteralPath $attributes -Value '*.md diff=plain'
+                & $git config core.attributesFile $attributes; & $git config diff.plain.binary true; & $git config diff.plain.textconv cat
+                try { $r = & $run "$base...HEAD" } finally { & $git config --unset core.attributesFile; & $git config --remove-section diff.plain }
+                if ($r.Code -ne 1 -or $r.Text -notmatch '(?m)^docs\.md:2: ') { Write-Host '    under diff.plain.binary=true:'; Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    '); $wrong += 'binary driver' }
+                $wrong.Count -eq 0 } }
+            @{ Name = 'a *.md file holding a NUL byte, and one saved as UTF-16, each fail by name, unread (PR #592''s review, finding X)'; Test = {
+                $wrong = @(foreach ($encoding in 'NUL', 'UTF-16') {
+                    & $git checkout --quiet -B encoded $base
+                    $path = Join-Path $repo 'docs.md'
+                    if ($encoding -eq 'NUL') { [IO.File]::WriteAllText($path, "Intro.`0`n$bare`n") } else { [IO.File]::WriteAllText($path, "Intro.`n$bare`n", [Text.Encoding]::Unicode) }
+                    $null = & $commit @{}
+                    $r = & $run "$base...HEAD"
+                    if ($r.Code -ne 1 -or $r.Text -notmatch '(?m)^docs\.md: holds a NUL byte' -or $r.Text -notmatch 'FAILED - cite-check: 1 of the 1 Markdown file') { Write-Host "    as $($encoding):"; Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    '); $encoding }
+                })
+                $wrong.Count -eq 0 } }
             @{ Name = 'run from a subdirectory, the Markdown files of the whole tree are read (PR #592''s review, finding D)'; Test = {
                 & $git checkout --quiet -B below $base
                 New-Item -ItemType Directory -Path (Join-Path $repo 'sub') -Force | Out-Null
@@ -305,8 +334,8 @@ $inHunk = $false
 # The prefixes given and colour off, as a user's diff.noprefix or diff.dstPrefix renames b/ and
 # color.ui=always wraps each line in escapes (PR #592's review, finding Q). No external diff and
 # no textconv, as a user's diff.external or a driver's textconv replaces the lines git lists
-# (finding W).
-foreach ($d in git -c core.quotepath=off diff --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ --unified=0 --diff-filter=ACMR $Range -- ':(top)*.md') {
+# (finding W). As text, as a tracked `*.md -diff` or a NUL byte makes git list no hunk (finding X).
+foreach ($d in git -c core.quotepath=off diff --no-color --no-ext-diff --no-textconv --text --src-prefix=a/ --dst-prefix=b/ --unified=0 --diff-filter=ACMR $Range -- ':(top)*.md') {
     # A header only before a file's first hunk: an added line that begins `++ b/` reaches here as
     # `+++ b/` (PR #592's review, finding C). git ends the name with a tab where it holds a space.
     if ($d.StartsWith('diff --git ')) { $file = $null; $inHunk = $false }
@@ -323,15 +352,24 @@ if ($LASTEXITCODE -ne 0) { throw "git could not list the lines $Range adds. Run 
 $read = @($added.Keys | Where-Object { $added[$_].Count })
 if (-not $read) { Write-Host "OK - cite-check: $Range adds no line to a Markdown file, so none was read."; exit 0 }
 $found = 0
+$unread = 0
 foreach ($f in $read) {
     $text = @(git show "${revision}:$f") -join "`n"
     if ($LASTEXITCODE -ne 0) { throw "git could not read ${revision}:$f." }
+    # Read as UTF-8, a UTF-16 file's every other byte is a NUL, and no sentence in it is found: so a
+    # NUL byte fails the file, unread (PR #592's review, finding X).
+    if ($text.Contains([char] 0)) {
+        Write-Host "${f}: holds a NUL byte, as a UTF-16 or binary file does, so its lines were not read as text. Save it as UTF-8."
+        $unread++
+        continue
+    }
     foreach ($p in Find-AddedProblem -Text $text -Added $added[$f]) {
         Write-Host "${f}:$($p.Line): says `"$($p.Sentence)`", a statement about a sibling with no $($p.Missing -replace '^an? ' -replace ' and an? ', ' and no '). Give it the commit and the date it was read at."
         $found++
     }
 }
 Write-Host ''
+if ($unread) { Write-Host "FAILED - cite-check: $unread of the $($read.Count) Markdown file(s) $Range adds lines to hold a NUL byte, so were not read as text; $found statement(s) about a sibling in the others lack a commit or an ISO date."; exit 1 }
 if ($found) { Write-Host "FAILED - cite-check: $found statement(s) about a sibling, in the lines $Range adds to $($read.Count) Markdown file(s), lack a commit or an ISO date."; exit 1 }
 Write-Host "OK - cite-check: $($read.Count) Markdown file(s) read; no sentence holding a line $Range adds is a statement about a sibling that lacks a commit or an ISO date."
 exit 0
