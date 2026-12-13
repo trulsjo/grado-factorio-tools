@@ -56,11 +56,12 @@
     WHAT IT CANNOT SEE. An edit not staged, which -All names the file of, and a file deleted on disk
     too, as git compares them. So an edit to a file marked --assume-unchanged, which git does not
     compare, is not named; nor is an executable bit changed alone, which changes nothing read (PR
-    #593's review, finding E). In a file that is not PowerShell, whether a # line is a comment, and
-    a block comment of another language. What the PowerShell rule cannot see is in check.ps1's
-    header, under A COMMENT OR HEADER LINE. -SelfTest runs the reading and the rule on a scratch
-    repository, and the script once through pwsh with a comma list, from a folder whose name is not
-    ASCII.
+    #593's review, finding E). A file git does not track, which -Path names, is neither read nor
+    named, with -All or without (finding H). In a file that is not PowerShell, whether a # line is a
+    comment, and a block comment of another language. What the PowerShell rule cannot see is in
+    check.ps1's header, under A COMMENT OR HEADER LINE. -SelfTest runs the reading and the rule on a
+    scratch repository, and the script once through pwsh with a comma list, from a folder whose name
+    is not ASCII.
 
 .PARAMETER Path
     The git pathspecs to read, as globs from the repository root. scripts/*.ps1 unless given.
@@ -331,6 +332,13 @@ if ($SelfTest) {
                 $got.Code -eq 0 -and @($got.Lines).Count -eq 2 -and
                     $got.Lines[0] -ceq 'scripts/gone.ps1: deleted from the working tree, not from the index; the staged copy was read here.' -and
                     $got.Lines[-1] -ceq 'OK - comment-line check, as staged: 2 file(s) read, no comment line over 100.' }
+            'a file git does not track, which -Path names, is neither read nor named, with -All or without (PR #593''s review, finding H)' = {
+                & $file 'scripts/t.ps1' '# short'; & $git add -A; & $git commit --quiet -m t
+                & $file 'scripts/new.ps1' "# $long"
+                $all = & $run -All; & $git add scripts/t.ps1; $staged = & $run
+                Remove-Item -LiteralPath (Join-Path $repo 'scripts/new.ps1'); & $git rm --quiet -f scripts/t.ps1; & $git commit --quiet -m gone
+                $all.Code -eq 0 -and -not ($all.Lines -match 'new\.ps1') -and $all.Lines[-1] -match '1 file\(s\) read' -and
+                    $staged.Code -eq 0 -and -not ($staged.Lines -match 'new\.ps1') }
             '-All given to the script through pwsh reads every tracked file and names one whose copy differs, exit 0 (PR #593''s review, finding B)' = {
                 & $file 'scripts/cli.ps1' '# short'; & $git add -A; & $git commit --quiet -m cli
                 & $file 'scripts/cli.ps1' '# short', '# more'
