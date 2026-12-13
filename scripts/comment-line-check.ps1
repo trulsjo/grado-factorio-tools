@@ -271,6 +271,17 @@ if ($SelfTest) {
                 $named = { param($end) @($end.Lines | Where-Object { $_ -match 'stage it to read your edit' } | ForEach-Object { $_.Substring(0, $_.IndexOf(': the working tree')) }) }
                 "$(& $named $one)" -ceq 'scripts/a[b].ps1' -and $one.Code -eq 0 -and
                     "$(& $named $two | Sort-Object)" -ceq 'scripts/my file.ps1 scripts/sær ø.ps1' -and $two.Code -eq 0 }
+            '-All given to the script through pwsh reads every tracked file and names one whose copy differs, exit 0 (PR #593''s review, finding B)' = {
+                & $file 'scripts/cli.ps1' '# short'; & $git add -A; & $git commit --quiet -m cli
+                & $file 'scripts/cli.ps1' '# short', '# more'
+                Push-Location $repo
+                try { $said = @(& pwsh -NoProfile -File $PSCommandPath -All 2>&1 | ForEach-Object { "$_" }); $code = $LASTEXITCODE }
+                finally { Pop-Location }
+                & $git rm --quiet -f scripts/cli.ps1; & $git commit --quiet -m gone
+                $said | ForEach-Object { Write-Host "    $_" }
+                $code -eq 0 -and
+                    $said -ccontains "scripts/cli.ps1: the working tree's copy differs from the staged one read here; stage it to read your edit." -and
+                    $said[-1] -ceq 'OK - comment-line check, as staged: 1 file(s) read, no comment line over 100.' }
             '-Path widens the scope to hooks and workflows, read by the # rule, and without it they are not read' = {
                 & $file '.githooks/pre-commit' '#!/bin/sh', "# $long", "echo $long"
                 & $file '.github/workflows/check.yml' 'jobs:', "        run: pwsh -File $long", "      # $long"
