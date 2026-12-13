@@ -206,7 +206,9 @@ if ($SelfTest) {
                 & $git rm --cached --quiet -f scripts/b.ps1; Remove-Item -LiteralPath (Join-Path $repo 'scripts/b.ps1')
                 $fixedUnstaged.Code -eq 1 -and $fixedUnstaged.Lines[0] -eq 'scripts/b.ps1: comment lines over 100 characters, line 2.' -and
                     $fixedUnstaged.Lines[-1] -eq 'FAILED - comment-line check, as staged: 1 of 1 file(s) read have a comment line over 100.' -and
-                    $longUnstaged.Code -eq 0 -and $longUnstaged.Lines[-1] -eq 'OK - comment-line check, as staged: 1 file(s) read, no comment line over 100.' }
+                    $longUnstaged.Code -eq 0 -and $longUnstaged.Lines[-1] -eq 'OK - comment-line check, as staged: 1 file(s) read, no comment line over 100.' -and
+                    # Without -All, no file is named for an edit not staged (PR #593, finding A).
+                    -not ($fixedUnstaged.Lines -match 'stage it to read your edit') -and -not ($longUnstaged.Lines -match 'stage it to read your edit') }
             'a help line the next line''s first word would fit on is reported, staged, as a count with the fill command, and does not change the exit code; a full one, a paragraph''s last and a # comment are not reported (#442, #457)' = {
                 & $file 'scripts/h.ps1' '<#', '.SYNOPSIS', '    One two', '    three four five six seven eight ten', '    nine', '#>', '# a code comment', '# short', '$x = 1'
                 & $git add scripts/h.ps1
@@ -257,6 +259,18 @@ if ($SelfTest) {
                     $edited.Lines[-1] -ceq 'OK - comment-line check, as staged: 2 file(s) read, no comment line over 100.' -and
                     $longMatched.Code -eq 1 -and -not ($longMatched.Lines -match 'stage it to read your edit') -and
                     $longEdited.Code -eq 1 -and $longEdited.Lines -ccontains $stageIt }
+            '-All names by its exact name each file it read whose copy differs, a space, a non-ASCII letter or a [ in it, and no file -Path leaves out (PR #593''s review, finding A)' = {
+                $names = 'scripts/a[b].ps1', 'scripts/ab.ps1', 'scripts/my file.ps1', 'scripts/sær ø.ps1'
+                foreach ($f in $names) { & $file $f '# short' }; & $git add -A; & $git commit --quiet -m four
+                foreach ($f in $names) { & $file $f '# short', '# more' }
+                # A glob naming a[b].ps1 alone: ab.ps1 differs too, and a glob pathspec takes it.
+                $one = & $run -All -Path 'scripts/a[[]b].ps1'
+                $two = & $run -All -Path 'scripts/my file.ps1', 'scripts/sær ø.ps1'
+                & $git rm --quiet -f @names; & $git commit --quiet -m gone
+                $two.Lines | ForEach-Object { Write-Host "    $_" }
+                $named = { param($end) @($end.Lines | Where-Object { $_ -match 'stage it to read your edit' } | ForEach-Object { $_.Substring(0, $_.IndexOf(': the working tree')) }) }
+                "$(& $named $one)" -ceq 'scripts/a[b].ps1' -and $one.Code -eq 0 -and
+                    "$(& $named $two | Sort-Object)" -ceq 'scripts/my file.ps1 scripts/sær ø.ps1' -and $two.Code -eq 0 }
             '-Path widens the scope to hooks and workflows, read by the # rule, and without it they are not read' = {
                 & $file '.githooks/pre-commit' '#!/bin/sh', "# $long", "echo $long"
                 & $file '.github/workflows/check.yml' 'jobs:', "        run: pwsh -File $long", "      # $long"
