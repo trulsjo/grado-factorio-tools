@@ -23,12 +23,13 @@
     A STATEMENT ABOUT A SIBLING CARRIES ITS COMMIT AND ITS DATE. Each *.md file the range adds or
     changes lines in is read whole, as it is at the range's end, so a paragraph, a list item or a
     fence is read as it stands; a sentence is reported only where one of the lines it spans is one
-    the range adds. So a sentence already on the base, with no line added, never fails, though it
-    lacks both; and an old sentence in a paragraph whose other line is added is not reported. The
-    other way, a sentence on the base fails once any line it spans is added, as by a rewrap or a
-    corrected word, though the range did not write it: at main's 017d115 (2026-12-13),
-    Get-SiblingProblem finds 481 such sentences in 27 of the 36 tracked *.md files, 89 in
-    docs/extraction-plan.md and 52 in README.md (PR #592's review, finding H).
+    the range adds. A line is what git counts as one, ended by LF: a bare CR inside it cuts no line
+    (finding Y). So a sentence already on the base, with no line added, never fails, though it lacks
+    both; and an old sentence in a paragraph whose other line is added is not reported. The other
+    way, a sentence on the base fails once any line it spans is added, as by a rewrap or a corrected
+    word, though the range did not write it: at main's 017d115 (2026-12-13), Get-SiblingProblem
+    finds 481 such sentences in 27 of the 36 tracked *.md files, 89 in docs/extraction-plan.md and
+    52 in README.md (PR #592's review, finding H).
 
     WHAT FAILS WITH NOTHING READ. An end of -Range git cannot resolve, as an origin/main never
     fetched, or any end where the run is outside a repository: exit 1, naming the first end and
@@ -86,6 +87,25 @@ function Find-AddedProblem {
         $hit = @($p.Lines | Where-Object { $_ -in $Added })
         if ($hit) { @{ Line = $hit[0]; Missing = $p.Missing; Sentence = $p.Sentence } }
     }
+}
+
+function Get-GitText {
+    <#  As @{ Text; Code }: git's standard output with $Arguments, whole, as UTF-8, and its exit
+        code. Read raw: PowerShell splits a native command's output at a bare CR as well as at LF,
+        where git counts a line by LF alone (PR #592's review, finding Y). The bytes are decoded as
+        UTF-8 with no byte order mark read, as a reader would decode a UTF-16 file by its mark, and
+        its NUL bytes would no longer fail it (finding X).  #>
+    param([Parameter(Mandatory)] [string[]] $Arguments)
+    $start = [Diagnostics.ProcessStartInfo]::new('git')
+    foreach ($a in $Arguments) { $start.ArgumentList.Add($a) }
+    $start.WorkingDirectory = (Get-Location).ProviderPath
+    $start.RedirectStandardOutput = $true
+    $start.UseShellExecute = $false
+    $process = [Diagnostics.Process]::Start($start)
+    $bytes = [IO.MemoryStream]::new()
+    $process.StandardOutput.BaseStream.CopyTo($bytes)
+    $process.WaitForExit()
+    @{ Text = [Text.UTF8Encoding]::new($false).GetString($bytes.ToArray()); Code = $process.ExitCode }
 }
 
 if ($SelfTest) {
@@ -260,6 +280,15 @@ if ($SelfTest) {
                     if ($r.Code -ne 1 -or $r.Text -notmatch '(?m)^docs\.md: holds a NUL byte' -or $r.Text -notmatch 'FAILED - cite-check: 1 of the 1 Markdown file') { Write-Host "    as $($encoding):"; Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    '); $encoding }
                 })
                 $wrong.Count -eq 0 } }
+            @{ Name = 'a bare CR in an added line cuts no line: one before a header-like text, and one before the statement''s paragraph, each fail on git''s line (PR #592''s review, finding Y)'; Test = {
+                $wrong = @(foreach ($first in "Intro.`rdiff --git bogus`r+++ b/docs.md", "Intro.`rMore.") {
+                    & $git checkout --quiet -B carriage $base
+                    [IO.File]::WriteAllText((Join-Path $repo 'docs.md'), "$first`n`n$bare`n")
+                    $null = & $commit @{ 'other.md' = 'Fine.' }
+                    $r = & $run "$base...HEAD"
+                    if ($r.Code -ne 1 -or $r.Text -notmatch '(?m)^docs\.md:3: ') { Write-Host "    after $($first -replace "`r", '<CR>'):"; Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    '); $first }
+                })
+                $wrong.Count -eq 0 } }
             @{ Name = 'run from a subdirectory, the Markdown files of the whole tree are read (PR #592''s review, finding D)'; Test = {
                 & $git checkout --quiet -B below $base
                 New-Item -ItemType Directory -Path (Join-Path $repo 'sub') -Force | Out-Null
@@ -335,7 +364,11 @@ $inHunk = $false
 # color.ui=always wraps each line in escapes (PR #592's review, finding Q). No external diff and
 # no textconv, as a user's diff.external or a driver's textconv replaces the lines git lists
 # (finding W). As text, as a tracked `*.md -diff` or a NUL byte makes git list no hunk (finding X).
-foreach ($d in git -c core.quotepath=off diff --no-color --no-ext-diff --no-textconv --text --src-prefix=a/ --dst-prefix=b/ --unified=0 --diff-filter=ACMR $Range -- ':(top)*.md') {
+# Read raw and split at LF alone, as git counts lines, so a CR inside an added line cuts no line
+# (finding Y).
+$diff = Get-GitText @('-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--text', '--src-prefix=a/', '--dst-prefix=b/', '--unified=0', '--diff-filter=ACMR', $Range, '--', ':(top)*.md')
+if ($diff.Code -ne 0) { throw "git could not list the lines $Range adds. Run it inside the repository." }
+foreach ($d in $diff.Text.Split("`n")) {
     # A header only before a file's first hunk: an added line that begins `++ b/` reaches here as
     # `+++ b/` (PR #592's review, finding C). git ends the name with a tab where it holds a space.
     if ($d.StartsWith('diff --git ')) { $file = $null; $inHunk = $false }
@@ -347,15 +380,16 @@ foreach ($d in git -c core.quotepath=off diff --no-color --no-ext-diff --no-text
         for ($k = 0; $k -lt $count; $k++) { $added[$file].Add([int] $Matches[1] + $k) }
     }
 }
-if ($LASTEXITCODE -ne 0) { throw "git could not list the lines $Range adds. Run it inside the repository." }
 
 $read = @($added.Keys | Where-Object { $added[$_].Count })
 if (-not $read) { Write-Host "OK - cite-check: $Range adds no line to a Markdown file, so none was read."; exit 0 }
 $found = 0
 $unread = 0
 foreach ($f in $read) {
-    $text = @(git show "${revision}:$f") -join "`n"
-    if ($LASTEXITCODE -ne 0) { throw "git could not read ${revision}:$f." }
+    # Raw too, so the sentence's line numbers are git's past a CR inside a line (finding Y).
+    $shown = Get-GitText @('show', "${revision}:$f")
+    if ($shown.Code -ne 0) { throw "git could not read ${revision}:$f." }
+    $text = $shown.Text
     # Read as UTF-8, a UTF-16 file's every other byte is a NUL, and no sentence in it is found: so a
     # NUL byte fails the file, unread (PR #592's review, finding X).
     if ($text.Contains([char] 0)) {
