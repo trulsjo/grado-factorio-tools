@@ -106,7 +106,7 @@ if ($SelfTest) {
         & $git add -A; & $git commit --quiet --allow-empty -m x
         (git -C $repo rev-parse HEAD).Trim()
     }
-    $run = { param([string] $range) Push-Location $repo; try { $text = (& pwsh -NoProfile -File $PSCommandPath -Range $range 2>&1 | Out-String) } finally { Pop-Location }; @{ Code = $LASTEXITCODE; Text = $text } }
+    $run = { param([string] $range, [string] $where = $repo) Push-Location $where; try { $text = (& pwsh -NoProfile -File $PSCommandPath -Range $range 2>&1 | Out-String) } finally { Pop-Location }; @{ Code = $LASTEXITCODE; Text = $text } }
     $bare = 'The modpack runs this check too.'
     $cited = 'The modpack runs this check too, at 3e86514, read 2026-12-11.'
     try {
@@ -173,6 +173,13 @@ if ($SelfTest) {
                 try { $r = & $run "$base...HEAD" } finally { & $git config --unset diff.noprefix }
                 if ($r.Code -ne 1) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
                 $r.Code -eq 1 -and $r.Text -match '(?m)^docs\.md:2: ' } }
+            @{ Name = 'run from a subdirectory, the Markdown files of the whole tree are read (PR #592''s review, finding D)'; Test = {
+                & $git checkout --quiet -B below $base
+                New-Item -ItemType Directory -Path (Join-Path $repo 'sub') -Force | Out-Null
+                $null = & $commit @{ 'docs.md' = 'Intro.', $bare; 'sub/note.md' = 'A note.' }
+                $r = & $run "$base...HEAD" (Join-Path $repo 'sub')
+                if ($r.Code -ne 1) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+                $r.Code -eq 1 -and $r.Text -match '(?m)^docs\.md:2: ' -and $r.Text -match '2 Markdown file\(s\)' } }
         )
         $failures = 0
         $n = 0
@@ -208,7 +215,7 @@ $added = [ordered] @{}
 $file = $null
 $inHunk = $false
 # The b/ prefix forced on, as a user's diff.noprefix or diff.mnemonicPrefix drops or renames it.
-foreach ($d in git -c core.quotepath=off -c diff.noprefix=false -c diff.mnemonicPrefix=false diff --unified=0 --diff-filter=ACMR $Range -- '*.md') {
+foreach ($d in git -c core.quotepath=off -c diff.noprefix=false -c diff.mnemonicPrefix=false diff --unified=0 --diff-filter=ACMR $Range -- ':(top)*.md') {
     # A header only before a file's first hunk: an added line that begins `++ b/` reaches here as
     # `+++ b/` (PR #592's review, finding C). git ends the name with a tab where it holds a space.
     if ($d.StartsWith('diff --git ')) { $file = $null; $inHunk = $false }
