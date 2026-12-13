@@ -136,8 +136,9 @@ function Invoke-CommentLineCheck {
     # checkout would change, which says nothing of what was read here (finding D). Content only:
     # core.fileMode off, as an executable bit changed alone changes nothing read, and the filter
     # M and D, a file edited or deleted on disk, each with a line of its own (finding E).
+    # --relative, as Get-CheckInput lists the files read (finding G).
     $differs = @(if ($All) {
-            $compared = @(git -C $Root -c core.safecrlf=false -c core.fileMode=false diff --name-status --diff-filter=MD -z -- @($files | ForEach-Object { ":(literal)$_" }) 2>&1)
+            $compared = @(git -C $Root -c core.safecrlf=false -c core.fileMode=false diff --name-status --relative --diff-filter=MD -z -- @($files | ForEach-Object { ":(literal)$_" }) 2>&1)
             $failed = $LASTEXITCODE
             $said = @($compared | Where-Object { $_ -is [Management.Automation.ErrorRecord] } | ForEach-Object { "$_" })
             $out = @($compared | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] }) -join "`n"
