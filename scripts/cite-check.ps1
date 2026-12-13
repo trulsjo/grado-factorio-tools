@@ -202,7 +202,10 @@ if ($SelfTest) {
                 $wrong.Count -eq 0 -and $two.Code -eq 0 -and $two.Text -match 'adds no line' } }
             @{ Name = 'an added line that begins "++ b/" is a line, not a file header, and the sentence after it fails (PR #592''s review, finding C)'; Test = {
                 & $git checkout --quiet -B header $base
-                $null = & $commit @{ 'docs.md' = 'Intro.', '++ b/docs.md', '', $bare }
+                # LF, as the diff is read raw: a CRLF line reaches the parser as `+++ b/docs.md`
+                # and a CR, another file's name, and the case would hold no guard (finding AB).
+                [IO.File]::WriteAllText((Join-Path $repo 'docs.md'), "Intro.`n++ b/docs.md`n`n$bare`n")
+                $null = & $commit @{}
                 $r = & $run "$base...HEAD"
                 if ($r.Code -ne 1) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
                 $r.Code -eq 1 -and $r.Text -match '(?m)^docs\.md:4: ' } }
