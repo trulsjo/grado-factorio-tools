@@ -37,7 +37,8 @@
     throws, exit 1, saying so. A git diff or git show that fails once both ends are resolved:
     throws, exit 1, naming what it could not read. A hunk git lists before any file header read as
     +++ b/<name>: throws, exit 1, quoting it. A *.md file the range adds lines to whose text at its
-    end holds a NUL byte, as UTF-16 does: exit 1, naming it, its lines unread; git diffs each file
+    end holds a NUL byte, as ASCII text saved as UTF-16 does: exit 1, naming it, its lines unread (a
+    UTF-16 file with no NUL holds no ASCII, so no sibling's name, finding AA); git diffs each file
     as text, so attributes such as *.md -diff or binary list its hunks all the same. A range that
     adds no line to a *.md file, as one that only deletes one, passes, and says it read none: that
     run had nothing to check.
@@ -391,10 +392,11 @@ foreach ($f in $read) {
     $shown = Get-GitText @('show', "${revision}:$f")
     if ($shown.Code -ne 0) { throw "git could not read ${revision}:$f." }
     $text = $shown.Text
-    # Read as UTF-8, a UTF-16 file's every other byte is a NUL, and no sentence in it is found: so a
-    # NUL byte fails the file, unread (PR #592's review, finding X).
+    # The test is for a NUL byte. ASCII text saved as UTF-16 holds one in every other byte, and read
+    # as UTF-8 no sentence in it is found; a sibling's name is ASCII, so no UTF-16 file can name one
+    # without a NUL. So a NUL byte fails the file, unread (PR #592's review, findings X and AA).
     if ($text.Contains([char] 0)) {
-        Write-Host "${f}: holds a NUL byte, as a UTF-16 or binary file does, so its lines were not read as text. Save it as UTF-8."
+        Write-Host "${f}: holds a NUL byte, as ASCII text saved as UTF-16 or a binary file does, so its lines were not read as text. Save it as UTF-8."
         $unread++
         continue
     }
