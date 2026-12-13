@@ -35,8 +35,8 @@
     saying to fetch it or run where it is. A -Range without two ends, as ...HEAD, HEAD... or HEAD:
     throws, exit 1, saying so. A git diff or git show that fails once both ends are resolved:
     throws, exit 1, naming what it could not read. A hunk git lists before any file header read as
-    +++ b/<name>: throws, exit 1, quoting it. A range that adds no line to a *.md file passes, and
-    says it read none: that run had nothing to check.
+    +++ b/<name>: throws, exit 1, quoting it. A range that adds no line to a *.md file, as one that
+    only deletes one, passes, and says it read none: that run had nothing to check.
 
     WHAT IT CANNOT SEE. A *.ps1 file's help block or comments, or any file but *.md (the ruling). A
     line that was moved and not changed is read as added. A sentence whose only added line is a
@@ -156,6 +156,13 @@ if ($SelfTest) {
             @{ Name = 'a *.ps1 file''s added lines are not read'; Test = {
                 & $git checkout --quiet -B script $base
                 $null = & $commit @{ 'tool.ps1' = '<#', '.SYNOPSIS', "    $bare", '#>' }
+                $r = & $run "$base...HEAD"
+                if ($r.Code -ne 0) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+                $r.Code -eq 0 -and $r.Text -match 'OK - cite-check: .* adds no line to a Markdown file, so none was read' } }
+            @{ Name = 'a range that deletes a *.md file holding a statement passes, and reads none (PR #592''s review, finding S)'; Test = {
+                & $git checkout --quiet -B deleted $base
+                & $git rm --quiet README.md
+                & $git commit --quiet -m x
                 $r = & $run "$base...HEAD"
                 if ($r.Code -ne 0) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
                 $r.Code -eq 0 -and $r.Text -match 'OK - cite-check: .* adds no line to a Markdown file, so none was read' } }
