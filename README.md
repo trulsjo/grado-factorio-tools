@@ -729,9 +729,10 @@ it cannot see is in its header. `-SelfTest` proves it can fail.
 ## Checking the citations in the prose a pull request adds
 
 `scripts/cite-check.ps1` holds the Markdown lines a range adds to the rule `-CiteSiblings`
-holds a body to (#583): a sentence that names another of these repositories carries a commit and
-an ISO date. It reads each `*.md` file the range adds lines to whole, as at the range's end, and
-fails on such a sentence only where it spans an added line, so text already on `main` passes.
+holds a body to (#583): a sentence holding one of the names or words `Get-SiblingProblem` in
+`scripts/cite-lib.ps1` lists carries a commit and an ISO date. It reads each `*.md` file the range
+adds lines to whole, as at the range's end, and fails on such a sentence only where it spans an
+added line, so a sentence already on `main` passes until a line of it is changed.
 
     pwsh -File scripts/cite-check.ps1 -Range origin/main...HEAD
 
