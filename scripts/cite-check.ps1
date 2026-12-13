@@ -214,6 +214,23 @@ if ($SelfTest) {
                     if ($r.Code -ne 1 -or $r.Text -notmatch '(?m)^docs\.md:2: ') { Write-Host "    under $($setting -join '='):"; Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    '); $setting[0] }
                 })
                 $wrong.Count -eq 0 } }
+            @{ Name = 'a repository whose config sets diff.external to a tool that prints nothing is read as any other (PR #592''s review, finding W)'; Test = {
+                & $git checkout --quiet -B external $base
+                $null = & $commit @{ 'docs.md' = 'Intro.', $bare }
+                & $git config diff.external true
+                try { $r = & $run "$base...HEAD" } finally { & $git config --unset diff.external }
+                if ($r.Code -ne 1) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+                $r.Code -eq 1 -and $r.Text -match '(?m)^docs\.md:2: ' } }
+            @{ Name = 'a repository whose *.md files have a diff driver with a textconv that prints nothing is read as any other (PR #592''s review, finding W)'; Test = {
+                & $git checkout --quiet -B textconv $base
+                $null = & $commit @{ 'docs.md' = 'Intro.', $bare }
+                $attributes = Join-Path $temp 'attributes'
+                Set-Content -LiteralPath $attributes -Value '*.md diff=blank'
+                & $git config core.attributesFile $attributes
+                & $git config diff.blank.textconv true
+                try { $r = & $run "$base...HEAD" } finally { & $git config --unset core.attributesFile; & $git config --unset diff.blank.textconv }
+                if ($r.Code -ne 1) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+                $r.Code -eq 1 -and $r.Text -match '(?m)^docs\.md:2: ' } }
             @{ Name = 'run from a subdirectory, the Markdown files of the whole tree are read (PR #592''s review, finding D)'; Test = {
                 & $git checkout --quiet -B below $base
                 New-Item -ItemType Directory -Path (Join-Path $repo 'sub') -Force | Out-Null
@@ -286,8 +303,10 @@ $added = [ordered] @{}
 $file = $null
 $inHunk = $false
 # The prefixes given and colour off, as a user's diff.noprefix or diff.dstPrefix renames b/ and
-# color.ui=always wraps each line in escapes (PR #592's review, finding Q).
-foreach ($d in git -c core.quotepath=off diff --no-color --src-prefix=a/ --dst-prefix=b/ --unified=0 --diff-filter=ACMR $Range -- ':(top)*.md') {
+# color.ui=always wraps each line in escapes (PR #592's review, finding Q). No external diff and
+# no textconv, as a user's diff.external or a driver's textconv replaces the lines git lists
+# (finding W).
+foreach ($d in git -c core.quotepath=off diff --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ --unified=0 --diff-filter=ACMR $Range -- ':(top)*.md') {
     # A header only before a file's first hunk: an added line that begins `++ b/` reaches here as
     # `+++ b/` (PR #592's review, finding C). git ends the name with a tab where it holds a space.
     if ($d.StartsWith('diff --git ')) { $file = $null; $inHunk = $false }
