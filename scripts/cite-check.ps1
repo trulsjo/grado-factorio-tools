@@ -203,7 +203,9 @@ if ($SelfTest) {
                 try { $r = & $run "$base...HEAD" } finally { & $git config --unset diff.dstPrefix }
                 if ($r.Code -ne 1) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
                 $r.Code -eq 1 -and $r.Text -match '(?m)^docs\.md:2: ' } }
-            @{ Name = 'a repository whose config sets diff.mnemonicPrefix, or diff.srcPrefix, is read as any other (PR #592''s review, finding R)'; Test = {
+            # On git 2.56.1 a diff with no prefix flag gives `+++ b/` under each setting, so no
+            # revert of the code turns this red there: it holds a later git that changes that.
+            @{ Name = 'a repository whose config sets diff.mnemonicPrefix, or diff.srcPrefix, is read as any other; a guard only, which no revert turns red on git 2.56.1 (PR #592''s review, findings R and V)'; Test = {
                 & $git checkout --quiet -B otherprefix $base
                 $null = & $commit @{ 'docs.md' = 'Intro.', $bare }
                 $wrong = @(foreach ($setting in @('diff.mnemonicPrefix', 'true'), @('diff.srcPrefix', 's/')) {
