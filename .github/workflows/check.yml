@@ -84,10 +84,11 @@ jobs:
 
       # The rule the body step's -CiteSiblings holds, on the Markdown lines a pull request adds
       # (grado-factorio-tools#583): read from cite-lib.ps1, which pr-body-check.ps1 loads too.
-      # Here alone, by #583's ruling: check.ps1 and the pre-push hook run its self-test only.
+      # Here alone, by #583's ruling: check.ps1 and the pre-push hook run its self-test only. From
+      # the pull request's own base, so one stacked on another reads its own lines alone (PR #592).
       - name: Check the added Markdown lines for statements that cite no commit and date
         if: github.event_name == 'pull_request'
-        run: pwsh -NoProfile -File scripts/cite-check.ps1 -Range origin/main...HEAD
+        run: pwsh -NoProfile -File scripts/cite-check.ps1 -Range "origin/${{ github.base_ref }}...HEAD"
 
       # Through the environment, never pasted into the command: a title is text somebody typed.
       - name: Check the pull request title
