@@ -196,6 +196,12 @@ if ($SelfTest) {
                 $r = & $run "$wrapBase...HEAD"
                 if ($r.Code -ne 0) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
                 $r.Code -eq 0 -and $r.Text -match 'OK - cite-check: 1 Markdown file\(s\) read' } }
+            @{ Name = 'a file whose name holds a space, and one whose name holds a non-ASCII letter, are read and named as they are (PR #592''s review, finding F)'; Test = {
+                & $git checkout --quiet -B names $base
+                $null = & $commit @{ 'my notes.md' = $bare; "bl$([char] 0xE5).md" = $bare }
+                $r = & $run "$base...HEAD"
+                if ($r.Code -ne 1) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+                $r.Code -eq 1 -and $r.Text -match '(?m)^my notes\.md:1: ' -and $r.Text -match "(?m)^bl$([char] 0xE5)\.md:1: " } }
         )
         $failures = 0
         $n = 0
