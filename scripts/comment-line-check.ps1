@@ -45,9 +45,11 @@
     nor a file that is not PowerShell. On 2026-11-13, `-All` over scripts/*.ps1 named 1120 lines in
     49 scripts, and 1064 in 49 once the report read words as the fill does, after PR #452's review.
     With -All, each file read whose working-tree copy differs from the staged one is named, with
-    "stage it to read your edit" (grado-factorio-tools#584, Truls's route (b) at triage). The line
-    that ends a run which read a file says ", as staged", with -All or without; with -All, so does
-    each line that names a refused file or its short help lines.
+    "stage it to read your edit" (grado-factorio-tools#584, Truls's route (b) at triage); where git
+    cannot compare the copies, a line says so, with what git said, and the run exits as it would
+    without it (PR #593's review, finding C). The line that ends a run which read a file says ", as
+    staged", with -All or without; with -All, so does each line that names a refused file or its
+    short help lines.
 
     WHAT IT CANNOT SEE. An edit not staged, which -All names the file of. In a file that is not
     PowerShell, whether a # line is a comment, and a block comment of another language. What the
@@ -122,11 +124,19 @@ function Invoke-CommentLineCheck {
     $asStaged = ', as staged'
     $fileAsStaged = if ($All) { $asStaged } else { '' }
     # With -All, a file read whose working-tree copy is not the staged one is named: a run after an
-    # edit not staged did not read the edit. Never a failure.
+    # edit not staged did not read the edit. Never a failure: where git cannot compare, as with a
+    # diff.orderFile it cannot read, a line says so and the staged copies' verdict stands (PR
+    # #593's review, finding C). What git says on stderr is kept, and printed with the lines.
     $differs = @(if ($All) {
-            $out = git -C $Root diff --name-only -z -- @($files | ForEach-Object { ":(literal)$_" })
-            if ($LASTEXITCODE) { throw "git could not compare the staged files of $Root with the working tree." }
-            "$out".Split("`0") | Where-Object { $_ } | ForEach-Object { "$($_): the working tree's copy differs from the staged one read here; stage it to read your edit." }
+            $compared = @(git -C $Root diff --name-only -z -- @($files | ForEach-Object { ":(literal)$_" }) 2>&1)
+            $failed = $LASTEXITCODE
+            $said = @($compared | Where-Object { $_ -is [Management.Automation.ErrorRecord] } | ForEach-Object { "$_" })
+            $out = @($compared | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] }) -join "`n"
+            if ($failed) { "git could not compare the files read with the working tree, so none is named for an edit not staged; not a failure. git said: $($said -join ' ')" }
+            else {
+                $said
+                $out.Split("`0") | Where-Object { $_ } | ForEach-Object { "$($_): the working tree's copy differs from the staged one read here; stage it to read your edit." }
+            }
         })
     $rewrap = [IO.Path]::GetRelativePath($Root, (Join-Path $PSScriptRoot 'markdown-rewrap.ps1')) -replace '\\', '/'
     # Each path quoted for PowerShell, each kind of single quote it reads doubled, the curly
@@ -271,6 +281,21 @@ if ($SelfTest) {
                 $named = { param($end) @($end.Lines | Where-Object { $_ -match 'stage it to read your edit' } | ForEach-Object { $_.Substring(0, $_.IndexOf(': the working tree')) }) }
                 "$(& $named $one)" -ceq 'scripts/a[b].ps1' -and $one.Code -eq 0 -and
                     "$(& $named $two | Sort-Object)" -ceq 'scripts/my file.ps1 scripts/sær ø.ps1' -and $two.Code -eq 0 }
+            'where git cannot compare the copies, -All says so and the staged copies'' verdict stands: exit 0 on a short line, 1 on a long one (PR #593''s review, finding C)' = {
+                & $file 'scripts/o.ps1' '# short'; & $git add -A; & $git commit --quiet -m order
+                & $git config diff.orderFile missing-order-file
+                try {
+                    & $file 'scripts/o.ps1' '# short', '# more'; $short = & $run -All
+                    & $file 'scripts/o.ps1' "# $long"; & $git add scripts/o.ps1; & $file 'scripts/o.ps1' '# short'; $longOne = & $run -All
+                }
+                finally { & $git config --unset diff.orderFile }
+                & $git rm --quiet -f scripts/o.ps1; & $git commit --quiet -m gone
+                $short.Lines | ForEach-Object { Write-Host "    $_" }
+                $cannot = 'git could not compare the files read with the working tree, so none is named for an edit not staged; not a failure. git said: *orderfile*'
+                $short.Code -eq 0 -and @($short.Lines -like $cannot).Count -eq 1 -and
+                    $short.Lines[-1] -ceq 'OK - comment-line check, as staged: 1 file(s) read, no comment line over 100.' -and
+                    $longOne.Code -eq 1 -and @($longOne.Lines -like $cannot).Count -eq 1 -and
+                    $longOne.Lines[-1] -ceq 'FAILED - comment-line check, as staged: 1 of 1 file(s) read have a comment line over 100.' }
             '-All given to the script through pwsh reads every tracked file and names one whose copy differs, exit 0 (PR #593''s review, finding B)' = {
                 & $file 'scripts/cli.ps1' '# short'; & $git add -A; & $git commit --quiet -m cli
                 & $file 'scripts/cli.ps1' '# short', '# more'
