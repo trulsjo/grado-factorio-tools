@@ -160,6 +160,19 @@ if ($SelfTest) {
                 $wrong = @($one | Where-Object { $_.Code -ne 1 -or $_.Text -notmatch '-Range needs both ends' })
                 foreach ($w in $wrong) { Write-Host ($w.Text.TrimEnd() -replace '(?m)^', '    ') }
                 $wrong.Count -eq 0 -and $two.Code -eq 0 -and $two.Text -match 'adds no line' } }
+            @{ Name = 'an added line that begins "++ b/" is a line, not a file header, and the sentence after it fails (PR #592''s review, finding C)'; Test = {
+                & $git checkout --quiet -B header $base
+                $null = & $commit @{ 'docs.md' = 'Intro.', '++ b/docs.md', '', $bare }
+                $r = & $run "$base...HEAD"
+                if ($r.Code -ne 1) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+                $r.Code -eq 1 -and $r.Text -match '(?m)^docs\.md:4: ' } }
+            @{ Name = 'a repository whose config sets diff.noprefix is read as any other (PR #592''s review, finding C)'; Test = {
+                & $git checkout --quiet -B noprefix $base
+                $null = & $commit @{ 'docs.md' = 'Intro.', $bare }
+                & $git config diff.noprefix true
+                try { $r = & $run "$base...HEAD" } finally { & $git config --unset diff.noprefix }
+                if ($r.Code -ne 1) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+                $r.Code -eq 1 -and $r.Text -match '(?m)^docs\.md:2: ' } }
         )
         $failures = 0
         $n = 0
@@ -193,10 +206,15 @@ foreach ($end in $ends) {
 # The added lines of each Markdown file, from the range's diff with no context.
 $added = [ordered] @{}
 $file = $null
-foreach ($d in git -c core.quotepath=off diff --unified=0 --diff-filter=ACMR $Range -- '*.md') {
-    # git ends the name with a tab where it holds a space.
-    if ($d -match '^\+\+\+ b/(.+?)\t?$') { $file = $Matches[1]; $added[$file] = [System.Collections.Generic.List[int]]::new() }
+$inHunk = $false
+# The b/ prefix forced on, as a user's diff.noprefix or diff.mnemonicPrefix drops or renames it.
+foreach ($d in git -c core.quotepath=off -c diff.noprefix=false -c diff.mnemonicPrefix=false diff --unified=0 --diff-filter=ACMR $Range -- '*.md') {
+    # A header only before a file's first hunk: an added line that begins `++ b/` reaches here as
+    # `+++ b/` (PR #592's review, finding C). git ends the name with a tab where it holds a space.
+    if ($d.StartsWith('diff --git ')) { $file = $null; $inHunk = $false }
+    elseif (-not $inHunk -and $d -match '^\+\+\+ b/(.+?)\t?$') { $file = $Matches[1]; $added[$file] = [System.Collections.Generic.List[int]]::new() }
     elseif ($d -match '^@@ -\S+ \+(\d+)(?:,(\d+))? @@') {
+        $inHunk = $true
         $count = if ($Matches[2]) { [int] $Matches[2] } else { 1 }
         for ($k = 0; $k -lt $count; $k++) { $added[$file].Add([int] $Matches[1] + $k) }
     }
