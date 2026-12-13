@@ -180,6 +180,22 @@ if ($SelfTest) {
                 $r = & $run "$base...HEAD" (Join-Path $repo 'sub')
                 if ($r.Code -ne 1) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
                 $r.Code -eq 1 -and $r.Text -match '(?m)^docs\.md:2: ' -and $r.Text -match '2 Markdown file\(s\)' } }
+            @{ Name = 'a sentence on the base wrapped over two lines, only its second line changed, fails on that line (PR #592''s review, finding E)'; Test = {
+                & $git checkout --quiet -B wrapped $base
+                $null = & $commit @{ 'wrap.md' = 'Intro.', '', 'The modpack runs', 'this check too.' }
+                $wrapBase = (git -C $repo rev-parse HEAD).Trim()
+                $null = & $commit @{ 'wrap.md' = 'Intro.', '', 'The modpack runs', 'this check, too.' }
+                $r = & $run "$wrapBase...HEAD"
+                if ($r.Code -ne 1) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+                $r.Code -eq 1 -and $r.Text -match '(?m)^wrap\.md:4: ' } }
+            @{ Name = 'a sentence wrapped over two lines, only its first line changed, passes on the cite its unchanged second line holds (PR #592''s review, finding E)'; Test = {
+                & $git checkout --quiet -B wrappedcited $base
+                $null = & $commit @{ 'wrap.md' = 'Intro.', '', 'The modpack runs this check', 'too, at 3e86514, read 2026-12-11.' }
+                $wrapBase = (git -C $repo rev-parse HEAD).Trim()
+                $null = & $commit @{ 'wrap.md' = 'Intro.', '', 'The modpack runs the check', 'too, at 3e86514, read 2026-12-11.' }
+                $r = & $run "$wrapBase...HEAD"
+                if ($r.Code -ne 0) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+                $r.Code -eq 0 -and $r.Text -match 'OK - cite-check: 1 Markdown file\(s\) read' } }
         )
         $failures = 0
         $n = 0
