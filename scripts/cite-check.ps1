@@ -14,7 +14,8 @@
     refused at once. Truls ruled at triage (#583, 2026-12-11): added *.md lines only, failing in CI,
     run by CI alone.
 
-    WHAT RUNS IT. .github/workflows/check.yml's step on a pull request, over origin/main...HEAD.
+    WHAT RUNS IT. .github/workflows/check.yml's step on a pull request, from the pull request's
+    base: origin/<base>...HEAD, so a pull request stacked on another reads its own lines alone.
     check.ps1 and the pre-push hook do not run it, by that ruling; check.ps1 runs its -SelfTest.
 
     WHAT IT READS AS WHAT. The rule is cite-lib.ps1's Get-SiblingProblem, which pr-body-check.ps1
