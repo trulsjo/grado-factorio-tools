@@ -26,10 +26,11 @@
     lacks both; and an old sentence in a paragraph whose other line is added is not reported.
 
     WHAT FAILS WITH NOTHING READ. An end of -Range git cannot resolve, as an origin/main never
-    fetched: exit 1, naming it. A -Range without two ends, as ...HEAD, HEAD... or HEAD, and a git
-    that cannot list the range's lines, as outside a repository: each throws, exit 1, saying why. A
-    range that adds no line to a *.md file passes, and says it read none: that run had nothing to
-    check.
+    fetched, or any end where the run is outside a repository: exit 1, naming the first end and
+    saying to fetch it or run where it is. A -Range without two ends, as ...HEAD, HEAD... or HEAD:
+    throws, exit 1, saying so. A git diff or git show that fails once both ends are resolved:
+    throws, exit 1, naming what it could not read. A range that adds no line to a *.md file passes,
+    and says it read none: that run had nothing to check.
 
     WHAT IT CANNOT SEE. A *.ps1 file's help block or comments, or any file but *.md (the ruling). A
     line that was moved and not changed is read as added. A sentence whose only added line is a
