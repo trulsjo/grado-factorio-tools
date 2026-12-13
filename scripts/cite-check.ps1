@@ -26,9 +26,10 @@
     lacks both; and an old sentence in a paragraph whose other line is added is not reported.
 
     WHAT FAILS WITH NOTHING READ. An end of -Range git cannot resolve, as an origin/main never
-    fetched: exit 1, naming it. A -Range with one end, and a git that cannot list the range's lines,
-    as outside a repository: each throws, exit 1, saying why. A range that adds no line to a *.md
-    file passes, and says it read none: that run had nothing to check.
+    fetched: exit 1, naming it. A -Range without two ends, as ...HEAD, HEAD... or HEAD, and a git
+    that cannot list the range's lines, as outside a repository: each throws, exit 1, saying why. A
+    range that adds no line to a *.md file passes, and says it read none: that run had nothing to
+    check.
 
     WHAT IT CANNOT SEE. A *.ps1 file's help block or comments, or any file but *.md (the ruling). A
     line that was moved and not changed is read as added. A sentence whose only added line is a
@@ -152,6 +153,12 @@ if ($SelfTest) {
                 $r = & $run 'not-there...HEAD'
                 if ($r.Code -ne 1) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
                 $r.Code -eq 1 -and $r.Text -match 'FAILED - cite-check: not-there is not there, so no line of not-there\.\.\.HEAD was read' } }
+            @{ Name = 'a -Range without two ends, ...HEAD, ..HEAD, HEAD... or HEAD, throws; two ends of two dots are read (PR #592''s review, finding A)'; Test = {
+                $one = foreach ($range in '...HEAD', 'HEAD...', 'HEAD', '..HEAD') { & $run $range }
+                $two = & $run "$base..$base"
+                $wrong = @($one | Where-Object { $_.Code -ne 1 -or $_.Text -notmatch '-Range needs both ends' })
+                foreach ($w in $wrong) { Write-Host ($w.Text.TrimEnd() -replace '(?m)^', '    ') }
+                $wrong.Count -eq 0 -and $two.Code -eq 0 -and $two.Text -match 'adds no line' } }
         )
         $failures = 0
         $n = 0
@@ -173,10 +180,11 @@ if ($SelfTest) {
     exit 0
 }
 
-if ($Range -notmatch '\.\.+[^.]') { throw '-Range needs both ends, as origin/main...HEAD: the files are read at its end.' }
-$revision = $Range -replace '^.*\.\.+'
+$ends = @($Range -split '(?<!\.)\.{2,3}(?!\.)')
+if ($ends.Count -ne 2 -or -not $ends[0] -or -not $ends[1]) { throw '-Range needs both ends, as origin/main...HEAD: the files are read at its end.' }
+$revision = $ends[1]
 # Both ends there before a line is read: a range git cannot resolve is no range read.
-foreach ($end in @($Range -split '\.\.\.?') | Where-Object { $_ }) {
+foreach ($end in $ends) {
     git rev-parse --verify --quiet "$end^{commit}" *> $null
     if ($LASTEXITCODE -ne 0) { Write-Host "FAILED - cite-check: $end is not there, so no line of $Range was read. Fetch it, or run where it is."; exit 1 }
 }
