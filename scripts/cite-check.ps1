@@ -271,15 +271,15 @@ if ($SelfTest) {
                 try { $r = & $run "$base...HEAD" } finally { & $git config --unset core.attributesFile; & $git config --remove-section diff.plain }
                 if ($r.Code -ne 1 -or $r.Text -notmatch '(?m)^docs\.md:2: ') { Write-Host '    under diff.plain.binary=true:'; Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    '); $wrong += 'binary driver' }
                 $wrong.Count -eq 0 } }
-            @{ Name = 'a *.md file holding a NUL byte, and one saved as UTF-16, each fail by name, unread, the statement each holds not reported (PR #592''s review, findings X and Z)'; Test = {
+            @{ Name = 'a *.md file holding a NUL byte, and one saved as UTF-16, each fail by name, unread, the statement each holds neither reported nor counted (PR #592''s review, findings X and Z)'; Test = {
                 $wrong = @(foreach ($encoding in 'NUL', 'UTF-16') {
                     & $git checkout --quiet -B encoded $base
                     $path = Join-Path $repo 'docs.md'
                     if ($encoding -eq 'NUL') { [IO.File]::WriteAllText($path, "Intro.`0`n$bare`n") } else { [IO.File]::WriteAllText($path, "Intro.`n$bare`n", [Text.Encoding]::Unicode) }
                     $null = & $commit @{}
                     $r = & $run "$base...HEAD"
-                    # Unread: the statement it holds is not reported too (finding Z).
-                    if ($r.Code -ne 1 -or $r.Text -notmatch '(?m)^docs\.md: holds a NUL byte' -or $r.Text -notmatch 'FAILED - cite-check: 1 of the 1 Markdown file' -or $r.Text -match '(?m)^docs\.md:\d+: ') { Write-Host "    as $($encoding):"; Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    '); $encoding }
+                    # Unread: the statement it holds is neither reported nor counted (finding Z).
+                    if ($r.Code -ne 1 -or $r.Text -notmatch '(?m)^docs\.md: holds a NUL byte' -or $r.Text -notmatch 'FAILED - cite-check: 1 of the 1 Markdown file.*; 0 statement\(s\) about a sibling in the others' -or $r.Text -match '(?m)^docs\.md:\d+: ') { Write-Host "    as $($encoding):"; Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    '); $encoding }
                 })
                 $wrong.Count -eq 0 } }
             @{ Name = 'a bare CR in an added line cuts no line: one before a header-like text, and one before the statement''s paragraph, each fail on git''s line (PR #592''s review, finding Y)'; Test = {
