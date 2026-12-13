@@ -23,7 +23,11 @@
     changes lines in is read whole, as it is at the range's end, so a paragraph, a list item or a
     fence is read as it stands; a sentence is reported only where one of the lines it spans is one
     the range adds. So a sentence already on the base, with no line added, never fails, though it
-    lacks both; and an old sentence in a paragraph whose other line is added is not reported.
+    lacks both; and an old sentence in a paragraph whose other line is added is not reported. The
+    other way, a sentence on the base fails once any line it spans is added, as by a rewrap or a
+    corrected word, though the range did not write it: at main's 017d115 (2026-12-13),
+    Get-SiblingProblem finds 481 such sentences in 27 of the 36 tracked *.md files, 89 in
+    docs/extraction-plan.md and 52 in README.md (PR #592's review, finding H).
 
     WHAT FAILS WITH NOTHING READ. An end of -Range git cannot resolve, as an origin/main never
     fetched, or any end where the run is outside a repository: exit 1, naming the first end and
@@ -34,8 +38,11 @@
 
     WHAT IT CANNOT SEE. A *.ps1 file's help block or comments, or any file but *.md (the ruling). A
     line that was moved and not changed is read as added. A sentence whose only added line is a
-    blank one, or a fence's, which is no line of it. What pr-body-check.ps1's WHAT IT CANNOT SEE
-    names of statements about a sibling: whether the commit and the date are the sibling's, or true.
+    blank one, or a fence's, which is no line of it. Markdown's structure but a fence: front matter,
+    an HTML comment, a table row, a link's URL and a reference definition are each read as prose, so
+    a sibling's name in any of them is a statement (finding H). What pr-body-check.ps1's WHAT IT
+    CANNOT SEE names of statements about a sibling: whether the commit and the date are the
+    sibling's, or true.
 
 .PARAMETER Range
     Read the lines a commit range adds: -Range origin/main...HEAD. Three dots over a branch: two
