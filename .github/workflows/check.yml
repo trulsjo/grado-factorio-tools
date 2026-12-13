@@ -86,9 +86,13 @@ jobs:
       # (grado-factorio-tools#583): read from cite-lib.ps1, which pr-body-check.ps1 loads too.
       # Here alone, by #583's ruling: check.ps1 and the pre-push hook run its self-test only. From
       # the pull request's own base, so one stacked on another reads its own lines alone (PR #592).
+      # The base's name through the environment, as the title's below: a branch name is typed too.
       - name: Check the added Markdown lines for statements that cite no commit and date
         if: github.event_name == 'pull_request'
-        run: pwsh -NoProfile -File scripts/cite-check.ps1 -Range "origin/${{ github.base_ref }}...HEAD"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        shell: pwsh
+        run: ./scripts/cite-check.ps1 -Range "origin/$env:BASE_REF...HEAD"
 
       # Through the environment, never pasted into the command: a title is text somebody typed.
       - name: Check the pull request title
