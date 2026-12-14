@@ -194,6 +194,12 @@ if ($SelfTest) {
     $defaultPath = $Path
     $run = { param([string[]] $Path = $defaultPath, [switch] $All, [int] $Limit = 100)
         Invoke-CommentLineCheck -Root $repo -Path $Path -Limit $Limit -All:$All }
+    # The script as a user runs it, through pwsh from the root, so its own param() and the line
+    # that hands them on are run too (PR #593's review, finding A).
+    $cli = {
+        Push-Location $repo
+        try { $said = @(& pwsh -NoProfile -File $PSCommandPath @args 2>&1 | ForEach-Object { "$_" }); @{ Code = $LASTEXITCODE; Lines = $said } }
+        finally { Pop-Location } }
     $rewrap = [IO.Path]::GetRelativePath($repo, (Join-Path $PSScriptRoot 'markdown-rewrap.ps1')) -replace '\\', '/'
     try {
         & $git init --quiet
@@ -285,18 +291,23 @@ if ($SelfTest) {
                     $edited.Lines[-1] -ceq 'OK - comment-line check, as staged: 2 file(s) read, no comment line over 100.' -and
                     $longMatched.Code -eq 1 -and -not ($longMatched.Lines -match 'stage it to read your edit') -and
                     $longEdited.Code -eq 1 -and $longEdited.Lines -ccontains $stageIt }
-            '-All names by its exact name each file it read whose copy differs, a space, a non-ASCII letter or a [ in it, and no file -Path leaves out (PR #593''s review, finding A)' = {
+            '-All through pwsh names by its exact name each file it read whose copy differs, a space, a non-ASCII letter or a [ in it, and no file -Path leaves out; a run without -All names none (PR #593''s review, finding A)' = {
                 $names = 'scripts/a[b].ps1', 'scripts/ab.ps1', 'scripts/my file.ps1', 'scripts/sær ø.ps1'
                 foreach ($f in $names) { & $file $f '# short' }; & $git add -A; & $git commit --quiet -m four
                 foreach ($f in $names) { & $file $f '# short', '# more' }
                 # A glob naming a[b].ps1 alone: ab.ps1 differs too, and a glob pathspec takes it.
-                $one = & $run -All -Path 'scripts/a[[]b].ps1'
-                $two = & $run -All -Path 'scripts/my file.ps1', 'scripts/sær ø.ps1'
+                $one = & $cli -All -Path 'scripts/a[[]b].ps1'
+                $two = & $cli -All -Path 'scripts/my file.ps1,scripts/sær ø.ps1'
+                # Without -All: a[b].ps1 staged, then edited again; ab.ps1 differs, not staged.
+                & $git add ':(literal)scripts/a[b].ps1'; & $file 'scripts/a[b].ps1' '# short', '# more', '# again'
+                $staged = & $cli -Path 'scripts/a[[]b].ps1'
                 & $git rm --quiet -f @names; & $git commit --quiet -m gone
                 $two.Lines | ForEach-Object { Write-Host "    $_" }
                 $named = { param($end) @($end.Lines | Where-Object { $_ -match 'stage it to read your edit' } | ForEach-Object { $_.Substring(0, $_.IndexOf(': the working tree')) }) }
                 "$(& $named $one)" -ceq 'scripts/a[b].ps1' -and $one.Code -eq 0 -and
-                    "$(& $named $two | Sort-Object)" -ceq 'scripts/my file.ps1 scripts/sær ø.ps1' -and $two.Code -eq 0 }
+                    "$(& $named $two | Sort-Object)" -ceq 'scripts/my file.ps1 scripts/sær ø.ps1' -and $two.Code -eq 0 -and
+                    $staged.Code -eq 0 -and -not (& $named $staged) -and
+                    $staged.Lines[-1] -ceq 'OK - comment-line check, as staged: 1 file(s) read, no comment line over 100.' }
             'where git cannot compare the copies, -All says so and the staged copies'' verdict stands: exit 0 on a short line, 1 on a long one (PR #593''s review, finding C)' = {
                 & $file 'scripts/o.ps1' '# short'; & $git add -A; & $git commit --quiet -m order
                 & $git config diff.orderFile missing-order-file
