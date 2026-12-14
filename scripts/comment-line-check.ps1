@@ -207,6 +207,8 @@ if ($SelfTest) {
     # The script as a user runs it, through pwsh from the root, so its own param() and the line
     # that hands them on are run too (PR #593's review, finding A). Started from a list, not by
     # &: pwsh on Linux expands a [ in an argument it hands a program, as a shell would not.
+    # Lines is what the script printed, and Err what reached stderr, a git warning from the
+    # user's own settings among it, kept apart so it is never the last line (finding P).
     $cli = {
         $start = [Diagnostics.ProcessStartInfo]::new([Environment]::ProcessPath)
         foreach ($a in @('-NoProfile', '-File', $PSCommandPath) + $args) { $start.ArgumentList.Add($a) }
@@ -214,7 +216,8 @@ if ($SelfTest) {
         $start.StandardOutputEncoding = $start.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)
         $p = [Diagnostics.Process]::Start($start)
         $err = $p.StandardError.ReadToEndAsync(); $out = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
-        @{ Code = $p.ExitCode; Lines = @("$out$($err.Result)" -split '\r?\n' | Where-Object { $_ }) } }
+        $split = { param($text) $text -split '\r?\n' | Where-Object { $_ } }
+        @{ Code = $p.ExitCode; Lines = @(& $split $out); Err = @(& $split $err.Result) } }
     $rewrap = [IO.Path]::GetRelativePath($repo, (Join-Path $PSScriptRoot 'markdown-rewrap.ps1')) -replace '\\', '/'
     try {
         & $git init --quiet
@@ -411,6 +414,19 @@ if ($SelfTest) {
                 $code -eq 0 -and
                     $said -ccontains "scripts/cli.ps1: the working tree's copy differs from the staged one read here; stage it to read your edit." -and
                     $said[-1] -ceq 'OK - comment-line check, as staged: 1 file(s) read, no comment line over 100.' }
+            'the pwsh runner keeps what git writes to stderr apart, so a run ends on its own summary line (PR #593''s review, finding P)' = {
+                & $file 'scripts/t.ps1' '# short'; & $git add -A; & $git commit --quiet -m trace
+                # GIT_TRACE writes a line to stderr at each git call, as a warning from a
+                # user's own settings may.
+                $env:GIT_TRACE = '1'
+                try { $traced = & $cli -All }
+                finally { Remove-Item Env:GIT_TRACE }
+                & $git rm --quiet -f scripts/t.ps1; & $git commit --quiet -m gone
+                # The comparison's own stderr is printed among the lines, by design (finding C);
+                # the others' reach stderr, which the summary line must still end after.
+                $traced.Code -eq 0 -and
+                    $traced.Lines[-1] -ceq 'OK - comment-line check, as staged: 1 file(s) read, no comment line over 100.' -and
+                    @($traced.Err -match 'trace').Count -gt 0 }
             '-Path widens the scope to hooks and workflows, read by the # rule, and without it they are not read' = {
                 & $file '.githooks/pre-commit' '#!/bin/sh', "# $long", "echo $long"
                 & $file '.github/workflows/check.yml' 'jobs:', "        run: pwsh -File $long", "      # $long"
