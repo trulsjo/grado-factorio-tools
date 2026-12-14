@@ -221,6 +221,14 @@ if ($SelfTest) {
         $err = $p.StandardError.ReadToEndAsync(); $out = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
         $split = { param($text) $text -split '\r?\n' | Where-Object { $_ } }
         @{ Code = $p.ExitCode; Lines = @(& $split $out); Err = @(& $split $err.Result) } }
+    # $cli with GIT_TRACE on, which writes a line to stderr at each git call, as a warning from
+    # a user's own settings may (finding P). The session's GIT_TRACE, set or not, is put back
+    # after (finding T).
+    $tracedCli = {
+        $had = $env:GIT_TRACE
+        $env:GIT_TRACE = '1'
+        try { & $cli @args }
+        finally { if ($null -eq $had) { Remove-Item Env:GIT_TRACE } else { $env:GIT_TRACE = $had } } }
     $rewrap = [IO.Path]::GetRelativePath($repo, (Join-Path $PSScriptRoot 'markdown-rewrap.ps1')) -replace '\\', '/'
     try {
         & $git init --quiet
@@ -421,17 +429,25 @@ if ($SelfTest) {
                     $said[-1] -ceq 'OK - comment-line check, as staged: 1 file(s) read, no comment line over 100.' }
             'the pwsh runner keeps what git writes to stderr apart, so a run ends on its own summary line (PR #593''s review, finding P)' = {
                 & $file 'scripts/t.ps1' '# short'; & $git add -A; & $git commit --quiet -m trace
-                # GIT_TRACE writes a line to stderr at each git call, as a warning from a
-                # user's own settings may.
-                $env:GIT_TRACE = '1'
-                try { $traced = & $cli -All }
-                finally { Remove-Item Env:GIT_TRACE }
+                $traced = & $tracedCli -All
                 & $git rm --quiet -f scripts/t.ps1; & $git commit --quiet -m gone
                 # The comparison's own stderr is printed among the lines, by design (finding C);
                 # the others' reach stderr, which the summary line must still end after.
                 $traced.Code -eq 0 -and
                     $traced.Lines[-1] -ceq 'OK - comment-line check, as staged: 1 file(s) read, no comment line over 100.' -and
                     @($traced.Err -match 'trace').Count -gt 0 }
+            'the traced run leaves GIT_TRACE as the session had it: unset stays unset, and 0 stays 0 (PR #593''s review, finding T)' = {
+                & $file 'scripts/t.ps1' '# short'; & $git add -A; & $git commit --quiet -m trace
+                $had = $env:GIT_TRACE
+                try {
+                    Remove-Item Env:GIT_TRACE -ErrorAction SilentlyContinue
+                    $null = & $tracedCli -All; $unset = $null -eq $env:GIT_TRACE
+                    $env:GIT_TRACE = '0'
+                    $null = & $tracedCli -All; $kept = $env:GIT_TRACE
+                }
+                finally { $env:GIT_TRACE = $had }
+                & $git rm --quiet -f scripts/t.ps1; & $git commit --quiet -m gone
+                $unset -and $kept -ceq '0' }
             '-Path widens the scope to hooks and workflows, read by the # rule, and without it they are not read' = {
                 & $file '.githooks/pre-commit' '#!/bin/sh', "# $long", "echo $long"
                 & $file '.github/workflows/check.yml' 'jobs:', "        run: pwsh -File $long", "      # $long"
