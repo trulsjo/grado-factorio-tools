@@ -883,6 +883,12 @@ if ($SelfTest) {
             # refusal wins (#572), as bash, `CD` failing, stays there (PR #594's review, B).
             @("true && CD '$clean'; git restore a.txt", $repo, 'Bash', 'refused', ''),
             @("false || CD '$clean'; git restore a.txt", $repo, 'Bash', 'refused', ''),
+            # What the change turned, each as #590 ruled (PR #594's review, finding A): refused to
+            # NOT checked, a git call after `||` running in the dirty tree as bash runs it, and one
+            # from the clean tree; NOT checked to refused, `POPD` leaving the stack for `popd`.
+            @("CD '$clean' || git restore a.txt", $repo, 'Bash', 'unchecked', '`CD` is no Git Bash command'),
+            @("CD '$repo'; git restore a.txt", $clean, 'Bash', 'unchecked', '`CD` is no Git Bash command'),
+            @("pushd '$clean'; POPD; popd; git restore a.txt", $repo, 'Bash', 'refused', ''),
             @("cd '$clean'; git restore a.txt", $repo, 'Bash', 'through', ''),
             @("GIT restore a.txt", $repo, 'Bash', 'refused', ''),
             @("CD '$clean'; git restore a.txt", $repo, 'PowerShell', 'through', ''),
