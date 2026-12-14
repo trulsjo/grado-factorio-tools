@@ -114,7 +114,11 @@ function Invoke-CommentLineCheck {
     if (-not $files) { return @{ Code = 0; Lines = @("OK - comment-line check: no file for $($Path -join ', ') is staged, so none was read.") } }
     $scratch = Join-Path ([IO.Path]::GetTempPath()) "comment-lines-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     try {
-        git -C $Root checkout-index "--prefix=$scratch/" -- @files
+        # The names go on stdin, each C-quoted as git reads a line there, not as arguments: pwsh
+        # on Linux expands a [ or * in an argument against the current folder (finding O).
+        $OutputEncoding = [Text.UTF8Encoding]::new($false)
+        $files | ForEach-Object { '"' + ($_ -replace '[\\"]', '\$0' -replace "`n", '\n') + '"' } |
+            git -C $Root checkout-index --stdin "--prefix=$scratch/"
         if ($LASTEXITCODE) { throw "git could not write the files of $Root out." }
         $refused = @(foreach ($f in $files) {
                 $copy = Join-Path $scratch $f
