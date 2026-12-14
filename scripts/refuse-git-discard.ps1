@@ -53,8 +53,10 @@
     review, finding J), until a `cd` or `pushd` to a whole path says where the session stands, or
     unless the call's `git -C` names a whole path; a relative one after the lost move is NOT checked
     too (finding N). Under the Bash tool `Pop-Location` is such a move too, and so is a `cd`,
-    `pushd` or `popd` in any case but lowercase, as `CD`, wherever it stands, and one skipped is not
-    named as a move that may not run (Truls, 2026-12-12, #590's ruling).
+    `pushd` or `popd` in any case but lowercase, as `CD`, wherever a command stands, and one skipped
+    is not named as a move that may not run (Truls, 2026-12-12, #590's ruling); but not after a
+    leading redirection, as in `>out CD <dir>; git restore a.txt`, where the scan of a command's
+    leading words stops, which #591 is for (PR #594's review, finding C).
 
     A MOVE THAT MAY NOT RUN, OR IS UNDONE (#572, ruled at triage 2026-12-07). Where the session may
     stand is followed down each branch the command can take, and a git call is judged at each place
