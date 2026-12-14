@@ -1001,17 +1001,18 @@ if ($SelfTest) {
         $wholeRun = & $run (@{ tool_name = 'Bash'; cwd = $repo; tool_input = @{ command = "false && pushd '$clean'; cd '$repo'; git restore a.txt" } } | ConvertTo-Json -Compress)
         & $check '`false && pushd <clean>; cd <dirty>; git restore a.txt` from the dirty tree under the Bash tool, the script run: refused, naming no move' ($wholeRun.Code -eq 2 -and $wholeRun.Text -notmatch 'may not run|Judged there') "$($wholeRun.Code) $($wholeRun.Text)"
         # A move skipped is named as one that may not run, each name the hook knows; a command
-        # that is no move is not, nor a `CD` under the Bash tool, which is no move there (#590).
+        # that is no move is not, nor `CD`, `PUSHD` or `POPD` under the Bash tool, where each is
+        # no move (#590).
         # A list, not a hashtable, whose keys would hold `cd` and `CD` as one. Each move's own note,
         # by its name as written, so a note naming another passes for none (PR #594's review, D).
-        $wrong = @(foreach ($move in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location', 'popd', 'Pop-Location', 'echo', 'CD') {
+        $wrong = @(foreach ($move in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location', 'popd', 'Pop-Location', 'echo', 'CD', 'PUSHD', 'POPD') {
                 $r = & $run (@{ tool_name = 'Bash'; cwd = $repo; tool_input = @{ command = "false && $move '$clean'; git restore a.txt" } } | ConvertTo-Json -Compress)
                 $own = [regex]::Escape("``$move '$clean'``, after ``&&``, may not run")
                 $got = if ($r.Code -ne 2) { "exit $($r.Code)" } elseif ($r.Text -cmatch $own) { 'named' }
                 elseif ($r.Text -match 'may not run') { 'another named' } else { 'not named' }
-                if ($got -cne $(if ($move -cin 'echo', 'CD') { 'not named' } else { 'named' })) { "${move}: $got" }
+                if ($got -cne $(if ($move -cin 'echo', 'CD', 'PUSHD', 'POPD') { 'not named' } else { 'named' })) { "${move}: $got" }
             })
-        & $check '`false && <move> <clean>; git restore a.txt` from the dirty tree under the Bash tool, the script run: refused, naming each of the eight moves as one that may not run, and neither `echo` nor `CD`' ($wrong.Count -eq 0) ($wrong -join '; ')
+        & $check '`false && <move> <clean>; git restore a.txt` from the dirty tree under the Bash tool, the script run: refused, naming each of the eight moves as one that may not run, and neither `echo` nor `CD`, `PUSHD` or `POPD`' ($wrong.Count -eq 0) ($wrong -join '; ')
         # The bound of 64 branches, on either side (PR #576's review, finding H): six pushes that
         # may not run, each to a directory of its own, still refused; seven NOT checked.
         $far = 1..7 | ForEach-Object { $d = Join-Path $temp "far$_"; $null = New-Item -ItemType Directory -Force $d; $d }
