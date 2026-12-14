@@ -879,6 +879,10 @@ if ($SelfTest) {
             @("X=1 CD '$clean'; git restore a.txt", $repo, 'Bash', 'unchecked', '`CD` is no Git Bash command'),
             @("{ CD '$clean'; }; git restore a.txt", $repo, 'Bash', 'unchecked', '`CD` is no Git Bash command'),
             @("( CD '$clean'; git restore a.txt )", $repo, 'Bash', 'unchecked', '`CD` is no Git Bash command'),
+            # After `&&` or `||` the path that skips `CD` is judged too, in the dirty tree, and its
+            # refusal wins (#572), as bash, `CD` failing, stays there (PR #594's review, B).
+            @("true && CD '$clean'; git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("false || CD '$clean'; git restore a.txt", $repo, 'Bash', 'refused', ''),
             @("cd '$clean'; git restore a.txt", $repo, 'Bash', 'through', ''),
             @("GIT restore a.txt", $repo, 'Bash', 'refused', ''),
             @("CD '$clean'; git restore a.txt", $repo, 'PowerShell', 'through', ''),
