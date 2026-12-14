@@ -103,6 +103,9 @@ $Path = @($Path | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() 
 function Invoke-CommentLineCheck {
     param([string] $Root = '', [Parameter(Mandatory)] [string[]] $Path,
         [Parameter(Mandatory)] [int] $Limit, [switch] $All)
+    # Each git call's exit code is read here, so a caller's setting that throws on one is off in
+    # this scope: a comparison git cannot make stays a line (PR #593's review, finding M).
+    $PSNativeCommandUseErrorActionPreference = $false
     # The index is read, not the disk, so no -OnDisk.
     $in = Get-CheckInput -Name 'comment-line check' -Root $Root -Path $Path -Staged:(-not $All)
     if ($in.Failure) { return @{ Code = 1; Lines = @($in.Failure) } }
@@ -317,6 +320,28 @@ if ($SelfTest) {
                 try {
                     & $file 'scripts/o.ps1' '# short', '# more'; $short = & $cli -All
                     & $file 'scripts/o.ps1' "# $long"; & $git add scripts/o.ps1; & $file 'scripts/o.ps1' '# short'; $longOne = & $cli -All
+                }
+                finally { & $git config --unset diff.orderFile }
+                & $git rm --quiet -f scripts/o.ps1; & $git commit --quiet -m gone
+                $short.Lines | ForEach-Object { Write-Host "    $_" }
+                $cannot = 'git could not compare the files read with the working tree, so none is named for an edit not staged; not a failure. git said: *orderfile*'
+                $short.Code -eq 0 -and @($short.Lines -like $cannot).Count -eq 1 -and
+                    $short.Lines[-1] -ceq 'OK - comment-line check, as staged: 1 file(s) read, no comment line over 100.' -and
+                    $longOne.Code -eq 1 -and @($longOne.Lines -like $cannot).Count -eq 1 -and
+                    $longOne.Lines[-1] -ceq 'FAILED - comment-line check, as staged: 1 of 1 file(s) read have a comment line over 100.' }
+            'run with & from a session where $PSNativeCommandUseErrorActionPreference is on, -All where git cannot compare still says so, and exits by the staged copies (PR #593''s review, finding M)' = {
+                & $file 'scripts/o.ps1' '# short'; & $git add -A; & $git commit --quiet -m order
+                & $git config diff.orderFile missing-order-file
+                $inCaller = {
+                    Push-Location $repo
+                    try {
+                        $said = @(& pwsh -NoProfile -Command "`$PSNativeCommandUseErrorActionPreference = `$true; & '$PSCommandPath' -All; exit `$LASTEXITCODE" 2>&1 | ForEach-Object { "$_" })
+                        @{ Code = $LASTEXITCODE; Lines = $said }
+                    }
+                    finally { Pop-Location } }
+                try {
+                    & $file 'scripts/o.ps1' '# short', '# more'; $short = & $inCaller
+                    & $file 'scripts/o.ps1' "# $long"; & $git add scripts/o.ps1; & $file 'scripts/o.ps1' '# short'; $longOne = & $inCaller
                 }
                 finally { & $git config --unset diff.orderFile }
                 & $git rm --quiet -f scripts/o.ps1; & $git commit --quiet -m gone
