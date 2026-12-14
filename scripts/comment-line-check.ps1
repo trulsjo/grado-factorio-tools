@@ -201,11 +201,16 @@ if ($SelfTest) {
     $run = { param([string[]] $Path = $defaultPath, [switch] $All, [int] $Limit = 100)
         Invoke-CommentLineCheck -Root $repo -Path $Path -Limit $Limit -All:$All }
     # The script as a user runs it, through pwsh from the root, so its own param() and the line
-    # that hands them on are run too (PR #593's review, finding A).
+    # that hands them on are run too (PR #593's review, finding A). Started from a list, not by
+    # &: pwsh on Linux expands a [ in an argument it hands a program, as a shell would not.
     $cli = {
-        Push-Location $repo
-        try { $said = @(& pwsh -NoProfile -File $PSCommandPath @args 2>&1 | ForEach-Object { "$_" }); @{ Code = $LASTEXITCODE; Lines = $said } }
-        finally { Pop-Location } }
+        $start = [Diagnostics.ProcessStartInfo]::new([Environment]::ProcessPath)
+        foreach ($a in @('-NoProfile', '-File', $PSCommandPath) + $args) { $start.ArgumentList.Add($a) }
+        $start.WorkingDirectory = $repo; $start.RedirectStandardOutput = $true; $start.RedirectStandardError = $true
+        $start.StandardOutputEncoding = $start.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)
+        $p = [Diagnostics.Process]::Start($start)
+        $err = $p.StandardError.ReadToEndAsync(); $out = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
+        @{ Code = $p.ExitCode; Lines = @("$out$($err.Result)" -split '\r?\n' | Where-Object { $_ }) } }
     $rewrap = [IO.Path]::GetRelativePath($repo, (Join-Path $PSScriptRoot 'markdown-rewrap.ps1')) -replace '\\', '/'
     try {
         & $git init --quiet
@@ -307,7 +312,7 @@ if ($SelfTest) {
                 # Without -All: a[b].ps1 staged, then edited again; ab.ps1 differs, not staged.
                 & $git add ':(literal)scripts/a[b].ps1'; & $file 'scripts/a[b].ps1' '# short', '# more', '# again'
                 $staged = & $cli -Path 'scripts/a[[]b].ps1'
-                & $git rm --quiet -f @names; & $git commit --quiet -m gone
+                & $git rm --quiet -f @($names | ForEach-Object { ":(literal)$_" }); & $git commit --quiet -m gone
                 $two.Lines | ForEach-Object { Write-Host "    $_" }
                 $named = { param($end) @($end.Lines | Where-Object { $_ -match 'stage it to read your edit' } | ForEach-Object { $_.Substring(0, $_.IndexOf(': the working tree')) }) }
                 "$(& $named $one)" -ceq 'scripts/a[b].ps1' -and $one.Code -eq 0 -and
