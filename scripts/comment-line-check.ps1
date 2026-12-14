@@ -55,15 +55,15 @@
 
     WHAT IT CANNOT SEE. An edit not staged, which -All names the file of, and a file deleted on disk
     too, as git compares them, following no rename: a file added with git add -N, its staged copy
-    empty, is named as one that differs, and a file moved on disk and its new name added so, as its
-    old name deleted and its new one differing (PR #593's review, finding L). So an edit to a file
-    marked --assume-unchanged, which git does not compare, is not named; nor is an executable bit
-    changed alone, which changes nothing read (finding E). A file git does not track, which -Path
-    names, is neither read nor named, with -All or without (finding H). In a file that is not
-    PowerShell, whether a # line is a comment, and a block comment of another language. What the
-    PowerShell rule cannot see is in check.ps1's header, under A COMMENT OR HEADER LINE. -SelfTest
-    runs the reading and the rule on a scratch repository, and the script through pwsh, once with a
-    comma list from a folder whose name is not ASCII.
+    empty, is named as added so, empty on disk or not, and a file moved on disk and its new name
+    added so, as its old name deleted and its new one added (PR #593's review, findings L and Q). So
+    an edit to a file marked --assume-unchanged, which git does not compare, is not named; nor is an
+    executable bit changed alone, which changes nothing read (finding E). A file git does not track,
+    which -Path names, is neither read nor named, with -All or without (finding H). In a file that
+    is not PowerShell, whether a # line is a comment, and a block comment of another language. What
+    the PowerShell rule cannot see is in check.ps1's header, under A COMMENT OR HEADER LINE.
+    -SelfTest runs the reading and the rule on a scratch repository, and the script through pwsh,
+    once with a comma list from a folder whose name is not ASCII.
 
 .PARAMETER Path
     The git pathspecs to read, as globs from the repository root. scripts/*.ps1 unless given.
@@ -145,7 +145,8 @@ function Invoke-CommentLineCheck {
     # core.safecrlf off: under core.autocrlf, git warns of a file on disk whose line endings a
     # checkout would change, which says nothing of what was read here (finding D). Content only:
     # core.fileMode off, as an executable bit changed alone changes nothing read (finding E).
-    # Every status but D, a file deleted on disk, gets the stage-it line, A from git add -N too;
+    # D, a file deleted on disk, and A, one added with git add -N, its staged copy empty, each get a
+    # line of their own, empty or not on disk (finding Q); every other status the stage-it line.
     # --no-renames, so a file moved on disk comes as D and A, two names (finding L).
     # --relative, as Get-CheckInput lists the files read (finding G).
     $differs = @(if ($All) {
@@ -160,6 +161,7 @@ function Invoke-CommentLineCheck {
                 $parts = @($out.Split("`0") | Where-Object { $_ })
                 for ($i = 0; $i + 1 -lt $parts.Count; $i += 2) {
                     if ($parts[$i] -ceq 'D') { "$($parts[$i + 1]): deleted from the working tree, not from the index; the staged copy was read here." }
+                    elseif ($parts[$i] -ceq 'A') { "$($parts[$i + 1]): added with git add -N, so its staged copy, read here, is empty; stage it to read it." }
                     else { "$($parts[$i + 1]): the working tree's copy differs from the staged one read here; stage it to read your edit." }
                 }
             }
@@ -383,19 +385,21 @@ if ($SelfTest) {
                 $got.Code -eq 0 -and @($got.Lines).Count -eq 2 -and
                     $got.Lines[0] -ceq 'scripts/gone.ps1: deleted from the working tree, not from the index; the staged copy was read here.' -and
                     $got.Lines[-1] -ceq 'OK - comment-line check, as staged: 2 file(s) read, no comment line over 100.' }
-            '-All names a file added with git add -N as one that differs, and a file moved on disk, its new name added so, as its old name deleted and its new one differing (PR #593''s review, finding L)' = {
+            '-All names a file added with git add -N as added so, an empty one too, whose copies do not differ, and a file moved on disk, its new name added so, as its old name deleted and its new one added (PR #593''s review, findings L and Q)' = {
                 & $file 'scripts/old.ps1' '# short'; & $git add -A; & $git commit --quiet -m old
                 & $file 'scripts/intent.ps1' "# $long"; & $git add -N scripts/intent.ps1
+                [IO.File]::WriteAllText((Join-Path $repo 'scripts/empty.ps1'), ''); & $git add -N scripts/empty.ps1
                 Move-Item -LiteralPath (Join-Path $repo 'scripts/old.ps1') -Destination (Join-Path $repo 'scripts/new.ps1')
                 & $git add -N scripts/new.ps1
                 $got = & $run -All
-                & $git add -A; & $git rm --quiet -f scripts/intent.ps1 scripts/new.ps1; & $git commit --quiet -m gone
+                & $git add -A; & $git rm --quiet -f scripts/intent.ps1 scripts/empty.ps1 scripts/new.ps1; & $git commit --quiet -m gone
                 $got.Lines | ForEach-Object { Write-Host "    $_" }
-                $stageIt = "the working tree's copy differs from the staged one read here; stage it to read your edit."
-                $got.Code -eq 0 -and @($got.Lines).Count -eq 4 -and
-                    $got.Lines -ccontains "scripts/intent.ps1: $stageIt" -and $got.Lines -ccontains "scripts/new.ps1: $stageIt" -and
+                $added = 'added with git add -N, so its staged copy, read here, is empty; stage it to read it.'
+                $got.Code -eq 0 -and @($got.Lines).Count -eq 5 -and -not ($got.Lines -match 'differs') -and
+                    $got.Lines -ccontains "scripts/intent.ps1: $added" -and $got.Lines -ccontains "scripts/empty.ps1: $added" -and
+                    $got.Lines -ccontains "scripts/new.ps1: $added" -and
                     $got.Lines -ccontains 'scripts/old.ps1: deleted from the working tree, not from the index; the staged copy was read here.' -and
-                    $got.Lines[-1] -ceq 'OK - comment-line check, as staged: 3 file(s) read, no comment line over 100.' }
+                    $got.Lines[-1] -ceq 'OK - comment-line check, as staged: 4 file(s) read, no comment line over 100.' }
             'a file git does not track, which -Path names, is neither read nor named, with -All or without (PR #593''s review, finding H)' = {
                 & $file 'scripts/t.ps1' '# short'; & $git add -A; & $git commit --quiet -m t
                 & $file 'scripts/new.ps1' "# $long"
