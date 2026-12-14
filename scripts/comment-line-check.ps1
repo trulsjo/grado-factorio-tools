@@ -146,7 +146,8 @@ function Invoke-CommentLineCheck {
     # checkout would change, which says nothing of what was read here (finding D). Content only:
     # core.fileMode off, as an executable bit changed alone changes nothing read (finding E).
     # D, a file deleted on disk, and A, one added with git add -N, its staged copy empty, each get a
-    # line of their own, empty or not on disk (finding Q); every other status the stage-it line.
+    # line of their own, empty or not on disk (finding Q); M and T the stage-it line. U, a merge
+    # conflict, never comes: checkout-index refuses an unmerged file, so the run stops (finding R).
     # --no-renames, so a file moved on disk comes as D and A, two names (finding L).
     # --relative, as Get-CheckInput lists the files read (finding G).
     $differs = @(if ($All) {
