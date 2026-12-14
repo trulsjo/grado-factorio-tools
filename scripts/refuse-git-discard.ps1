@@ -872,6 +872,13 @@ if ($SelfTest) {
             @("PUSHD '$clean'; git restore a.txt", $repo, 'Bash', 'unchecked', '`PUSHD` is no Git Bash command'),
             @("pushd '$repo'; POPD; git restore a.txt", $clean, 'Bash', 'unchecked', '`POPD` is no Git Bash command'),
             @("if CD '$clean'; then :; fi; git restore a.txt", $repo, 'Bash', 'unchecked', '`CD` is no Git Bash command'),
+            # Each other place a command stands: after `;`, `!`, an assignment, in a group and in
+            # a subshell (PR #594's review, finding F).
+            @("true; CD '$clean'; git restore a.txt", $repo, 'Bash', 'unchecked', '`CD` is no Git Bash command'),
+            @("! CD '$clean'; git restore a.txt", $repo, 'Bash', 'unchecked', '`CD` is no Git Bash command'),
+            @("X=1 CD '$clean'; git restore a.txt", $repo, 'Bash', 'unchecked', '`CD` is no Git Bash command'),
+            @("{ CD '$clean'; }; git restore a.txt", $repo, 'Bash', 'unchecked', '`CD` is no Git Bash command'),
+            @("( CD '$clean'; git restore a.txt )", $repo, 'Bash', 'unchecked', '`CD` is no Git Bash command'),
             @("cd '$clean'; git restore a.txt", $repo, 'Bash', 'through', ''),
             @("GIT restore a.txt", $repo, 'Bash', 'refused', ''),
             @("CD '$clean'; git restore a.txt", $repo, 'PowerShell', 'through', ''),
