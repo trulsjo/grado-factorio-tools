@@ -56,7 +56,9 @@
     `pushd` or `popd` in any case but lowercase, as `CD`, wherever a command stands, and one skipped
     is not named as a move that may not run (Truls, 2026-12-12, #590's ruling); but not after a
     leading redirection, as in `>out CD <dir>; git restore a.txt`, where the scan of a command's
-    leading words stops, which #591 is for (PR #594's review, finding C).
+    leading words stops, which #591 is for (PR #594's review, finding C). A skipped `chdir`, `sl`,
+    `Set-Location`, `Push-Location` or `Pop-Location` is still named so under the Bash tool too, as
+    under the PowerShell tool, where each is a move; #590 ruled on the three names alone (G).
 
     A MOVE THAT MAY NOT RUN, OR IS UNDONE (#572, ruled at triage 2026-12-07). Where the session may
     stand is followed down each branch the command can take, and a git call is judged at each place
