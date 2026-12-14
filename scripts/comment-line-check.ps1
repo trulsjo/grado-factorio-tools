@@ -308,12 +308,12 @@ if ($SelfTest) {
                     "$(& $named $two | Sort-Object)" -ceq 'scripts/my file.ps1 scripts/sær ø.ps1' -and $two.Code -eq 0 -and
                     $staged.Code -eq 0 -and -not (& $named $staged) -and
                     $staged.Lines[-1] -ceq 'OK - comment-line check, as staged: 1 file(s) read, no comment line over 100.' }
-            'where git cannot compare the copies, -All says so and the staged copies'' verdict stands: exit 0 on a short line, 1 on a long one (PR #593''s review, finding C)' = {
+            'where git cannot compare the copies, -All through pwsh says so and the staged copies'' verdict stands: exit 0 on a short line, 1 on a long one (PR #593''s review, finding C)' = {
                 & $file 'scripts/o.ps1' '# short'; & $git add -A; & $git commit --quiet -m order
                 & $git config diff.orderFile missing-order-file
                 try {
-                    & $file 'scripts/o.ps1' '# short', '# more'; $short = & $run -All
-                    & $file 'scripts/o.ps1' "# $long"; & $git add scripts/o.ps1; & $file 'scripts/o.ps1' '# short'; $longOne = & $run -All
+                    & $file 'scripts/o.ps1' '# short', '# more'; $short = & $cli -All
+                    & $file 'scripts/o.ps1' "# $long"; & $git add scripts/o.ps1; & $file 'scripts/o.ps1' '# short'; $longOne = & $cli -All
                 }
                 finally { & $git config --unset diff.orderFile }
                 & $git rm --quiet -f scripts/o.ps1; & $git commit --quiet -m gone
