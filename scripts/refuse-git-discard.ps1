@@ -54,9 +54,8 @@
     unless the call's `git -C` names a whole path; a relative one after the lost move is NOT checked
     too (finding N). Under the Bash tool `Pop-Location` is such a move too, and so is a `cd`,
     `pushd` or `popd` in any case but lowercase, as `CD`, wherever a command stands, and one skipped
-    is not named as a move that may not run (Truls, 2026-12-12, #590's ruling); but not after a
-    leading redirection, as in `>out CD <dir>; git restore a.txt`, where the scan of a command's
-    leading words stops, which #591 is for (PR #594's review, finding C). A skipped `chdir`, `sl`,
+    is not named as a move that may not run (Truls, 2026-12-12, #590's ruling), after a leading
+    redirection too, as in `>out CD <dir>; git restore a.txt` (#591). A skipped `chdir`, `sl`,
     `Set-Location`, `Push-Location` or `Pop-Location` is still named so under the Bash tool too, as
     under the PowerShell tool, where each is a move; #590 ruled on the three names alone (G).
 
@@ -1017,6 +1016,9 @@ if ($SelfTest) {
             @(">out X=1 git restore a.txt", $repo, 'Bash', 'refused', ''),
             @("if >out git restore a.txt; then :; fi", $repo, 'Bash', 'refused', ''),
             @(">out cd '$clean'; git restore a.txt", $repo, 'Bash', 'through', ''),
+            # A capitalised move after it is no Git Bash command, as alone (#590; PR #594's
+            # review, finding C).
+            @(">out CD '$clean'; GIT restore a.txt", $repo, 'Bash', 'unchecked', '`CD` is no Git Bash command'),
             # One that duplicates a descriptor is one word, its `&` no operator, before the
             # command or after it.
             @("2>&1 git restore a.txt", $repo, 'Bash', 'refused', ''),
