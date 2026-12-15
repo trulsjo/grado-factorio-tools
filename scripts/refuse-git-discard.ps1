@@ -127,9 +127,10 @@
     shell keyword, as the sections above say; a `x=y` word later in the call is an argument. Under
     the Bash tool a redirection before the command, among its assignments or after `!` or a keyword,
     is passed over with its target, in each form Get-RedirectionWordCount reads, `>out`, `> out`,
-    `2>err`, `2>&1`, `>& out` or `>| out`, and the git call or move after it is read as any other
-    (Truls, 2026-12-12, #591's ruling); after a redirection `!` and a keyword are words, as bash
-    reads them.
+    `2>err`, `2>&1`, `>& out`, `>| out`, `&>out` or `&>> out`, and the git call or move after it is
+    read as any other (Truls, 2026-12-12, #591's ruling); after a redirection `!` and a keyword are
+    words, as bash reads them. A quoted or escaped one, as `'>out'`, is no redirection: bash runs it
+    as a command (PR #595's review, finding B).
 
     IT FAILS OPEN, LOUDLY (Truls's ruling). Where it cannot tell, it lets the command run and
     prints, on stdout, JSON whose additionalContext tells the agent the command was NOT checked: a
@@ -170,22 +171,20 @@
     judged where the shell stands, which is where bash runs it (#591). A here-document's body, read
     as commands, measured from a dirty tree on 2026-12-12: `<<EOF cat`, a line `cd <clean>`, `EOF`,
     then `git restore a.txt` passes in silence, the `cd` followed, where bash runs git in the dirty
-    tree; and `cat <<EOF`, a line `git restore a.txt`, `EOF` is refused though bash runs no git.
-    `&>out` and `&>>out`, whose `&` is read as an operator: so `x &>out git restore a.txt` is
-    refused, read as `x &` and then `>out git restore a.txt`, where bash runs `x` with the git words
-    as its arguments (#591). A directory reached through a variable, a substitution or a wildcard. A
-    move that does not last, read as if it did: one in a pipeline or before `&`, which Git Bash runs
-    in a subshell, and one inside an `if`, `while` or `for` that no keyword leads, as on a line of
-    its own or after a `;` there, or a pwsh script block run later, which may not run; so a git call
-    after one is judged at the move's target alone, and passes in silence where that is clean though
-    git runs in a dirty tree (#572 leaves the pipeline and `&` open). A move that fails, as a `cd`
-    to a directory that is not there, read as made where no `||` follows it, or after `!` no `&&`. A
-    `!` before a pipeline, which flips the result of the pipeline's last command, read as flipping
-    its first's; with a move first, read as lasting by #572's pipeline limit above, a call refused
-    before #582 can pass in silence: from a dirty tree, `! cd <clean> | false && git restore a.txt`
-    is read as the move made and flipped, so the `&&` is skipped, where bash flips the `false`, runs
-    git, and runs it in the dirty tree (PR #587's review, finding A). A comment between `&&` or `||`
-    and a line break, which ends the skip there though the list goes on: from a dirty tree,
+    tree; and `cat <<EOF`, a line `git restore a.txt`, `EOF` is refused though bash runs no git. A
+    directory reached through a variable, a substitution or a wildcard. A move that does not last,
+    read as if it did: one in a pipeline or before `&`, which Git Bash runs in a subshell, and one
+    inside an `if`, `while` or `for` that no keyword leads, as on a line of its own or after a `;`
+    there, or a pwsh script block run later, which may not run; so a git call after one is judged at
+    the move's target alone, and passes in silence where that is clean though git runs in a dirty
+    tree (#572 leaves the pipeline and `&` open). A move that fails, as a `cd` to a directory that
+    is not there, read as made where no `||` follows it, or after `!` no `&&`. A `!` before a
+    pipeline, which flips the result of the pipeline's last command, read as flipping its first's;
+    with a move first, read as lasting by #572's pipeline limit above, a call refused before #582
+    can pass in silence: from a dirty tree, `! cd <clean> | false && git restore a.txt` is read as
+    the move made and flipped, so the `&&` is skipped, where bash flips the `false`, runs git, and
+    runs it in the dirty tree (PR #587's review, finding A). A comment between `&&` or `||` and a
+    line break, which ends the skip there though the list goes on: from a dirty tree,
     `false && # note`, a line break, then `cd <clean>; git restore a.txt` passes in silence where
     git runs in the dirty one (finding M). Short options run together, as `git restore -SW`, and an
     option written `-bnew` or `--create=x`. A Git Bash call that turns path conversion off, as
@@ -289,23 +288,32 @@ function Split-ShellCommand {
     # a `|` straight after `>` overrides noclobber, as `>|`: each is the word's, no operator
     # (#591). Each pair is matched whole, so an escaped `\>` or `\<` is no redirection and the `&`
     # or `|` after it stays an operator; under the PowerShell tool each is an operator, as before
-    # (PR #595's review, finding A).
+    # (PR #595's review, finding A). Under the Bash tool `&>` and `&>>` send both streams to their
+    # target, before the command or after it: each starts a word, its `&` no operator (finding B).
     $redirection = if ($GitBash) { '[<>]&|>\||' } else { '' }
-    $pattern = '(?<op>&&|\|\||[;|&\n(){}])|(?<word>(?:' + $redirection + '[^\s;|&(){}"''\\`]|[\\`].|"(?:[^"\\`]|[\\`].)*"|''[^'']*'')+)|[ \t\r]+'
+    $both = if ($GitBash) { '&>>?' } else { '(?!)' }
+    $part = '(?:' + $redirection + '[^\s;|&(){}"''\\`]|[\\`].|"(?:[^"\\`]|[\\`].)*"|''[^'']*'')'
+    $ampersand = if ($GitBash) { '&(?!>)' } else { '&' }
+    $pattern = '(?<op>&&|\|\||[;|\n(){}]|' + $ampersand + ')|(?<word>' + $both + $part + '*|' + $part + '+)|[ \t\r]+'
     $matched = [regex]::Matches($Command, $pattern)
     if (($matched | Measure-Object Length -Sum).Sum -ne $Command.Length) { return $null }
+    # Redirects: whether the word, as written, starts as a redirection does; a quoted or escaped
+    # one, as `'>out'`, is a word bash runs or passes on (finding B).
     , @(foreach ($m in $matched) {
             if ($m.Groups['op'].Success) { @{ Op = $m.Value } }
-            elseif ($m.Groups['word'].Success) { @{ Word = $m.Value -replace '"|''', ''; Comment = $m.Value -like '#*' } }
+            elseif ($m.Groups['word'].Success) {
+                @{ Word = $m.Value -replace '"|''', ''; Comment = $m.Value -like '#*'; Redirects = $m.Value -match '^(?:&>|[\d*]*[<>])' }
+            }
         })
 }
 
 # How many words a redirection at $Word takes: 2 for one written apart from its target, as `2>`,
-# `>`, `>&` or `>|`; 1 for one with its target joined on, as `>/dev/null` or `2>&1`, which
-# Split-ShellCommand keeps whole (#591); 0 for a word that is none.
+# `>`, `>&`, `>|` or `&>`; 1 for one with its target joined on, as `>/dev/null`, `2>&1` or
+# `&>out`, which Split-ShellCommand keeps whole (#591; PR #595's review, finding B); 0 for a word
+# that is none.
 function Get-RedirectionWordCount {
     param([string] $Word)
-    if ($Word -match '^[\d*]*[<>]{1,2}[&|]?$') { 2 } elseif ($Word -match '^[\d*]*[<>]{1,2}') { 1 } else { 0 }
+    if ($Word -match '^(?:&>>?|[\d*]*[<>]{1,2}[&|]?)$') { 2 } elseif ($Word -match '^(?:&>|[\d*]*[<>]{1,2})') { 1 } else { 0 }
 }
 
 # $Words less each redirection, with its target.
@@ -398,13 +406,15 @@ function Get-GitRefusal {
     # Why a call was judged where it was, naming each move that may not have run or was undone.
     $tells = { param($b, $lead = 'Judged there because') if ($b.Notes) { " $lead $($b.Notes -join '; and ')." } else { '' } }
     $segment = [Collections.Generic.List[string]]::new()
+    # Whether each word of the segment is a redirection as written, not quoted (finding B).
+    $redirects = [Collections.Generic.List[bool]]::new()
     $waits = $false
     # Where the segment's first comment word falls, if it holds one (finding P).
     $remark = -1
     foreach ($w in @($words) + @(@{ Op = 'end' })) {
         if (-not $w.ContainsKey('Op')) {
             if ($w.Comment -and $remark -lt 0) { $remark = $segment.Count }
-            $segment.Add($w.Word); continue
+            $segment.Add($w.Word); $redirects.Add($w.Redirects); continue
         }
         # Under the Bash tool, a `!` that leads a command flips its result, and the command runs as
         # without it, each `!` flipping it again (#582); one alone before `(` or `{` flips the
@@ -431,7 +441,7 @@ function Get-GitRefusal {
         # target (#591): bash runs the command after it. After one, as after an assignment, `!`
         # and a keyword are words, as bash reads them.
         while ($lead -lt $segment.Count) {
-            $taken = if ($GitBash) { Get-RedirectionWordCount $segment[$lead] } else { 0 }
+            $taken = if ($GitBash -and $redirects[$lead]) { Get-RedirectionWordCount $segment[$lead] } else { 0 }
             if ($segment[$lead] -match '^\w+=') { $lead++ }
             elseif ($taken) { $lead += $taken }
             else { break }
@@ -444,6 +454,7 @@ function Get-GitRefusal {
         # review, finding K).
         $had = $segment.Count -gt 0
         $segment.Clear()
+        $redirects.Clear()
         if ($s) {
             # The command as a reason names it, a word holding a path quoted: one flat list, or two
             # words after it are joined as `System.Object[]` (PR #576's review, finding G).
@@ -1042,6 +1053,15 @@ if ($SelfTest) {
             # fails to parse this call, so its refusal stops nothing that would run.
             @('echo x >& git restore a.txt', $repo, 'PowerShell', 'refused', ''),
             @('echo \\>|out git restore a.txt', $repo, 'Bash', 'through', ''),
+            # `&>` and `&>>` are redirections, before the command or after its name; a quoted one
+            # is a word bash runs as the command; and an `&` apart from the `>` is an operator
+            # (PR #595's review, finding B).
+            @("&>out git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("&>> out git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("echo &>out git restore a.txt", $repo, 'Bash', 'through', ''),
+            @("echo &>out cd '$clean'; git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("'>out' cd '$clean'; git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("echo & >out git restore a.txt", $repo, 'Bash', 'refused', ''),
             # Just outside: a redirection after the command's name, which makes `git` an
             # argument; and the PowerShell tool, where pwsh has no leading redirection.
             @("echo >out git restore a.txt", $repo, 'Bash', 'through', ''),
