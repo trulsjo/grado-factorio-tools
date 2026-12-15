@@ -121,8 +121,9 @@
     as THE COPY says, all of the first clone's commit, one per revert running at once: at most
     -ThrottleLimit, 2 unless given, and no more than there are reverts. The reverts are written and
     read in the first clone, then each runs on whichever clone is free, which is checked clean after
-    it as the one copy is. A clone left dirty starts no further revert: those running finish, and
-    the run then fails, exit 1, naming what is left and reporting the reverts run. A timed-out
+    it as the one copy is. A clone left dirty stops any further revert from starting, on any clone:
+    those running finish, and the run then fails, exit 1, naming each clone left dirty and what is
+    left in it, and reporting the reverts run. A timed-out
     revert's summary says the other runs' load may have caused it, so it is rerun alone before it is
     read: each self-test still gets -TimeoutSeconds, and runs beside others that share the machine.
     -Parallel takes no -Copy, as it makes its own clones, and -ThrottleLimit is refused without
@@ -775,14 +776,16 @@ $PARALLEL_FUNCTIONS = 'Invoke-Revert', 'Invoke-BoundedSelfTest', 'Get-RevertResu
 
 # The reverts run at once, each on whichever of the clones $Roots is free, as many at a time as
 # there are clones (#599): the rows in $All's order, each line printed once those before it are, and
-# a table. A clone left dirty starts no further revert, and the run then throws, naming it.
+# a table. A clone left dirty, or a revert that could not be run, stops any further revert from
+# starting on any clone, and the run then throws, naming each.
 function Invoke-ParallelRevertSet {
     param([Parameter(Mandatory)] [string[]] $Roots, [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $All,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [System.Collections.Generic.HashSet[string]] $Tracked, [Parameter(Mandatory)] [int] $TimeoutSeconds)
     Write-Host "revert-run: each self-test run is limited to $TimeoutSeconds s, by -TimeoutSeconds; -Parallel runs up to $($Roots.Count) at once, each on a clone of its own."
     $free = [System.Collections.Concurrent.ConcurrentQueue[string]]::new()
     foreach ($r in $Roots) { $free.Enqueue($r) }
-    $stop = [hashtable]::Synchronized(@{ Left = '' })
+    # Why the run stops, one entry per runspace that stopped it, so none overwrites another's.
+    $stops = [System.Collections.Concurrent.ConcurrentQueue[string]]::new()
     $defs = @{}
     foreach ($f in $PARALLEL_FUNCTIONS) { $defs[$f] = (Get-Item -LiteralPath "function:$f").ScriptBlock.ToString() }
     $held = $HELD_SECONDS
@@ -795,21 +798,21 @@ function Invoke-ParallelRevertSet {
             $ErrorActionPreference = 'Stop'
             foreach ($k in ($using:defs).Keys) { Set-Item -LiteralPath "function:$k" -Value ([scriptblock]::Create(($using:defs)[$k])) }
             $HELD_SECONDS = $using:held
-            $stop = $using:stop
+            $stops = $using:stops
             $item = $_
-            # A clone left dirty starts no further revert.
-            if ($stop.Left) { return }
+            # A clone left dirty starts no further revert, on any clone.
+            if ($stops.Count) { return }
             $root = $null
             # As many run at once as there are clones, and each puts its clone back before it ends.
-            if (-not ($using:free).TryDequeue([ref] $root)) { $stop.Left = 'no clone was free for a revert, so no later revert was run'; return }
+            if (-not ($using:free).TryDequeue([ref] $root)) { $stops.Enqueue('no clone was free for a revert, so no later revert was run'); return }
             try {
                 $row = Invoke-Revert -Root $root -Revert $item.Revert -TimeoutSeconds $using:TimeoutSeconds -Tracked $using:Tracked # strict-lists: one
                 $left = @(Get-DirtyPath -Root $root)
-                if ($left) { $stop.Left = "after $($row.Name) the clone $root is left dirty, so no revert was started after it: $($left -join ', ')" }
+                if ($left) { $stops.Enqueue("after $($row.Name) the clone $root is left dirty, so no revert was started after it: $($left -join ', ')") }
                 else { ($using:free).Enqueue($root) }
                 @{ Index = $item.Index; Row = $row }
             }
-            catch { $stop.Left = "$($item.Revert.Name) could not be run, so no revert was started after it: $($_.Exception.Message)" }
+            catch { $stops.Enqueue("$($item.Revert.Name) could not be run, so no revert was started after it: $($_.Exception.Message)") }
         } | ForEach-Object {
             $row = $_.Row
             if ($row.Result -eq 'timed out') { $row.Summary += '; under -Parallel, so the other runs'' load may have caused it: rerun it alone' }
@@ -823,7 +826,7 @@ function Invoke-ParallelRevertSet {
         Write-Host ''
         Format-RevertTable -Rows @($rows | Where-Object { $_ }) | ForEach-Object { Write-Host $_ }
     }
-    if ($stop.Left) { throw $stop.Left }
+    if ($stops.Count) { throw (@($stops) -join '; ') }
     @($rows | Where-Object { $_ })
 }
 
@@ -1676,6 +1679,14 @@ function Invoke-SelfTest {
             $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: after R the clone .+ is left dirty, so no revert was started after it: left\.txt' -and
                 $got.Text -match '(?m)^\| R \| passes \|' -and $got.Text -notmatch '(?m)^revert-run: T -- ' -and $got.Text -notmatch '(?m)^\| T \|' -and
                 $got.Text -match '(?m)^revert-run: the clone is kept at ' -and (& $same) } }
+        @{ Name = 'with -Parallel, two clones left dirty at once are each named (#599)'; Test = {
+            $p = & $list 'parallel-two-dirty' ("@{ Reverts = @( $(& $one "`$b = ''beta''" "`$b = ''other''" "; Args = @('-Mode', 'dirty', '-Wait', '2')"), " +
+                "$((& $one "`$c = ''gamma''" "`$c = ''other''" "; Args = @('-Mode', 'dirty', '-Wait', '2')") -replace "Name = 'R'", "Name = 'U'") ) }")
+            Push-Location -LiteralPath $repo
+            try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true } } finally { Pop-Location }
+            Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
+            $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: .*after R the clone .+ is left dirty, so no revert was started after it: left\.txt' -and
+                $got.Text -match '(?m)^FAILED - revert-run: .*after U the clone .+ is left dirty, so no revert was started after it: left\.txt' -and (& $same) } }
         @{ Name = '-Parallel with -Copy, and -ThrottleLimit without -Parallel, each fail, exit 1, before any clone is made or revert run (#599)'; Test = {
             $parent = Join-Path $temp 'no-parallel-clone'
             New-Item -ItemType Directory -Path $parent | Out-Null
