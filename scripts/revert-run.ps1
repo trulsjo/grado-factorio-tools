@@ -23,19 +23,21 @@
     repository, so its origin/main is the caller's main branch, not GitHub's. Run from a directory
     in no repository, or a repository with no commit, with no -Copy, it fails, exit 1 and nothing
     run. What can be read without the copy is read before the clone is made, so a run that fails on
-    it makes none: the list, which of -List, -Defaults and -Conditions is given, and -Base with no
-    -Conditions. A -Defaults script, a -Conditions script or a -Base commit is read in the clone, so
-    a run that fails on one fails after the clone is made, and the clone is kept.
+    it makes none: the list, which of -List, -Defaults and -Conditions is given, -Base with no
+    -Conditions, and -Head, as THE COMMIT MEANT says. A -Defaults script, a -Conditions script or a
+    -Base commit is read in the clone, so a run that fails on one fails after the clone is made, and
+    the clone is kept.
 
     THE COMMIT MEANT (grado-factorio-tools#600). A script once ran `git commit`, then this run
     whatever the commit's exit; the commit-msg hook refused the commit, and the run cloned the
     commit before and reported as usual. With -Head <commit-ish>, the run resolves it to a full
     commit ID once, in the repository it is run from, before the list is read, and refuses, exit 1
     and no revert run, where the copy is not at it: without -Copy, where that repository's HEAD is
-    another commit, before any clone is made; with -Copy, where the copy's HEAD is. Each refusal
-    names both IDs. A -Head that is no commit there, or a run from no repository, is refused too.
-    Where they match, a line says the copy's HEAD was checked against -Head. Without -Head, nothing
-    is checked.
+    another commit, before any clone is made; with -Copy, where the copy's HEAD is another commit,
+    or no commit. Each refusal names -Head's full ID and the commit found at HEAD, by its full ID,
+    or that there is none. A -Head that is no commit there, or a run from no repository, is refused
+    too. Where they match, a line says the clone's HEAD, or the copy's, is the commit -Head names.
+    Without -Head, nothing is checked.
 
     THE LIST is a PowerShell data file:
 
@@ -238,10 +240,11 @@
         pwsh -File scripts/revert-run.ps1 -List C:/scratch/reverts.psd1
 
 .EXAMPLE
-    After a commit, on a clone of it, refused where the commit did not land:
+    On a clone of a pull request's head commit, refused where the checkout is at any other, as
+    after a commit that a hook refused:
 
-        git commit -F C:/scratch/message.txt
-        pwsh -File scripts/revert-run.ps1 -List C:/scratch/reverts.psd1 -Head 1a2b3c4
+        $want = gh pr view --json headRefOid --jq .headRefOid
+        pwsh -File scripts/revert-run.ps1 -List C:/scratch/reverts.psd1 -Head $want
 
 .EXAMPLE
     pwsh -File scripts/revert-run.ps1 -Copy C:/scratch/copy -Defaults 'scripts/a.ps1,scripts/b.ps1'
@@ -1969,6 +1972,24 @@ function Invoke-SelfTest {
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
             $got.Code -eq 1 -and $got.Text -match "(?m)^FAILED - revert-run: -Head names $($t.First), but the copy .+ holds $($t.Second) at HEAD, so no revert was run\." -and
                 $got.Text -notmatch '(?m)^revert-run: R -- ' -and (& $same) } }
+        @{ Name = '-Head with a -Copy that has no commit fails, exit 1, naming -Head''s ID and that the copy holds none; and -Head run from no repository fails, exit 1; neither runs a revert (#600)'; Test = {
+            $t = & $twoCommits 'head-none'
+            $unborn = Join-Path $temp 'head-unborn'
+            New-Item -ItemType Directory -Path $unborn | Out-Null
+            git -C $unborn init --quiet
+            $nowhere = Join-Path $temp 'head-nowhere'
+            New-Item -ItemType Directory -Path $nowhere | Out-Null
+            $p = & $list 'head-none' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
+            Push-Location -LiteralPath $t.Dir
+            try { $empty = & $main @{ Copy = $unborn; List = $p; Head = 'HEAD' } } finally { Pop-Location }
+            # git looks no higher than $temp, so a repository above the temp directory is not found.
+            $was = $env:GIT_CEILING_DIRECTORIES; $env:GIT_CEILING_DIRECTORIES = $temp
+            Push-Location -LiteralPath $nowhere
+            try { $outside = & $main @{ Copy = $t.Dir; List = $p; Head = 'HEAD' } } finally { Pop-Location; $env:GIT_CEILING_DIRECTORIES = $was }
+            foreach ($r in $empty, $outside) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+            $empty.Code -eq 1 -and $empty.Text -match "(?m)^FAILED - revert-run: -Head names $($t.Second), but the copy .+ holds no commit at HEAD, so no revert was run\." -and
+                $outside.Code -eq 1 -and $outside.Text -match '(?m)^FAILED - revert-run: -Head HEAD cannot be resolved: .*head-nowhere is not in a git repository, so no revert was run\.' -and
+                "$($empty.Text)$($outside.Text)" -notmatch '(?m)^revert-run: R -- ' -and (& $same) } }
         @{ Name = '-Head HEAD, and a short ID of it, let the run go on, saying the commit was checked, with -Copy left out and with it (#600)'; Test = {
             $t = & $twoCommits 'head-same'
             $p = & $list 'head-same' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
