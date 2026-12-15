@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     Runs a list of reverts, and with -Defaults and -Conditions the reverts it writes, on a copy of
-    the repository, one at a time, or with -Parallel several at once, each on a clone of its own,
+    the repository, one at a time, or with -Parallel several at once, no two on one clone at once,
     and reports each as failing, passing, crashed or timed out its self-test, or as refused. Exit 0
     means every revert was run or refused; it says nothing of what they found, which the report
     does.
@@ -120,21 +120,23 @@
     so a list of 15 ran for about two hours one at a time. With -Parallel, the run makes its clones
     as THE COPY says, all of the first clone's commit, one per revert running at once: at most
     -ThrottleLimit, 2 unless given, and no more than there are reverts. The reverts are written and
-    read in the first clone, then each runs on whichever clone is free, which is checked clean after
-    it as the one copy is. A clone left dirty stops any further revert from starting, on any clone:
-    those running finish, and the run then fails, exit 1, naming each clone left dirty and what is
-    left in it, and reporting the reverts run. A timed-out
-    revert's summary says the other runs' load may have caused it, so it is rerun alone before it is
-    read: each self-test still gets -TimeoutSeconds, and runs beside others that share the machine.
-    -Parallel takes no -Copy, as it makes its own clones, and -ThrottleLimit is refused without
-    -Parallel; each fails, exit 1, before any clone is made. Without -Parallel, nothing of this
-    applies.
+    read in the first clone, which is checked clean before any revert, as the one copy is; each
+    further clone is new from git clone. Each revert then runs on whichever clone is free, no two on
+    one clone at once, and the clone is checked clean after it, as the one copy is. A clone left
+    dirty stops any further revert from starting, on any clone: those running finish, and the run
+    then fails, exit 1, naming each clone left dirty and what is left in it, and reporting the
+    reverts run. A timed-out revert's summary says the other runs' load may have caused it, so it is
+    rerun alone before it is read: each self-test still gets -TimeoutSeconds, and runs beside others
+    that share the machine. -Parallel takes no -Copy, as it makes its own clones, and -ThrottleLimit
+    is refused without -Parallel; each fails, exit 1, before any clone is made. Without -Parallel,
+    nothing of this applies.
 
-    THE REPORT is a line giving the time limit, and with -Parallel the cap, before the first revert
-    runs, a line per revert, and at the end a Markdown table of name, result, exit code and summary
-    line, for a review comment. Each revert's line and row are in the order the reverts were listed
-    and written, whichever finishes first: with -Parallel, a revert's line waits for those before
-    it, and its stat line, which is printed as it starts, may come before theirs.
+    THE REPORT is a line giving the time limit, and with -Parallel how many run at once, the cap or
+    the reverts' count where that is fewer, before the first revert runs, a line per revert, and at
+    the end a Markdown table of name, result, exit code and summary line, for a review comment. Each
+    revert's line and row are in the order the reverts were listed and written, whichever finishes
+    first: with -Parallel, a revert's line waits for those before it, and its diff --stat lines,
+    which are printed as it starts, may come before theirs.
 
     WHAT IT CANNOT SEE. Whether a revert is the right one: a Find that matches once but in the wrong
     place is run. Whether a self-test that timed out loops under the revert or is only slower than
@@ -198,7 +200,7 @@
     from 1 to 2147483. 600 unless given.
 
 .PARAMETER Parallel
-    Run several reverts at once, each on a clone of its own, as THE PARALLEL RUN says. Not with
+    Run several reverts at once, no two on one clone at once, as THE PARALLEL RUN says. Not with
     -Copy.
 
 .PARAMETER ThrottleLimit
@@ -781,7 +783,7 @@ $PARALLEL_FUNCTIONS = 'Invoke-Revert', 'Invoke-BoundedSelfTest', 'Get-RevertResu
 function Invoke-ParallelRevertSet {
     param([Parameter(Mandatory)] [string[]] $Roots, [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $All,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [System.Collections.Generic.HashSet[string]] $Tracked, [Parameter(Mandatory)] [int] $TimeoutSeconds)
-    Write-Host "revert-run: each self-test run is limited to $TimeoutSeconds s, by -TimeoutSeconds; -Parallel runs up to $($Roots.Count) at once, each on a clone of its own."
+    Write-Host "revert-run: each self-test run is limited to $TimeoutSeconds s, by -TimeoutSeconds; -Parallel runs up to $($Roots.Count) at once, on $($Roots.Count) clone(s), no two on one at once."
     $free = [System.Collections.Concurrent.ConcurrentQueue[string]]::new()
     foreach ($r in $Roots) { $free.Enqueue($r) }
     # Why the run stops, one entry per runspace that stopped it, so none overwrites another's.
@@ -1645,7 +1647,7 @@ function Invoke-SelfTest {
             $lines = @([regex]::Matches($got.Text, '(?m)^revert-run: (P\d) -- ') | ForEach-Object { $_.Groups[1].Value }) -join ','
             $table = @([regex]::Matches($got.Text, '(?m)^\| (P\d) \| ') | ForEach-Object { $_.Groups[1].Value }) -join ','
             $got.Code -eq 0 -and $ended -ceq '0,3,6' -and $lines -ceq 'P1,P2,P3' -and $table -ceq 'P1,P2,P3' -and
-                $got.Text -match '(?m)^revert-run: each self-test run is limited to 600 s, by -TimeoutSeconds; -Parallel runs up to 3 at once, each on a clone of its own\.' -and
+                $got.Text -match '(?m)^revert-run: each self-test run is limited to 600 s, by -TimeoutSeconds; -Parallel runs up to 3 at once, on 3 clone\(s\), no two on one at once\.' -and
                 $got.Text -match "(?m)^revert-run: no -Copy given: cloned HEAD of .+, $head, into " -and
                 @([regex]::Matches($got.Text, "(?m)^revert-run: -Parallel: cloned $head again, from .+, into ")).Count -eq 2 -and
                 $got.Text -match '(?m)^revert-run: P1 -- fails \(exit 1\)' -and $got.Text -match '(?m)^revert-run: P3 -- passes \(exit 0\)' -and
