@@ -1045,6 +1045,10 @@ if ($SelfTest) {
             @(">& out git restore a.txt", $repo, 'Bash', 'refused', ''),
             @(">| out git restore a.txt", $repo, 'Bash', 'refused', ''),
             @("cd '$clean' 2>&1; git restore a.txt", $repo, 'Bash', 'through', ''),
+            # Just outside: an `&` or `|` after the redirection's word is an operator (PR #595's
+            # review, finding E).
+            @("echo 2>&1 & git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("echo >| b | git restore a.txt", $repo, 'Bash', 'refused', ''),
             # An escaped `>` or `<` is no redirection: the `&` or `|` after it is an operator, and
             # the git call after that is read; under the PowerShell tool so too, by its backtick.
             # After an escaped backslash a `>|` is one (PR #595's review, finding A).
