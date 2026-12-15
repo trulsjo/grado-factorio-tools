@@ -1634,8 +1634,8 @@ function Invoke-SelfTest {
             $order = Join-Path $temp 'order.txt'
             $entry = { param([string] $name, [int] $wait, [string] $find, [string] $replace)
                 (& $one $find $replace "; Args = @('-Mode', 'order', '-PidFile', '$order', '-Wait', '$wait')") -replace "Name = 'R'", "Name = '$name'" }
-            $p = & $list 'parallel-order' ("@{ Reverts = @( $(& $entry 'P1' 4 "`$a = ''alpha''" "`$a = ''other''"), " +
-                "$(& $entry 'P2' 0 "`$b = ''beta''" "`$b = ''other''"), $(& $entry 'P3' 2 "`$c = ''gamma''" "`$c = ''other''") ) }")
+            $p = & $list 'parallel-order' ("@{ Reverts = @( $(& $entry 'P1' 6 "`$a = ''alpha''" "`$a = ''other''"), " +
+                "$(& $entry 'P2' 0 "`$b = ''beta''" "`$b = ''other''"), $(& $entry 'P3' 3 "`$c = ''gamma''" "`$c = ''other''") ) }")
             $head = "$(& $git rev-parse HEAD)".Trim()
             Push-Location -LiteralPath $repo
             try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true; ThrottleLimit = 3 } } finally { Pop-Location }
@@ -1644,7 +1644,7 @@ function Invoke-SelfTest {
             $ended = @(Get-Content -LiteralPath $order) -join ','
             $lines = @([regex]::Matches($got.Text, '(?m)^revert-run: (P\d) -- ') | ForEach-Object { $_.Groups[1].Value }) -join ','
             $table = @([regex]::Matches($got.Text, '(?m)^\| (P\d) \| ') | ForEach-Object { $_.Groups[1].Value }) -join ','
-            $got.Code -eq 0 -and $ended -ceq '0,2,4' -and $lines -ceq 'P1,P2,P3' -and $table -ceq 'P1,P2,P3' -and
+            $got.Code -eq 0 -and $ended -ceq '0,3,6' -and $lines -ceq 'P1,P2,P3' -and $table -ceq 'P1,P2,P3' -and
                 $got.Text -match '(?m)^revert-run: each self-test run is limited to 600 s, by -TimeoutSeconds; -Parallel runs up to 3 at once, each on a clone of its own\.' -and
                 $got.Text -match "(?m)^revert-run: no -Copy given: cloned HEAD of .+, $head, into " -and
                 @([regex]::Matches($got.Text, "(?m)^revert-run: -Parallel: cloned $head again, from .+, into ")).Count -eq 2 -and
@@ -1654,8 +1654,8 @@ function Invoke-SelfTest {
         @{ Name = 'with -Parallel and no -ThrottleLimit, the cap is 2, below the reverts'' count it makes 2 clones, and a revert run on a clone another left sees only its own edit (#599)'; Test = {
             $entry = { param([string] $name, [string] $find, [string] $replace, [string] $more)
                 (& $one $find $replace $more) -replace "Name = 'R'", "Name = '$name'" }
-            $p = & $list 'parallel-own' ("@{ Reverts = @( $(& $entry 'Q1' "`$b = ''beta''" "`$b = ''other''" "; Args = @('-Mode', 'one', '-Wait', '3')"), " +
-                "$(& $entry 'Q2' "`$c = ''gamma''" "`$c = ''other''" "; Args = @('-Mode', 'one', '-Wait', '3')"), $(& $entry 'Q3' "`$b = ''beta''" "`$b = ''again''" "; Args = @('-Mode', 'one')") ) }")
+            $p = & $list 'parallel-own' ("@{ Reverts = @( $(& $entry 'Q1' "`$b = ''beta''" "`$b = ''other''" "; Args = @('-Mode', 'one', '-Wait', '5')"), " +
+                "$(& $entry 'Q2' "`$c = ''gamma''" "`$c = ''other''" "; Args = @('-Mode', 'one', '-Wait', '5')"), $(& $entry 'Q3' "`$b = ''beta''" "`$b = ''again''" "; Args = @('-Mode', 'one')") ) }")
             Push-Location -LiteralPath $repo
             try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true } } finally { Pop-Location }
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
