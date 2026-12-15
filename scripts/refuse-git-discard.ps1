@@ -127,10 +127,10 @@
     shell keyword, as the sections above say; a `x=y` word later in the call is an argument. Under
     the Bash tool a redirection before the command, among its assignments or after `!` or a keyword,
     is passed over with its target, in each form Get-RedirectionWordCount reads, `>out`, `> out`,
-    `2>err`, `2>&1`, `>& out`, `>| out`, `&>out` or `&>> out`, and the git call or move after it is
-    read as any other (Truls, 2026-12-12, #591's ruling); after a redirection `!` and a keyword are
-    words, as bash reads them. A quoted or escaped one, as `'>out'`, is no redirection: bash runs it
-    as a command (PR #595's review, finding B).
+    `2>err`, `2>&1`, `>& out`, `>| out`, `&>out`, `&>> out`, `<<< x` or `<<- EOF`, and the git call
+    or move after it is read as any other (Truls, 2026-12-12, #591's ruling); after a redirection
+    `!` and a keyword are words, as bash reads them. A quoted or escaped one, as `'>out'`, is no
+    redirection: bash runs it as a command (PR #595's review, finding B).
 
     IT FAILS OPEN, LOUDLY (Truls's ruling). Where it cannot tell, it lets the command run and
     prints, on stdout, JSON whose additionalContext tells the agent the command was NOT checked: a
@@ -312,12 +312,12 @@ function Split-ShellCommand {
 }
 
 # How many words a redirection at $Word takes: 2 for one written apart from its target, as `2>`,
-# `>`, `>&`, `>|` or `&>`; 1 for one with its target joined on, as `>/dev/null`, `2>&1` or
-# `&>out`, which Split-ShellCommand keeps whole (#591; PR #595's review, finding B); 0 for a word
-# that is none.
+# `>`, `>&`, `>|`, `&>`, or the here-string's `<<<` and the here-document's `<<-` (finding D); 1
+# for one with its target joined on, as `>/dev/null`, `2>&1` or `&>out`, which Split-ShellCommand
+# keeps whole (#591; PR #595's review, finding B); 0 for a word that is none.
 function Get-RedirectionWordCount {
     param([string] $Word)
-    if ($Word -match '^(?:&>>?|[\d*]*[<>]{1,2}[&|]?)$') { 2 } elseif ($Word -match '^(?:&>|[\d*]*[<>]{1,2})') { 1 } else { 0 }
+    if ($Word -match '^(?:&>>?|[\d*]*(?:<<<|<<-|[<>]{1,2}[&|]?))$') { 2 } elseif ($Word -match '^(?:&>|[\d*]*[<>]{1,2})') { 1 } else { 0 }
 }
 
 # $Words less each redirection, with its target.
@@ -1066,6 +1066,12 @@ if ($SelfTest) {
             @("echo &>out cd '$clean'; git restore a.txt", $repo, 'Bash', 'refused', ''),
             @("'>out' cd '$clean'; git restore a.txt", $repo, 'Bash', 'refused', ''),
             @("echo & >out git restore a.txt", $repo, 'Bash', 'refused', ''),
+            # A here-string's `<<<` and a here-document's `<<-` take the word after them, joined
+            # or apart; just outside, `<<` alone, as before (PR #595's review, finding D).
+            @("<<< x git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("<<<x git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("<<- EOF git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("<< EOF git restore a.txt", $repo, 'Bash', 'refused', ''),
             # Just outside: a redirection after the command's name, which makes `git` an
             # argument; and the PowerShell tool, where pwsh has no leading redirection.
             @("echo >out git restore a.txt", $repo, 'Bash', 'through', ''),
