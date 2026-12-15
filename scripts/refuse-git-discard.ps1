@@ -1045,6 +1045,9 @@ if ($SelfTest) {
             @(">& out git restore a.txt", $repo, 'Bash', 'refused', ''),
             @(">| out git restore a.txt", $repo, 'Bash', 'refused', ''),
             @("cd '$clean' 2>&1; git restore a.txt", $repo, 'Bash', 'through', ''),
+            # One before the move's target, which the move still reaches: NOT checked before #591,
+            # the `&` an operator (PR #595's review, finding F).
+            @("cd 2>&1 '$clean'; git restore a.txt", $repo, 'Bash', 'through', ''),
             # Just outside: an `&` or `|` after the redirection's word is an operator (PR #595's
             # review, finding E).
             @("echo 2>&1 & git restore a.txt", $repo, 'Bash', 'refused', ''),
