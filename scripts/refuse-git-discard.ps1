@@ -301,12 +301,14 @@ function Split-ShellCommand {
     $pattern = '(?<op>&&|\|\||[;|\n(){}]|' + $ampersand + ')|(?<word>' + $both + $part + '*|' + $part + '+)|[ \t\r]+'
     $matched = [regex]::Matches($Command, $pattern)
     if (($matched | Measure-Object Length -Sum).Sum -ne $Command.Length) { return $null }
-    # Redirects: whether the word, as written, starts as a redirection does; a quoted or escaped
-    # one, as `'>out'`, is a word bash runs or passes on (finding B).
+    # Redirection: the word as written, quotes kept, where it starts as a redirection does, and ''
+    # where not: a quoted or escaped one, as `'>out'`, is a word bash runs or passes on (finding
+    # B), and a quoted target joined on, as `<<<''`, is one word, not the operator alone (finding
+    # J).
     , @(foreach ($m in $matched) {
             if ($m.Groups['op'].Success) { @{ Op = $m.Value } }
             elseif ($m.Groups['word'].Success) {
-                @{ Word = $m.Value -replace '"|''', ''; Comment = $m.Value -like '#*'; Redirects = $m.Value -match '^(?:&>|[\d*]*[<>])' }
+                @{ Word = $m.Value -replace '"|''', ''; Comment = $m.Value -like '#*'; Redirection = if ($m.Value -match '^(?:&>|[\d*]*[<>])') { $m.Value } else { '' } }
             }
         })
 }
@@ -314,7 +316,8 @@ function Split-ShellCommand {
 # How many words a redirection at $Word takes: 2 for one written apart from its target, as `2>`,
 # `>`, `>&`, `>|`, `&>`, or the here-string's `<<<` and the here-document's `<<-` (finding D); 1
 # for one with its target joined on, as `>/dev/null`, `2>&1` or `&>out`, which Split-ShellCommand
-# keeps whole (#591; PR #595's review, finding B); 0 for a word that is none.
+# keeps whole (#591; PR #595's review, finding B); 0 for a word that is none. The lead scan gives
+# $Word as written, so a quoted target joined on, as `<<<''`, is read as joined (finding J).
 function Get-RedirectionWordCount {
     param([string] $Word)
     if ($Word -match '^(?:&>>?|[\d*]*(?:<<<|<<-|[<>]{1,2}[&|]?))$') { 2 } elseif ($Word -match '^(?:&>|[\d*]*[<>]{1,2})') { 1 } else { 0 }
@@ -410,15 +413,16 @@ function Get-GitRefusal {
     # Why a call was judged where it was, naming each move that may not have run or was undone.
     $tells = { param($b, $lead = 'Judged there because') if ($b.Notes) { " $lead $($b.Notes -join '; and ')." } else { '' } }
     $segment = [Collections.Generic.List[string]]::new()
-    # Whether each word of the segment is a redirection as written, not quoted (finding B).
-    $redirects = [Collections.Generic.List[bool]]::new()
+    # Each word of the segment as written where it is a redirection, not quoted, and '' where not
+    # (findings B and J).
+    $redirections = [Collections.Generic.List[string]]::new()
     $waits = $false
     # Where the segment's first comment word falls, if it holds one (finding P).
     $remark = -1
     foreach ($w in @($words) + @(@{ Op = 'end' })) {
         if (-not $w.ContainsKey('Op')) {
             if ($w.Comment -and $remark -lt 0) { $remark = $segment.Count }
-            $segment.Add($w.Word); $redirects.Add($w.Redirects); continue
+            $segment.Add($w.Word); $redirections.Add($w.Redirection); continue
         }
         # Under the Bash tool, a `!` that leads a command flips its result, and the command runs as
         # without it, each `!` flipping it again (#582); one alone before `(` or `{` flips the
@@ -445,7 +449,7 @@ function Get-GitRefusal {
         # target (#591): bash runs the command after it. After one, as after an assignment, `!`
         # and a keyword are words, as bash reads them.
         while ($lead -lt $segment.Count) {
-            $taken = if ($GitBash -and $redirects[$lead]) { Get-RedirectionWordCount $segment[$lead] } else { 0 }
+            $taken = if ($GitBash -and $redirections[$lead]) { Get-RedirectionWordCount $redirections[$lead] } else { 0 }
             if ($segment[$lead] -match '^\w+=') { $lead++ }
             elseif ($taken) { $lead += $taken }
             else { break }
@@ -458,7 +462,7 @@ function Get-GitRefusal {
         # review, finding K).
         $had = $segment.Count -gt 0
         $segment.Clear()
-        $redirects.Clear()
+        $redirections.Clear()
         if ($s) {
             # The command as a reason names it, a word holding a path quoted: one flat list, or two
             # words after it are joined as `System.Object[]` (PR #576's review, finding G).
@@ -1079,6 +1083,11 @@ if ($SelfTest) {
             @("<<<x git restore a.txt", $repo, 'Bash', 'refused', ''),
             @("<<- EOF git restore a.txt", $repo, 'Bash', 'refused', ''),
             @("<< EOF git restore a.txt", $repo, 'Bash', 'refused', ''),
+            # An empty here-string written as quotes is joined to its `<<<`, read as written, not
+            # as the bare operator; just outside, the quotes apart (finding J).
+            @("<<<'' git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @('<<<"" git restore a.txt', $repo, 'Bash', 'refused', ''),
+            @("<<< '' git restore a.txt", $repo, 'Bash', 'refused', ''),
             # Just outside: a redirection after the command's name, which makes `git` an
             # argument; and the PowerShell tool, where pwsh has no leading redirection.
             @("echo >out git restore a.txt", $repo, 'Bash', 'through', ''),
