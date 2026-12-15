@@ -316,18 +316,21 @@ function Split-ShellCommand {
 # How many words a redirection at $Word takes: 2 for one written apart from its target, as `2>`,
 # `>`, `>&`, `>|`, `&>`, or the here-string's `<<<` and the here-document's `<<-` (finding D); 1
 # for one with its target joined on, as `>/dev/null`, `2>&1` or `&>out`, which Split-ShellCommand
-# keeps whole (#591; PR #595's review, finding B); 0 for a word that is none. The lead scan gives
+# keeps whole (#591; PR #595's review, finding B); 0 for a word that is none. Each caller gives
 # $Word as written, so a quoted target joined on, as `<<<''`, is read as joined (finding J).
 function Get-RedirectionWordCount {
     param([string] $Word)
     if ($Word -match '^(?:&>>?|[\d*]*(?:<<<|<<-|[<>]{1,2}[&|]?))$') { 2 } elseif ($Word -match '^(?:&>|[\d*]*[<>]{1,2})') { 1 } else { 0 }
 }
 
-# $Words less each redirection, with its target.
+# $Words less each redirection, with its target: a word that $Redirections, the splitter's, gives
+# as written at its place. A quoted one, as `'&>'` or `'>'` after `-e`, is a word git takes, not a
+# redirection (PR #595's review, finding K); and under the PowerShell tool no word starts with
+# `&>`, its `&` an operator there.
 function Remove-Redirection {
-    param([string[]] $Words)
+    param([string[]] $Words, [string[]] $Redirections)
     for ($k = 0; $k -lt $Words.Count; $k++) {
-        $taken = Get-RedirectionWordCount $Words[$k]
+        $taken = if ($k -lt $Redirections.Count -and $Redirections[$k]) { Get-RedirectionWordCount $Redirections[$k] } else { 0 }
         if ($taken) { $k += $taken - 1; continue }
         $Words[$k]
     }
@@ -335,9 +338,10 @@ function Remove-Redirection {
 
 # What a git call's subcommand and arguments need of the tree to be refused: 'dirty', 'untracked',
 # 'ignored' for a clean that deletes ignored files too, or nothing, which lets it through.
+# $Redirections gives each word of $Rest as written where it is a redirection.
 function Get-GitRisk {
-    param([string] $Subcommand, [string[]] $Rest)
-    $Rest = @(Remove-Redirection $Rest)
+    param([string] $Subcommand, [string[]] $Rest, [string[]] $Redirections)
+    $Rest = @(Remove-Redirection $Rest $Redirections)
     $has = { param([string[]] $names) [bool] ($Rest | Where-Object { $_ -cin $names }) }
     switch -CaseSensitive ($Subcommand) {
         'checkout' { if ($Rest -and -not (& $has '-b')) { 'dirty' } }
@@ -455,6 +459,8 @@ function Get-GitRefusal {
             else { break }
         }
         $s = @($segment | Select-Object -Skip $lead)
+        # Each word of $s as written where it is a redirection, for Remove-Redirection (finding K).
+        $sRedirections = [string[]] @($redirections | Select-Object -Skip $lead)
         # How many words after the command's name come before a comment.
         $uncommented = if ($remark -gt $lead) { $remark - $lead - 1 } else { $s.Count }
         $remark = -1
@@ -502,7 +508,7 @@ function Get-GitRefusal {
                 # `pushd # here`, whose `#` opens a comment, is not known either, by name (finding
                 # Q; #582): a bare `cd` in Git Bash goes home, which is not followed. So is a move
                 # after a shell keyword, which is not followed (#588).
-                $rest = @(Remove-Redirection @($s | Select-Object -Skip 1 | Select-Object -First $uncommented))
+                $rest = @(Remove-Redirection @($s | Select-Object -Skip 1 | Select-Object -First $uncommented) @($sRedirections | Select-Object -Skip 1 | Select-Object -First $uncommented))
                 $dash = [array]::IndexOf([string[]] $rest, '--')
                 $opts = if ($dash -ge 0) { @($rest | Select-Object -First $dash) } else { $rest }
                 $named = if ($dash -ge 0) { @($rest | Select-Object -Skip ($dash + 1)) } else { @($rest -notmatch '^[-+]') }
@@ -566,7 +572,7 @@ function Get-GitRefusal {
                     elseif ($s[$i] -ceq '-c') { $i += 2 }
                     else { $i++ }
                 }
-                $risk = if ($i -lt $s.Count) { Get-GitRisk -Subcommand $s[$i] -Rest @($s | Select-Object -Skip ($i + 1)) }
+                $risk = if ($i -lt $s.Count) { Get-GitRisk -Subcommand $s[$i] -Rest @($s | Select-Object -Skip ($i + 1)) -Redirections @($sRedirections | Select-Object -Skip ($i + 1)) }
                 if ($risk) {
                     $call = "git $(@($s | Select-Object -Skip $i) -join ' ')"
                     # Only -x deletes the untracked files as well; -X leaves them, so it owes no
@@ -575,7 +581,7 @@ function Get-GitRefusal {
                     # an `e` in a cluster, or the word after one that ends in `e`, or after
                     # `--exclude` (finding S). The options end at a `--` that is no such pattern:
                     # `-e --` excludes `--` (finding U).
-                    $options = @(Remove-Redirection @($s | Select-Object -Skip ($i + 1)))
+                    $options = @(Remove-Redirection @($s | Select-Object -Skip ($i + 1)) @($sRedirections | Select-Object -Skip ($i + 1)))
                     $deletesUntracked = $false
                     for ($k = 0; $k -lt $options.Count; $k++) {
                         if ($options[$k] -ceq '--') { break }
@@ -766,9 +772,19 @@ if ($SelfTest) {
         $fdx = & $verdict (Get-GitRefusal 'git clean -fdx' $repo)
         $bigX = & $verdict (Get-GitRefusal 'git clean -f -X' $repo)
         $plain = & $verdict (Get-GitRefusal 'git clean -fd' $repo)
+        # A quoted `&>` or `>` after `-e` is an exclude pattern, so the `-x` after it is read, under
+        # either tool; just outside, a `>` as written takes `-x` as its target (PR #595's review,
+        # finding K).
+        $quotedPatterns = foreach ($c in "git clean -f -e '&>' -x", "git clean -f -e '>' -x", 'git clean -f > -x') {
+            foreach ($bash in $false, $true) { "$c, $(if ($bash) { 'Bash' } else { 'PowerShell' }): $(& $verdict (Get-GitRefusal $c $repo -GitBash:$bash))" }
+        }
         Remove-Item -LiteralPath (Join-Path $repo 'sub/kept.log')
         $noneIgnored = & $verdict (Get-GitRefusal 'git clean -fdx' $repo)
         & $check '`git clean -x` and `-X` refused with an ignored file, a plain clean not; `-x` let through with nothing ignored or untracked' ($fdx -eq 'refused' -and $bigX -eq 'refused' -and $plain -eq 'through' -and $noneIgnored -eq 'through') "-fdx: $fdx, -f -X: $bigX, -fd: $plain, -fdx with none: $noneIgnored"
+        $wantPatterns = "git clean -f -e '&>' -x, PowerShell: refused", "git clean -f -e '&>' -x, Bash: refused",
+            "git clean -f -e '>' -x, PowerShell: refused", "git clean -f -e '>' -x, Bash: refused",
+            'git clean -f > -x, PowerShell: through', 'git clean -f > -x, Bash: through'
+        & $check 'a quoted `&>` or `>` after `-e` hides no `-x`, under either tool; a `>` as written takes `-x` as its target' (($quotedPatterns -join "`n") -ceq ($wantPatterns -join "`n")) ($quotedPatterns -join ' | ')
         & $dirty
         $compound = 'git status && git reset --hard', 'git log -1; git stash', "echo x |`ngit checkout other", '(git switch other)',
             'MSYS_NO_PATHCONV=1 git checkout other', '& git reset --hard', 'git -c core.quotePath=false checkout other'
