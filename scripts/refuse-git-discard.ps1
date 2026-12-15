@@ -284,10 +284,14 @@ try { . "$PSScriptRoot/hook-matcher.ps1" } catch { $loadError = $_.Exception.Mes
 # word that opens with a `#` as written, outside quotes: one that starts a comment (PR #576's
 # review, finding P).
 function Split-ShellCommand {
-    param([AllowEmptyString()] [string] $Command)
-    # An `&` straight after `<` or `>` duplicates a descriptor, as `2>&1`, and a `|` straight after
-    # `>` overrides noclobber, as `>|`: each is the word's, no operator (#591).
-    $pattern = '(?<op>&&|\|\||[;|&\n(){}])|(?<word>(?:[^\s;|&(){}"''\\`]|(?<=[<>])&|(?<=>)\||[\\`].|"(?:[^"\\`]|[\\`].)*"|''[^'']*'')+)|[ \t\r]+'
+    param([AllowEmptyString()] [string] $Command, [switch] $GitBash)
+    # Under the Bash tool, an `&` straight after `<` or `>` duplicates a descriptor, as `2>&1`, and
+    # a `|` straight after `>` overrides noclobber, as `>|`: each is the word's, no operator
+    # (#591). Each pair is matched whole, so an escaped `\>` or `\<` is no redirection and the `&`
+    # or `|` after it stays an operator; under the PowerShell tool each is an operator, as before
+    # (PR #595's review, finding A).
+    $redirection = if ($GitBash) { '[<>]&|>\||' } else { '' }
+    $pattern = '(?<op>&&|\|\||[;|&\n(){}])|(?<word>(?:' + $redirection + '[^\s;|&(){}"''\\`]|[\\`].|"(?:[^"\\`]|[\\`].)*"|''[^'']*'')+)|[ \t\r]+'
     $matched = [regex]::Matches($Command, $pattern)
     if (($matched | Measure-Object Length -Sum).Sum -ne $Command.Length) { return $null }
     , @(foreach ($m in $matched) {
@@ -361,7 +365,7 @@ function Get-GitRefusal {
     param([AllowEmptyString()] [string] $Command, [string] $Cwd, [switch] $GitBash)
     $native = { param($p) if ($GitBash) { ConvertFrom-GitBashPath $p } else { $p } }
     if (-not $Command.Trim()) { return @{ Unchecked = 'the tool call held no command' } }
-    $words = Split-ShellCommand $Command
+    $words = Split-ShellCommand $Command -GitBash:$GitBash
     if ($null -eq $words) {
         if ($Command -match '\bgit\b') { return @{ Unchecked = 'its quotes could not be paired, so its git calls could not be read' } }
         return $null
@@ -1026,6 +1030,18 @@ if ($SelfTest) {
             @(">& out git restore a.txt", $repo, 'Bash', 'refused', ''),
             @(">| out git restore a.txt", $repo, 'Bash', 'refused', ''),
             @("cd '$clean' 2>&1; git restore a.txt", $repo, 'Bash', 'through', ''),
+            # An escaped `>` or `<` is no redirection: the `&` or `|` after it is an operator, and
+            # the git call after that is read; under the PowerShell tool so too, by its backtick.
+            # After an escaped backslash a `>|` is one (PR #595's review, finding A).
+            @('echo \>| git restore a.txt', $repo, 'Bash', 'refused', ''),
+            @('echo \>& git restore a.txt', $repo, 'Bash', 'refused', ''),
+            @('echo \<& git restore a.txt', $repo, 'Bash', 'refused', ''),
+            @('echo `>| git restore a.txt', $repo, 'PowerShell', 'refused', ''),
+            @('echo `>& git restore a.txt', $repo, 'PowerShell', 'refused', ''),
+            # Under the PowerShell tool `>&` splits as before #591, its `&` an operator; pwsh
+            # fails to parse this call, so its refusal stops nothing that would run.
+            @('echo x >& git restore a.txt', $repo, 'PowerShell', 'refused', ''),
+            @('echo \\>|out git restore a.txt', $repo, 'Bash', 'through', ''),
             # Just outside: a redirection after the command's name, which makes `git` an
             # argument; and the PowerShell tool, where pwsh has no leading redirection.
             @("echo >out git restore a.txt", $repo, 'Bash', 'through', ''),
