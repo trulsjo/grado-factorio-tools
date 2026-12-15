@@ -172,28 +172,32 @@
     as commands, measured from a dirty tree on 2026-12-12: `<<EOF cat`, a line `cd <clean>`, `EOF`,
     then `git restore a.txt` passes in silence, the `cd` followed, where bash runs git in the dirty
     tree; and `cat <<EOF`, a line `git restore a.txt`, `EOF` is refused though bash runs no git. A
-    directory reached through a variable, a substitution or a wildcard. A move that does not last,
-    read as if it did: one in a pipeline or before `&`, which Git Bash runs in a subshell, and one
-    inside an `if`, `while` or `for` that no keyword leads, as on a line of its own or after a `;`
-    there, or a pwsh script block run later, which may not run; so a git call after one is judged at
-    the move's target alone, and passes in silence where that is clean though git runs in a dirty
-    tree (#572 leaves the pipeline and `&` open). A move that fails, as a `cd` to a directory that
-    is not there, read as made where no `||` follows it, or after `!` no `&&`. A `!` before a
-    pipeline, which flips the result of the pipeline's last command, read as flipping its first's;
-    with a move first, read as lasting by #572's pipeline limit above, a call refused before #582
-    can pass in silence: from a dirty tree, `! cd <clean> | false && git restore a.txt` is read as
-    the move made and flipped, so the `&&` is skipped, where bash flips the `false`, runs git, and
-    runs it in the dirty tree (PR #587's review, finding A). A comment between `&&` or `||` and a
-    line break, which ends the skip there though the list goes on: from a dirty tree,
-    `false && # note`, a line break, then `cd <clean>; git restore a.txt` passes in silence where
-    git runs in the dirty one (finding M). Short options run together, as `git restore -SW`, and an
-    option written `-bnew` or `--create=x`. A Git Bash call that turns path conversion off, as
-    `MSYS_NO_PATHCONV=1 git -C /c/x ...`: git reads `/c/x` as written and fails, where this reads
-    `C:/x`. Both shells' quoting is read roughly: a word in double or single quotes is one word with
-    its quotes taken off, a backslash or backtick escapes the character after it, and nothing is
-    expanded. And whether a session hands a subagent's calls to the hook at all, which is not
-    measured. And whether the settings still reach it, unless -SelfTest is run on them: that reads
-    the wired command and the matchers of the entries that run it, and nothing else of the settings.
+    leading redirection whose operator touches the word before it, read as one word with it:
+    `X=1> out git restore a.txt`, `>out< README.md git restore a.txt` and
+    `2>&1> out git restore a.txt` pass in silence from a dirty tree, where bash runs git there (PR
+    #595's review, finding C). A directory reached through a variable, a substitution or a wildcard.
+    A move that does not last, read as if it did: one in a pipeline or before `&`, which Git Bash
+    runs in a subshell, and one inside an `if`, `while` or `for` that no keyword leads, as on a line
+    of its own or after a `;` there, or a pwsh script block run later, which may not run; so a git
+    call after one is judged at the move's target alone, and passes in silence where that is clean
+    though git runs in a dirty tree (#572 leaves the pipeline and `&` open). A move that fails, as a
+    `cd` to a directory that is not there, read as made where no `||` follows it, or after `!` no
+    `&&`. A `!` before a pipeline, which flips the result of the pipeline's last command, read as
+    flipping its first's; with a move first, read as lasting by #572's pipeline limit above, a call
+    refused before #582 can pass in silence: from a dirty tree,
+    `! cd <clean> | false && git restore a.txt` is read as the move made and flipped, so the `&&` is
+    skipped, where bash flips the `false`, runs git, and runs it in the dirty tree (PR #587's
+    review, finding A). A comment between `&&` or `||` and a line break, which ends the skip there
+    though the list goes on: from a dirty tree, `false && # note`, a line break, then
+    `cd <clean>; git restore a.txt` passes in silence where git runs in the dirty one (finding M).
+    Short options run together, as `git restore -SW`, and an option written `-bnew` or `--create=x`.
+    A Git Bash call that turns path conversion off, as `MSYS_NO_PATHCONV=1 git -C /c/x ...`: git
+    reads `/c/x` as written and fails, where this reads `C:/x`. Both shells' quoting is read
+    roughly: a word in double or single quotes is one word with its quotes taken off, a backslash or
+    backtick escapes the character after it, and nothing is expanded. And whether a session hands a
+    subagent's calls to the hook at all, which is not measured. And whether the settings still reach
+    it, unless -SelfTest is run on them: that reads the wired command and the matchers of the
+    entries that run it, and nothing else of the settings.
 
     TO CHECK IT, run the second example below.
 
