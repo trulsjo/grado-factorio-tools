@@ -751,7 +751,7 @@ function Get-RevertSet {
 
 # The reverts run one at a time in $Root: the rows, printed as they go and as a table; throws where
 # the copy is left dirty.
-function Invoke-RevertSet {
+function Invoke-SerialRevertSet {
     param([Parameter(Mandatory)] [string] $Root, [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $All,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [System.Collections.Generic.HashSet[string]] $Tracked, [Parameter(Mandatory)] [int] $TimeoutSeconds)
     Write-Host "revert-run: each self-test run is limited to $TimeoutSeconds s, by -TimeoutSeconds."
@@ -772,10 +772,6 @@ function Invoke-RevertSet {
     $rows
 }
 
-# The functions a revert runs, handed to each runspace of Invoke-ParallelRevertSet by their text,
-# as a runspace starts with none of the script's.
-$PARALLEL_FUNCTIONS = 'Invoke-Revert', 'Invoke-BoundedSelfTest', 'Get-RevertResult', 'Get-OccurrenceCount', 'Get-DirtyPath'
-
 # The reverts run at once, each on whichever of the clones $Roots is free, as many at a time as
 # there are clones (#599): the rows in $All's order, each line printed once those before it are, and
 # a table. A clone left dirty, or a revert that could not be run, stops any further revert from
@@ -788,8 +784,10 @@ function Invoke-ParallelRevertSet {
     foreach ($r in $Roots) { $free.Enqueue($r) }
     # Why the run stops, one entry per runspace that stopped it, so none overwrites another's.
     $stops = [System.Collections.Concurrent.ConcurrentQueue[string]]::new()
+    # Every function this script defines, by its text, as a runspace starts with none of them: so a
+    # helper Invoke-Revert comes to call needs no list kept by hand.
     $defs = @{}
-    foreach ($f in $PARALLEL_FUNCTIONS) { $defs[$f] = (Get-Item -LiteralPath "function:$f").ScriptBlock.ToString() }
+    foreach ($f in @(Get-ChildItem -Path function: | Where-Object { $_.ScriptBlock.File -eq $PSCommandPath })) { $defs[$f.Name] = $f.ScriptBlock.ToString() }
     $held = $HELD_SECONDS
     $rows = [object[]]::new($All.Count)
     $printed = 0
@@ -892,8 +890,8 @@ function Invoke-Main {
         if ($Parallel -and $Copy) { throw '-Parallel makes a clone of its own for each revert it runs at once, so it takes no -Copy: give one or the other.' }
         if ($ThrottleLimit -and -not $Parallel) { throw '-ThrottleLimit caps -Parallel, which is not given.' }
         $listed = if ($List) { @(Read-RevertList -ListPath $List) } else { @() }
-        $root = if ($Copy) { (Resolve-Path -LiteralPath $Copy).Path } else { New-HeadClone -From $From -Parent $CloneParent }
-        if (-not $Copy) { $clones.Add($root) }
+        if ($Copy) { $root = (Resolve-Path -LiteralPath $Copy).Path }
+        else { $root = New-HeadClone -From $From -Parent $CloneParent; $clones.Add($root) }
         $set = Get-RevertSet -Root $root -Listed $listed -Defaults $Defaults -Conditions $Conditions -Since $Base
         if ($Parallel) {
             $cap = if ($ThrottleLimit) { $ThrottleLimit } else { $DEFAULT_THROTTLE }
@@ -901,7 +899,7 @@ function Invoke-Main {
             while ($clones.Count -lt [Math]::Min($cap, $set.All.Count)) { $clones.Add((New-HeadClone -From $From -Parent $CloneParent -Commit $commit)) }
             $rows = @(Invoke-ParallelRevertSet -Roots $clones.ToArray() -All $set.All -Tracked $set.Tracked -TimeoutSeconds $TimeoutSeconds)
         }
-        else { $rows = @(Invoke-RevertSet -Root $root -All $set.All -Tracked $set.Tracked -TimeoutSeconds $TimeoutSeconds) }
+        else { $rows = @(Invoke-SerialRevertSet -Root $root -All $set.All -Tracked $set.Tracked -TimeoutSeconds $TimeoutSeconds) }
     }
     catch {
         Write-Host "FAILED - revert-run: $($_.Exception.Message)"
