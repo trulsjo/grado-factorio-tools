@@ -1074,7 +1074,9 @@ if ($SelfTest) {
             @("echo >| b | git restore a.txt", $repo, 'Bash', 'refused', ''),
             # An escaped `>` or `<` is no redirection: the `&` or `|` after it is an operator, and
             # the git call after that is read; under the PowerShell tool so too, by its backtick.
-            # After an escaped backslash a `>|` is one (PR #595's review, finding A).
+            # After an escaped backslash a `>|` is one (PR #595's review, finding A), here
+            # writing to a file named `git`: were its `|` an operator, the git call after it
+            # would be refused (finding M).
             @('echo \>| git restore a.txt', $repo, 'Bash', 'refused', ''),
             @('echo \>& git restore a.txt', $repo, 'Bash', 'refused', ''),
             @('echo \<& git restore a.txt', $repo, 'Bash', 'refused', ''),
@@ -1083,7 +1085,7 @@ if ($SelfTest) {
             # Under the PowerShell tool `>&` splits as before #591, its `&` an operator; pwsh
             # fails to parse this call, so its refusal stops nothing that would run.
             @('echo x >& git restore a.txt', $repo, 'PowerShell', 'refused', ''),
-            @('echo \\>|out git restore a.txt', $repo, 'Bash', 'through', ''),
+            @('echo \\>|git restore a.txt', $repo, 'Bash', 'through', ''),
             # `&>` and `&>>` are redirections, before the command or after its name; a quoted one
             # is a word bash runs as the command; and an `&` apart from the `>` is an operator
             # (PR #595's review, finding B).
