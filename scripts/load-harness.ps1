@@ -272,6 +272,16 @@ exit 0
         @{ Name = 'an info.json the shared reader refuses is refused before the game runs, by path or by entry and zip, the same through the library'; Test = {
             & $refusedByPath @(@('no-name', 'has no "name" key, which the game requires'),
                 @('cut-off.zip', 'cut-off-zipped/info.json in ', 'is not JSON: ')) } }
+        @{ Name = 'Invoke-Factorio writes a config whose first line is ; version=13, then its [path] section, without starting the game (#603)'; Test = {
+            # pwsh stands in for the game: it refuses --config and exits, after the config is
+            # written.
+            $out = Join-Path $temp 'config-version'
+            New-Item -ItemType Directory -Path $out -Force | Out-Null
+            Invoke-Factorio -FactorioExe ([Environment]::ProcessPath) -ModDirectory $temp -Arguments @('--version') -OutputDirectory $out -Tag 'config' | Out-Null
+            $lines = @(Get-Content -LiteralPath (Join-Path $out 'factorio-config.ini'))
+            $want = '; version=13', '[path]', 'read-data=__PATH__executable__/../../data', "write-data=$(Join-Path $out 'write-data')"
+            Write-Host "    first line: $($lines[0])"
+            $lines.Count -eq $want.Count -and -not (Compare-Object $want $lines -CaseSensitive -SyncWindow 0) } }
         @{ Name = 'Get-ModLinks maps each name to its directory under the root, and refuses a missing one'; Test = {
             $links = Get-ModLinks -Root (Join-Path $temp 'src') -Mods 'harness-good', 'harness-broken'
             $missing = try { Get-ModLinks -Root (Join-Path $temp 'src') -Mods 'harness-good', 'no-such-mod' | Out-Null; '' } catch { $_.Exception.Message }
