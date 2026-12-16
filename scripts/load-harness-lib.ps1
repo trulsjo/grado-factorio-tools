@@ -45,11 +45,11 @@
     sprites or sounds and runs no ticks. Invoke-HarnessLoad reports Loaded and the game's error
     text; what a pass should also require is the caller's to check.
 
-    THE CONFIG'S VERSION IS FIXED AT 13. Invoke-Factorio writes `; version=13` as the first line
-    of the config it gives the game, the line the 2.1.24 install's own config.ini starts with:
-    without it the game logs "Resetting config." and a windowed game shows a dialog (#603). A
-    build whose own config.ini holds another version may reset the config again, and nothing here
-    detects it: compare the line with the install's config.ini after an update.
+    THE CONFIG'S VERSION IS FIXED AT 13. Invoke-Factorio writes `; version=13` as the first line of
+    the config it gives the game, the line the 2.1.24 install's own config.ini starts with: without
+    it the game logs "Resetting config." and a windowed game shows a dialog (#603). A build whose
+    own config.ini holds another version may reset the config again, and nothing here detects it:
+    compare the line with the install's config.ini after an update.
 
     PowerShell 7 is required: 5.1's Remove-Item -Recurse follows junctions instead of skipping them,
     which would delete a mod's source through the link. Junctions make this Windows-only.
