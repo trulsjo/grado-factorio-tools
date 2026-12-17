@@ -114,9 +114,9 @@
     check, as a crash is, not a verdict. The file is then restored by writing back the bytes read
     before the edit, as it stood, where git might write it with other line ends
     (grado-factorio-tools#422), and the copy checked clean again: one left dirty stops the run, exit
-    1, naming what is left and reporting the reverts run so far. A restore that fails is added to
-    the revert's summary, its result kept, and stops the run the same way, exit 1, whatever git's
-    status says of the copy.
+    1, naming what is left and reporting the reverts run so far. A restore that fails is printed,
+    added to the revert's summary, its result kept, and stops the run the same way, exit 1,
+    whatever git's status says of the copy.
 
     THE PARALLEL RUN (grado-factorio-tools#599). One self-test of refuse-git-discard.ps1 took 464 s,
     so a list of 15 ran for about two hours one at a time. With -Parallel, the run makes its clones
@@ -721,7 +721,11 @@ function Invoke-Revert {
     # by marking the file skip-worktree (#601).
     finally {
         try { [IO.File]::WriteAllBytes($path, $bytes) }
-        catch { $row.Unrestored = $_.Exception.Message; $row.Summary = "$($row.Summary); $file could not be restored: $($row.Unrestored)" }
+        catch {
+            $row.Unrestored = $_.Exception.Message; $row.Summary = "$($row.Summary); $file could not be restored: $($row.Unrestored)"
+            # Printed too: where the try threw before giving the row, no one reads the row.
+            Write-Host "revert-run: $($Revert.Name), $file could not be restored: $($row.Unrestored)"
+        }
     }
 }
 
@@ -1803,6 +1807,22 @@ function Invoke-SelfTest {
             finally { & $git branch -D stub.ps1 | Out-Null }
             Write-Host "    $($row.Name): $($row.Result), $($row.Summary)"
             $row.Result -eq 'passes' -and (& $same) } }
+        @{ Name = 'a revert that throws before its row, as where git diff fails, and whose restore then fails too still prints the restore''s failure (#601)'; Test = {
+            $tracked = [System.Collections.Generic.HashSet[string]]::new([string[]] @('stub.ps1'))
+            $z = @{ Name = 'Z'; File = 'stub.ps1'; Find = "`$b = 'beta'"; Replace = "`$b = 'other'"; SelfTest = 'stub.ps1' }
+            # A git function, seen by Invoke-Revert in this scope alone: it makes the file read-only
+            # and fails, so the diff throws and the restore cannot write.
+            $out = @(& {
+                    function git { (Get-Item -LiteralPath $stubPath).IsReadOnly = $true; $global:LASTEXITCODE = 1 }
+                    try { Invoke-Revert -Root $repo -Revert $z -TimeoutSeconds 600 -Tracked $tracked 6>&1 } catch { "threw: $($_.Exception.Message)" }
+                })
+            (Get-Item -LiteralPath $stubPath).IsReadOnly = $false
+            & $git checkout -q -- stub.ps1
+            $recs = @($out | Where-Object { $_ -is [System.Management.Automation.InformationRecord] } | ForEach-Object { "$_" })
+            $threw = @($out | Where-Object { $_ -is [string] -and $_ -like 'threw: *' })
+            foreach ($r in $recs + $threw) { Write-Host "    $r" }
+            $threw.Count -eq 1 -and $threw[0] -like 'threw: git diff --numstat --stat -- stub.ps1 failed*' -and
+                @($recs | Where-Object { $_ -like 'revert-run: Z, stub.ps1 could not be restored: *' }).Count -eq 1 -and (& $same) } }
         @{ Name = 'with -Parallel, git writing to its error output, as GIT_TRACE makes it on every call, and exiting 0 is no failure: the run reports the revert (#601)'; Test = {
             $p = & $list 'parallel-git-stderr' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
             $was = $env:GIT_TRACE
