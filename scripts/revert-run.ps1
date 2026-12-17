@@ -137,7 +137,8 @@
     the end a Markdown table of name, result, exit code and summary line, for a review comment. Each
     revert's line and row are in the order the reverts were listed and written, whichever finishes
     first: with -Parallel, a revert's line waits for those before it, and its diff --stat lines,
-    which are printed as it starts, may come before theirs.
+    which are printed as it starts, may come before theirs, each revert's heading and stat lines
+    printed together, never between another's.
 
     WHAT IT CANNOT SEE. Whether a revert is the right one: a Find that matches once but in the wrong
     place is run. Whether a self-test that timed out loops under the revert or is only slower than
@@ -693,8 +694,8 @@ function Invoke-Revert {
         $added, $removed = $counts | ForEach-Object { [int] $_ }
         if (-not ($added -or $removed)) { $row.Summary = 'the edit changes no line'; return $row }
         if ($added -gt $lines -or $removed -gt $lines) { $row.Summary = "the edit changes $added added and $removed removed lines, more than Lines = $lines"; return $row }
-        Write-Host "revert-run: $($Revert.Name), git -C <copy> diff --stat -- ${file}:"
-        $diff | Select-Object -Skip 1 | ForEach-Object { Write-Host "    $_" }
+        # One Write-Host, one record: under -Parallel another revert's lines cannot come between.
+        Write-Host ((@("revert-run: $($Revert.Name), git -C <copy> diff --stat -- ${file}:") + @($diff | Select-Object -Skip 1 | ForEach-Object { "    $_" })) -join "`n")
         $extra = if ($Revert.ContainsKey('Args')) { @($Revert.Args) } else { @() }
         $ran = Invoke-BoundedSelfTest -Root $Root -SelfTest (Join-Path $Root $Revert.SelfTest) -Arguments $extra -TimeoutSeconds $TimeoutSeconds
         if ($ran.TimedOut) { $row.Result = 'timed out'; $row.Summary = "killed after $($ran.Seconds) s, at the limit of $TimeoutSeconds s" }
@@ -1729,6 +1730,15 @@ function Invoke-SelfTest {
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
             $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: after Y the clone .+ could not be checked clean, so no revert was started after it: ' -and
                 $got.Text -match '(?m)^revert-run: Y -- passes \(exit 0\)' -and $got.Text -match '(?m)^\| Y \| passes \|' -and (& $same) } }
+        @{ Name = 'a revert''s diff --stat heading and its stat lines are one record, so under -Parallel another revert''s lines cannot come between them (#601)'; Test = {
+            # Invoke-Revert's own records are read: the interleaving they prevent hangs on timing.
+            $tracked = [System.Collections.Generic.HashSet[string]]::new([string[]] @('stub.ps1'))
+            $z = @{ Name = 'Z'; File = 'stub.ps1'; Find = "`$b = 'beta'"; Replace = "`$b = 'other'"; SelfTest = 'stub.ps1' }
+            $recs = @(Invoke-Revert -Root $repo -Revert $z -TimeoutSeconds 600 -Tracked $tracked 6>&1 |
+                Where-Object { $_ -is [System.Management.Automation.InformationRecord] } | ForEach-Object { "$_" })
+            foreach ($r in $recs) { Write-Host ($r -replace '(?m)^', '    ') }
+            $block = @($recs | Where-Object { $_ -like 'revert-run: Z, git -C <copy> diff --stat -- stub.ps1:*' })
+            $block.Count -eq 1 -and $block[0] -match '\n\s+stub\.ps1 \| 2 \+-' -and (& $same) } }
         @{ Name = 'with -Parallel, git writing to its error output, as GIT_TRACE makes it on every call, and exiting 0 is no failure: the run reports the revert (#601)'; Test = {
             $p = & $list 'parallel-git-stderr' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
             $was = $env:GIT_TRACE
