@@ -279,10 +279,16 @@ exit 0
             $out = Join-Path $temp 'config-version'
             New-Item -ItemType Directory -Path $out -Force | Out-Null
             Invoke-Factorio -FactorioExe ([Environment]::ProcessPath) -ModDirectory $temp -Arguments @('--version') -OutputDirectory $out -Tag 'config' | Out-Null
-            $lines = @(Get-Content -LiteralPath (Join-Path $out 'factorio-config.ini'))
+            $config = Join-Path $out 'factorio-config.ini'
+            $lines = @(Get-Content -LiteralPath $config)
             $want = '; version=13', '[path]', 'read-data=__PATH__executable__/../../data', "write-data=$(Join-Path $out 'write-data')"
-            Write-Host "    first line: $($lines[0])"
-            $lines.Count -eq $want.Count -and -not (Compare-Object $want $lines -CaseSensitive -SyncWindow 0) } }
+            # Get-Content drops a byte-order mark, so the file's first bytes are read too: the
+            # line must be the file's first bytes, with nothing before it.
+            $first = @([IO.File]::ReadAllBytes($config) | Select-Object -First 12)
+            $line = [Text.Encoding]::ASCII.GetBytes('; version=13')
+            Write-Host "    first line: $($lines[0]); first bytes: $(($first | ForEach-Object { $_.ToString('X2') }) -join ' ')"
+            $lines.Count -eq $want.Count -and -not (Compare-Object $want $lines -CaseSensitive -SyncWindow 0) -and
+                -not (Compare-Object $line $first -SyncWindow 0) } }
         @{ Name = 'Get-ModLinks maps each name to its directory under the root, and refuses a missing one'; Test = {
             $links = Get-ModLinks -Root (Join-Path $temp 'src') -Mods 'harness-good', 'harness-broken'
             $missing = try { Get-ModLinks -Root (Join-Path $temp 'src') -Mods 'harness-good', 'no-such-mod' | Out-Null; '' } catch { $_.Exception.Message }
