@@ -1766,13 +1766,20 @@ function Invoke-SelfTest {
             $got = & pwsh -NoProfile -WorkingDirectory $repo -File $PSCommandPath -List $p -Parallel -ThrottleLimit 2 2>&1 | Out-String; $code = $LASTEXITCODE
             Write-Host ($got.TrimEnd() -replace '(?m)^', '    ')
             $made = @(if ($got -match '(?m)^revert-run: the clones are kept at (.+)\.\r?$') { $Matches[1] -split ', ' })
-            foreach ($c in $made) { if (Test-Path -LiteralPath $c) { Remove-Item -LiteralPath $c -Recurse -Force } }
+            # A path read from output is removed only where it is a clone's: a folder named as
+            # New-HeadClone names one, directly in the temp directory, as a ', ' in that path would
+            # otherwise split it into others.
+            $tempDir = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\', '/')
+            $ours = @($made | Where-Object {
+                    (Split-Path -Leaf $_) -match '^revert-run-copy-[0-9a-f]{8}$' -and
+                    [IO.Path]::GetFullPath((Split-Path -Parent $_)).TrimEnd('\', '/') -eq $tempDir -and (Test-Path -LiteralPath $_ -PathType Container) })
+            foreach ($c in $ours) { Remove-Item -LiteralPath $c -Recurse -Force }
             $refused = foreach ($cap in '0', '65') {
                 $said = & pwsh -NoProfile -WorkingDirectory $repo -File $PSCommandPath -List $p -Parallel -ThrottleLimit $cap 2>&1 | Out-String
                 Write-Host ($said.TrimEnd() -replace '(?m)^', '    ')
                 $LASTEXITCODE -ne 0 -and $said -match 'ThrottleLimit' -and $said -notmatch 'cloned'
             }
-            $code -eq 0 -and $made.Count -eq 2 -and
+            $code -eq 0 -and $made.Count -eq 2 -and $ours.Count -eq 2 -and
                 $got -match '(?m)^revert-run: each self-test run is limited to 600 s, by -TimeoutSeconds; -Parallel runs up to 2 at once, on 2 clone\(s\), no two on one at once\.' -and
                 $got -match '(?m)^revert-run: R -- fails \(exit 1\)' -and $got -match '(?m)^revert-run: V -- passes \(exit 0\)' -and
                 @($refused) -notcontains $false -and @($refused).Count -eq 2 -and (& $same) } }
