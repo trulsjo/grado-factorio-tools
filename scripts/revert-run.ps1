@@ -943,7 +943,7 @@ function Invoke-SelfTest {
     # waiting on a child of its own, or passes leaving a child running that holds its output open;
     # each child's process id goes to -PidFile.
     $stub = @(
-        'param([switch] $SelfTest, [string] $Mode, [string] $PidFile, [int] $Wait)'
+        'param([switch] $SelfTest, [string] $Mode, [string] $PidFile, [int] $Wait, [string] $Started, [string] $Await)'
         "`$a = 'alpha'"
         "`$b = 'beta'"
         "`$c = 'gamma'"
@@ -951,6 +951,10 @@ function Invoke-SelfTest {
         # -PidFile, in the order the runs end; -Mode one fails where its copy holds neither the b
         # line nor the c line as committed, as one would that another revert had edited too.
         'if ($Wait) { Start-Sleep -Seconds $Wait }'
+        # -Started writes a file as the self-test starts, and -Await waits up to 60 s for one: a
+        # revert goes on only once another has started (#601).
+        "if (`$Started) { Set-Content -LiteralPath `$Started -Value x }"
+        "if (`$Await) { `$until = (Get-Date).AddSeconds(60); while (-not (Test-Path -LiteralPath `$Await) -and (Get-Date) -lt `$until) { Start-Sleep -Milliseconds 100 } }"
         "if (`$Mode -eq 'order') { Add-Content -LiteralPath `$PidFile -Value `$Wait }"
         "if (`$Mode -eq 'one') { `$t = [IO.File]::ReadAllText(`$PSCommandPath); `$q = [char] 39; if (-not (`$t.Contains('`$b = ' + `$q + 'beta' + `$q) -or `$t.Contains('`$c = ' + `$q + 'gamma' + `$q))) { Write-Host 'FAILED - self-test: another revert''s edit is in this copy.'; exit 1 } }"
         "if (`$Mode -eq 'throw') { throw 'boom before the summary' }"
@@ -1716,9 +1720,11 @@ function Invoke-SelfTest {
             $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: .*after R the clone .+ is left dirty, so no revert was started after it: left\.txt' -and
                 $got.Text -match '(?m)^FAILED - revert-run: .*after U the clone .+ is left dirty, so no revert was started after it: left\.txt' -and (& $same) } }
         @{ Name = 'with -Parallel, a revert that throws after its self-test ran stops the run, exit 1, naming why, and the revert after it, already running, still has its line, printed after the gap, and its row (#601)'; Test = {
-            # W waits 5 s first, so X has read no stop and taken the other clone before W throws.
-            $p = & $list 'parallel-throw' ("@{ Reverts = @( $((& $one "`$b = ''beta''" "`$b = ''other''" "; Args = @('-Mode', 'block', '-Wait', '5')") -replace "Name = 'R'", "Name = 'W'"), " +
-                "$((& $one "`$a = ''alpha''" "`$a = ''other''") -replace "Name = 'R'", "Name = 'X'") ) }")
+            # W waits for X's self-test to start, so X has read no stop and taken the other clone
+            # before W throws.
+            $mark = Join-Path $temp 'x-started.txt'
+            $p = & $list 'parallel-throw' ("@{ Reverts = @( $((& $one "`$b = ''beta''" "`$b = ''other''" "; Args = @('-Mode', 'block', '-Await', '$mark')") -replace "Name = 'R'", "Name = 'W'"), " +
+                "$((& $one "`$a = ''alpha''" "`$a = ''other''" "; Args = @('-Started', '$mark')") -replace "Name = 'R'", "Name = 'X'") ) }")
             Push-Location -LiteralPath $repo
             try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true } } finally { Pop-Location }
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
