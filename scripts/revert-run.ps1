@@ -592,9 +592,11 @@ function Get-AndChainTop {
 
 # git's standard output, its error output printed and kept off the error stream, its exit code left
 # in $LASTEXITCODE as the verdict. In a -Parallel runspace a line on the error stream reaches the
-# caller as an error, which ends the whole run, though git exited 0 (a warning, GIT_TRACE).
+# caller as an error, which ends the whole run, though git exited 0 (a warning, GIT_TRACE). The
+# arguments come as one list, not by $args, which drops a function's first bare -- (#601).
 function Invoke-GitOutput {
-    $all = @(git @args 2>&1)
+    param([Parameter(Mandatory)] [string[]] $GitArgs)
+    $all = @(git @GitArgs 2>&1)
     foreach ($line in $all) {
         if ($line -is [System.Management.Automation.ErrorRecord]) { Write-Host "revert-run: git: $line" } else { $line }
     }
@@ -603,7 +605,7 @@ function Invoke-GitOutput {
 # What is uncommitted or untracked in the copy, one path to a line, or nothing.
 function Get-DirtyPath {
     param([Parameter(Mandatory)] [string] $Root)
-    $status = @(Invoke-GitOutput -C $Root status --porcelain --untracked-files=all)
+    $status = @(Invoke-GitOutput -GitArgs '-C', $Root, 'status', '--porcelain', '--untracked-files=all')
     if ($LASTEXITCODE) { throw "git status failed in $Root; is it a git working tree?" }
     $status | Where-Object { $_ } | ForEach-Object { $_.Substring(3) }
 }
@@ -685,7 +687,7 @@ function Invoke-Revert {
     try {
         # One call prints both, the numstat line first, then the stat's (#422). The stat is of the
         # file alone, which on a copy checked clean before each revert is the whole copy's.
-        $diff = @(Invoke-GitOutput -C $Root diff --numstat --stat -- $file)
+        $diff = @(Invoke-GitOutput -GitArgs '-C', $Root, 'diff', '--numstat', '--stat', '--', $file)
         if ($LASTEXITCODE) { throw "git diff --numstat --stat -- $file failed in $Root." }
         $numstat = if ($diff) { "$($diff[0])".Trim() } else { '' }
         $counts = if ($numstat) { @($numstat -split '\s+')[0..1] } else { '0', '0' }
@@ -1739,6 +1741,16 @@ function Invoke-SelfTest {
             foreach ($r in $recs) { Write-Host ($r -replace '(?m)^', '    ') }
             $block = @($recs | Where-Object { $_ -like 'revert-run: Z, git -C <copy> diff --stat -- stub.ps1:*' })
             $block.Count -eq 1 -and $block[0] -match '\n\s+stub\.ps1 \| 2 \+-' -and (& $same) } }
+        @{ Name = 'a branch named as the reverted file leaves git diff reading the name as a path, by its --, so the revert runs (#601)'; Test = {
+            $tracked = [System.Collections.Generic.HashSet[string]]::new([string[]] @('stub.ps1'))
+            $z = @{ Name = 'Z'; File = 'stub.ps1'; Find = "`$b = 'beta'"; Replace = "`$b = 'other'"; SelfTest = 'stub.ps1' }
+            & $git branch stub.ps1
+            try {
+                $row = Invoke-Revert -Root $repo -Revert $z -TimeoutSeconds 600 -Tracked $tracked # strict-lists: one
+            }
+            finally { & $git branch -D stub.ps1 | Out-Null }
+            Write-Host "    $($row.Name): $($row.Result), $($row.Summary)"
+            $row.Result -eq 'passes' -and (& $same) } }
         @{ Name = 'with -Parallel, git writing to its error output, as GIT_TRACE makes it on every call, and exiting 0 is no failure: the run reports the revert (#601)'; Test = {
             $p = & $list 'parallel-git-stderr' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
             $was = $env:GIT_TRACE
