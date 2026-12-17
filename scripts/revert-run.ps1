@@ -1,9 +1,10 @@
 <#
 .SYNOPSIS
     Runs a list of reverts, and with -Defaults and -Conditions the reverts it writes, on a copy of
-    the repository, one at a time, and reports each as failing, passing, crashed or timed out its
-    self-test, or as refused. Exit 0 means every revert was run or refused; it says nothing of what
-    they found, which the report does.
+    the repository, one at a time, or with -Parallel several at once, no two on one clone at once,
+    and reports each as failing, passing, crashed or timed out its self-test, or as refused. Exit 0
+    means every revert was run or refused; it says nothing of what they found, which the report
+    does.
 
 .DESCRIPTION
     WHY (grado-factorio-tools#284). A review's bug scan, and the session answering it, revert each
@@ -113,17 +114,41 @@
     check, as a crash is, not a verdict. The file is then restored by writing back the bytes read
     before the edit, as it stood, where git might write it with other line ends
     (grado-factorio-tools#422), and the copy checked clean again: one left dirty stops the run, exit
-    1, naming what is left and reporting the reverts run so far.
+    1, naming what is left and reporting the reverts run so far. A restore that fails is printed,
+    added to the revert's summary, its result kept, and stops the run the same way, exit 1,
+    whatever git's status says of the copy.
 
-    THE REPORT is a line giving the time limit before the first revert runs, a line per revert as it
-    runs, and at the end a Markdown table of name, result, exit code and summary line, for a review
-    comment.
+    THE PARALLEL RUN (grado-factorio-tools#599). One self-test of refuse-git-discard.ps1 took 464 s,
+    so a list of 15 ran for about two hours one at a time. With -Parallel, the run makes its clones
+    as THE COPY says, all of the first clone's commit, one per revert running at once: at most
+    -ThrottleLimit, 2 unless given, and no more than there are reverts. The reverts are written and
+    read in the first clone, which is checked clean before any revert, as the one copy is; each
+    further clone is new from git clone. Each revert then runs on whichever clone is free, no two on
+    one clone at once, and the clone is checked clean after it, as the one copy is. A clone left
+    dirty stops any further revert from starting, on any clone, but for one that read no stop a
+    moment before and has yet to take a clone, which takes a clean one and runs: those running
+    finish, and the run then fails, exit 1, naming each clone left dirty and what is left in it, and
+    reporting the reverts run. A timed-out revert's summary says the other runs' load may have
+    caused it, so it is rerun alone before it is read: each self-test still gets -TimeoutSeconds,
+    and runs beside others that share the machine. -Parallel takes no -Copy, as it makes its own
+    clones, and -ThrottleLimit is refused without -Parallel; each fails, exit 1, before any clone is
+    made. Without -Parallel, nothing of this applies.
+
+    THE REPORT is a line giving the time limit, and with -Parallel how many run at once, the cap or
+    the reverts' count where that is fewer, before the first revert runs, a line per revert, and at
+    the end a Markdown table of name, result, exit code and summary line, for a review comment. Each
+    revert's line and row are in the order the reverts were listed and written, whichever finishes
+    first: with -Parallel, a revert's line waits for those before it, and its diff --stat lines,
+    which are printed as it starts, may come before theirs, each revert's heading and stat lines
+    printed together, never between another's.
 
     WHAT IT CANNOT SEE. Whether a revert is the right one: a Find that matches once but in the wrong
     place is run. Whether a self-test that timed out loops under the revert or is only slower than
-    -TimeoutSeconds, which it reports alike. A process a self-test left running, which is not ended:
-    one that holds the output open makes the revert crashed, and one that does not is not seen. A
-    self-test whose summary line is worded other than this repository's `OK - self-test` and
+    -TimeoutSeconds, which it reports alike. With -Parallel, whether a timeout or a crash came from
+    the other runs' load, or a self-test that reads or writes outside its clone, as a file under the
+    temp directory, and meets another run there. A process a self-test left running, which is not
+    ended: one that holds the output open makes the revert crashed, and one that does not is not
+    seen. A self-test whose summary line is worded other than this repository's `OK - self-test` and
     `FAILED - self-test`, which reads as crashed; check.ps1 fails such a self-test among those it
     runs (grado-factorio-tools#297), not one that needs the game, nor one in a sibling. A revert
     across two files, or by a pattern. A self-test that changes a tracked file and puts it back. Of
@@ -178,6 +203,14 @@
     How long each revert's self-test may run before it is killed and reported timed out, in seconds,
     from 1 to 2147483. 600 unless given.
 
+.PARAMETER Parallel
+    Run several reverts at once, no two on one clone at once, as THE PARALLEL RUN says. Not with
+    -Copy.
+
+.PARAMETER ThrottleLimit
+    How many reverts -Parallel runs at once, and so how many clones it makes at most, from 1 to 64.
+    2 unless given. Only with -Parallel.
+
 .PARAMETER SelfTest
     Run the cases that hold the runner to what this header says, on a scratch repository, naming
     each as it runs. Needs git.
@@ -195,6 +228,11 @@
 
 .EXAMPLE
     pwsh -File scripts/revert-run.ps1 -Copy C:/scratch/copy -Conditions scripts/a.ps1 -Base origin/main
+
+.EXAMPLE
+    From the repository's root, three reverts at once, on three clones of its HEAD:
+
+        pwsh -File scripts/revert-run.ps1 -List C:/scratch/reverts.psd1 -Parallel -ThrottleLimit 3
 #>
 
 #Requires -Version 7
@@ -207,6 +245,9 @@ param(
     [Parameter(ParameterSetName = 'Run')] [string] $Base = '',
     # At most int's milliseconds, which WaitForExit takes.
     [Parameter(ParameterSetName = 'Run')] [ValidateRange(1, 2147483)] [int] $TimeoutSeconds = 600,
+    [Parameter(ParameterSetName = 'Run')] [switch] $Parallel,
+    # 0 is not given: 2 under -Parallel, and refused without it.
+    [Parameter(ParameterSetName = 'Run')] [ValidateRange(1, 64)] [int] $ThrottleLimit = 0,
     [Parameter(ParameterSetName = 'SelfTest', Mandatory)] [switch] $SelfTest
 )
 
@@ -551,10 +592,22 @@ function Get-AndChainTop {
     $top
 }
 
+# git's standard output, its error output printed and kept off the error stream, its exit code left
+# in $LASTEXITCODE as the verdict. In a -Parallel runspace a line on the error stream reaches the
+# caller as an error, which ends the whole run, though git exited 0 (a warning, GIT_TRACE). The
+# arguments come as one list, not by $args, which drops a function's first bare -- (#601).
+function Invoke-GitOutput {
+    param([Parameter(Mandatory)] [string[]] $GitArgs)
+    $all = @(git @GitArgs 2>&1)
+    foreach ($line in $all) {
+        if ($line -is [System.Management.Automation.ErrorRecord]) { Write-Host "revert-run: git: $line" } else { $line }
+    }
+}
+
 # What is uncommitted or untracked in the copy, one path to a line, or nothing.
 function Get-DirtyPath {
     param([Parameter(Mandatory)] [string] $Root)
-    $status = @(git -C $Root status --porcelain --untracked-files=all)
+    $status = @(Invoke-GitOutput -GitArgs '-C', $Root, 'status', '--porcelain', '--untracked-files=all')
     if ($LASTEXITCODE) { throw "git status failed in $Root; is it a git working tree?" }
     $status | Where-Object { $_ } | ForEach-Object { $_.Substring(3) }
 }
@@ -607,11 +660,12 @@ function Invoke-BoundedSelfTest {
         TimedOut = -not $inTime; Held = -not $closed; Seconds = $clock.Elapsed.TotalSeconds.ToString('0.0', [cultureinfo]::InvariantCulture) }
 }
 
-# One revert applied, run and restored; returns its row. Throws when the copy is left dirty.
+# One revert applied, run and restored; returns its row, which names a restore that failed.
 function Invoke-Revert {
     param([Parameter(Mandatory)] [string] $Root, [Parameter(Mandatory)] [hashtable] $Revert, [Parameter(Mandatory)] [int] $TimeoutSeconds,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [System.Collections.Generic.HashSet[string]] $Tracked)
-    $row = @{ Name = $Revert.Name; Result = 'refused'; Exit = ''; Summary = '' }
+    # Unrestored: why the file could not be written back, which stops the run whatever git sees.
+    $row = @{ Name = $Revert.Name; Result = 'refused'; Exit = ''; Summary = ''; Unrestored = '' }
     $lines = if ($Revert.ContainsKey('Lines')) { [int] $Revert.Lines } else { 1 }
     $find = [string] $Revert.Find; $replace = [string] $Revert.Replace
     # An empty Find occurs everywhere, and counting it would never end.
@@ -636,7 +690,7 @@ function Invoke-Revert {
     try {
         # One call prints both, the numstat line first, then the stat's (#422). The stat is of the
         # file alone, which on a copy checked clean before each revert is the whole copy's.
-        $diff = @(git -C $Root diff --numstat --stat -- $file)
+        $diff = @(Invoke-GitOutput -GitArgs '-C', $Root, 'diff', '--numstat', '--stat', '--', $file)
         if ($LASTEXITCODE) { throw "git diff --numstat --stat -- $file failed in $Root." }
         $numstat = if ($diff) { "$($diff[0])".Trim() } else { '' }
         $counts = if ($numstat) { @($numstat -split '\s+')[0..1] } else { '0', '0' }
@@ -645,8 +699,8 @@ function Invoke-Revert {
         $added, $removed = $counts | ForEach-Object { [int] $_ }
         if (-not ($added -or $removed)) { $row.Summary = 'the edit changes no line'; return $row }
         if ($added -gt $lines -or $removed -gt $lines) { $row.Summary = "the edit changes $added added and $removed removed lines, more than Lines = $lines"; return $row }
-        Write-Host "revert-run: $($Revert.Name), git -C <copy> diff --stat -- ${file}:"
-        $diff | Select-Object -Skip 1 | ForEach-Object { Write-Host "    $_" }
+        # One Write-Host, one record: under -Parallel another revert's lines cannot come between.
+        Write-Host ((@("revert-run: $($Revert.Name), git -C <copy> diff --stat -- ${file}:") + @($diff | Select-Object -Skip 1 | ForEach-Object { "    $_" })) -join "`n")
         $extra = if ($Revert.ContainsKey('Args')) { @($Revert.Args) } else { @() }
         $ran = Invoke-BoundedSelfTest -Root $Root -SelfTest (Join-Path $Root $Revert.SelfTest) -Arguments $extra -TimeoutSeconds $TimeoutSeconds
         if ($ran.TimedOut) { $row.Result = 'timed out'; $row.Summary = "killed after $($ran.Seconds) s, at the limit of $TimeoutSeconds s" }
@@ -662,7 +716,17 @@ function Invoke-Revert {
     }
     # The bytes read before the edit, written back (#422): on a copy checked clean they are the file
     # as it stood, and the status the run reads after each revert catches one git holds otherwise.
-    finally { [IO.File]::WriteAllBytes($path, $bytes) }
+    # A write that fails is noted on the row, the row given already, so the revert keeps it, and
+    # the run stops after it on Unrestored, not on git's status, which a self-test can blind, as
+    # by marking the file skip-worktree (#601).
+    finally {
+        try { [IO.File]::WriteAllBytes($path, $bytes) }
+        catch {
+            $row.Unrestored = $_.Exception.Message; $row.Summary = "$($row.Summary); $file could not be restored: $($row.Unrestored)"
+            # Printed too: where the try threw before giving the row, no one reads the row.
+            Write-Host "revert-run: $($Revert.Name), $file could not be restored: $($row.Unrestored)"
+        }
+    }
 }
 
 # The rows as a Markdown table, for a review comment.
@@ -673,11 +737,23 @@ function Format-RevertTable {
     foreach ($r in $Rows) { "| $($r.Name) | $($r.Result) | $($r.Exit) | $(($r.Summary -replace '\|', '\|')) |" }
 }
 
-# The run over $ListPath in $Root: the rows, printed as they go and as a table; throws where it
-# cannot run.
-function Invoke-RevertRun {
-    param([Parameter(Mandatory)] [string] $Root, [object[]] $Listed = @(), [string[]] $Defaults = @(), [string[]] $Conditions = @(), [string] $Since = '',
-        [Parameter(Mandatory)] [int] $TimeoutSeconds)
+# A revert's line in the report, as it is printed when its self-test has run.
+function Format-RevertLine {
+    param([Parameter(Mandatory)] [hashtable] $Row)
+    "revert-run: $($Row.Name) -- $($Row.Result)$(if ($Row.Exit) { " (exit $($Row.Exit))" }): $($Row.Summary)"
+}
+
+# The lines of the rows from index $From on, in their order, skipping each missing one: those
+# after a revert that was not run, which waited on its row (#601).
+function Write-RemainingRevertLine {
+    param([Parameter(Mandatory)] [AllowEmptyCollection()] [AllowNull()] [object[]] $Rows, [Parameter(Mandatory)] [int] $From)
+    for ($i = $From; $i -lt $Rows.Count; $i++) { if ($Rows[$i]) { Write-Host (Format-RevertLine -Row $Rows[$i]) } }
+}
+
+# The reverts to run in $Root, the list's then those -Defaults and -Conditions write, and the names
+# git tracks there; throws where the copy is dirty or a script named yields no revert.
+function Get-RevertSet {
+    param([Parameter(Mandatory)] [string] $Root, [object[]] $Listed = @(), [string[]] $Defaults = @(), [string[]] $Conditions = @(), [string] $Since = '')
     $dirty = @(Get-DirtyPath -Root $Root)
     if ($dirty) { throw "the copy $Root has uncommitted changes, so no revert was run: $($dirty -join ', ')" }
     $all = [System.Collections.Generic.List[object]]::new()
@@ -704,13 +780,22 @@ function Invoke-RevertRun {
     $names = @(git -C $Root ls-files)
     if ($LASTEXITCODE) { throw "git ls-files failed in $Root." }
     foreach ($t in $names) { [void] $tracked.Add($t) }
+    @{ All = $all; Tracked = $tracked }
+}
+
+# The reverts run one at a time in $Root: the rows, printed as they go and as a table; throws where
+# the copy is left dirty.
+function Invoke-SerialRevertSet {
+    param([Parameter(Mandatory)] [string] $Root, [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $All,
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [System.Collections.Generic.HashSet[string]] $Tracked, [Parameter(Mandatory)] [int] $TimeoutSeconds)
     Write-Host "revert-run: each self-test run is limited to $TimeoutSeconds s, by -TimeoutSeconds."
     $rows = [System.Collections.Generic.List[object]]::new()
     try {
-        foreach ($r in $all) {
-            $row = Invoke-Revert -Root $Root -Revert $r -TimeoutSeconds $TimeoutSeconds -Tracked $tracked # strict-lists: one
+        foreach ($r in $All) {
+            $row = Invoke-Revert -Root $Root -Revert $r -TimeoutSeconds $TimeoutSeconds -Tracked $Tracked # strict-lists: one
             $rows.Add($row)
-            Write-Host "revert-run: $($row.Name) -- $($row.Result)$(if ($row.Exit) { " (exit $($row.Exit))" }): $($row.Summary)"
+            Write-Host (Format-RevertLine -Row $row)
+            if ($row.Unrestored) { throw "after $($row.Name) the copy could not be restored, so no later revert was run: $($row.Unrestored)" }
             $left = @(Get-DirtyPath -Root $Root)
             if ($left) { throw "after $($row.Name) the copy is left dirty, so no later revert was run: $($left -join ', ')" }
         }
@@ -720,6 +805,71 @@ function Invoke-RevertRun {
         Format-RevertTable -Rows $rows | ForEach-Object { Write-Host $_ }
     }
     $rows
+}
+
+# The reverts run at once, each on whichever of the clones $Roots is free, as many at a time as
+# there are clones (#599): the rows in $All's order, each line printed once those before it are, and
+# a table. A clone left dirty, or a revert that could not be run, stops any further revert from
+# starting on any clone, but for one already past the stop check, and the run then throws, naming
+# each.
+function Invoke-ParallelRevertSet {
+    param([Parameter(Mandatory)] [string[]] $Roots, [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $All,
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [System.Collections.Generic.HashSet[string]] $Tracked, [Parameter(Mandatory)] [int] $TimeoutSeconds)
+    Write-Host "revert-run: each self-test run is limited to $TimeoutSeconds s, by -TimeoutSeconds; -Parallel runs up to $($Roots.Count) at once, on $($Roots.Count) clone(s), no two on one at once."
+    $free = [System.Collections.Concurrent.ConcurrentQueue[string]]::new()
+    foreach ($r in $Roots) { $free.Enqueue($r) }
+    # Why the run stops, one entry per runspace that stopped it, so none overwrites another's.
+    $stops = [System.Collections.Concurrent.ConcurrentQueue[string]]::new()
+    # Every function this script defines, by its text, as a runspace starts with none of them: so a
+    # helper Invoke-Revert comes to call needs no list kept by hand.
+    $defs = @{}
+    foreach ($f in @(Get-ChildItem -Path function: | Where-Object { $_.ScriptBlock.File -eq $PSCommandPath })) { $defs[$f.Name] = $f.ScriptBlock.ToString() }
+    $held = $HELD_SECONDS
+    $rows = [object[]]::new($All.Count)
+    $printed = 0
+    $items = for ($i = 0; $i -lt $All.Count; $i++) { @{ Index = $i; Revert = $All[$i] } }
+    try {
+        $items | ForEach-Object -ThrottleLimit $Roots.Count -Parallel {
+            Set-StrictMode -Version Latest
+            $ErrorActionPreference = 'Stop'
+            foreach ($k in ($using:defs).Keys) { Set-Item -LiteralPath "function:$k" -Value ([scriptblock]::Create(($using:defs)[$k])) }
+            $HELD_SECONDS = $using:held
+            $stops = $using:stops
+            $item = $_
+            # A clone left dirty starts no further revert, on any clone. A stop recorded between
+            # this check and the dequeue below is not seen: that revert takes a clean clone, runs.
+            if ($stops.Count) { return }
+            $root = $null
+            # As many run at once as there are clones, and each puts its clone back before it ends.
+            if (-not ($using:free).TryDequeue([ref] $root)) { $stops.Enqueue('no clone was free for a revert, so no later revert was run'); return }
+            $row = $null
+            try {
+                $row = Invoke-Revert -Root $root -Revert $item.Revert -TimeoutSeconds $using:TimeoutSeconds -Tracked $using:Tracked # strict-lists: one
+                # The row first, so a revert that ran keeps it where the check below throws.
+                @{ Index = $item.Index; Row = $row }
+                if ($row.Unrestored) { $stops.Enqueue("after $($row.Name) the clone $root could not be restored, so no further revert was admitted: $($row.Unrestored)"); return }
+                $left = @(Get-DirtyPath -Root $root)
+                if ($left) { $stops.Enqueue("after $($row.Name) the clone $root is left dirty, so no further revert was admitted: $($left -join ', ')") }
+                else { ($using:free).Enqueue($root) }
+            }
+            catch {
+                $why = if ($row) { "after $($row.Name) the clone $root could not be checked clean" } else { "$($item.Revert.Name) could not be run on the clone $root" }
+                $stops.Enqueue("$why, so no further revert was admitted: $($_.Exception.Message)")
+            }
+        } | ForEach-Object {
+            $row = $_.Row
+            if ($row.Result -eq 'timed out') { $row.Summary += '; under -Parallel, so the other runs'' load may have caused it: rerun it alone' }
+            $rows[$_.Index] = $row
+            while ($printed -lt $rows.Count -and $rows[$printed]) { Write-Host (Format-RevertLine -Row $rows[$printed]); $printed++ }
+        }
+    }
+    finally {
+        Write-RemainingRevertLine -Rows $rows -From $printed
+        Write-Host ''
+        Format-RevertTable -Rows @($rows | Where-Object { $_ }) | ForEach-Object { Write-Host $_ }
+    }
+    if ($stops.Count) { throw (@($stops) -join '; ') }
+    @($rows | Where-Object { $_ })
 }
 
 # The reverts of the list at $ListPath, each checked for the fields a revert needs; throws where
@@ -740,12 +890,13 @@ function Read-RevertList {
 # in a new folder under $Parent, detached at that commit. It says the clone's path and the commit,
 # and what of the caller's tree is not in it; returns the clone's path, and throws where $From is
 # in no repository or the clone fails. git rev-parse prints nothing where it fails, so an empty
-# answer is the test of each.
+# answer is the test of each. With $Commit, a further clone for -Parallel (#599): of that commit,
+# not of HEAD, which may have moved since the first, and with the caller's tree not named again.
 function New-HeadClone {
-    param([Parameter(Mandatory)] [string] $From, [Parameter(Mandatory)] [string] $Parent)
+    param([Parameter(Mandatory)] [string] $From, [Parameter(Mandatory)] [string] $Parent, [string] $Commit = '')
     $top = "$(git -C $From rev-parse --show-toplevel 2>$null)".Trim()
     if (-not $top) { throw "no -Copy was given, and none could be made: $From is not in a git repository." }
-    $head = "$(git -C $top rev-parse --verify --quiet 'HEAD^{commit}' 2>$null)".Trim()
+    $head = if ($Commit) { $Commit } else { "$(git -C $top rev-parse --verify --quiet 'HEAD^{commit}' 2>$null)".Trim() }
     if (-not $head) { throw "no -Copy was given, and none could be made: $top has no commit at HEAD." }
     $clone = Join-Path $Parent "revert-run-copy-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     # A clone takes a detached HEAD's commit as well as the branches, so HEAD is checked out by SHA.
@@ -754,6 +905,7 @@ function New-HeadClone {
         $said = & git @step 2>&1
         if ($LASTEXITCODE) { throw "no -Copy was given, and none could be made: git $($step -join ' ') failed: $($said -join ' ')" }
     }
+    if ($Commit) { Write-Host "revert-run: -Parallel: cloned $head again, from $top, into $clone."; return $clone }
     Write-Host "revert-run: no -Copy given: cloned HEAD of $top, $head, into $clone."
     $left = @(Get-DirtyPath -Root $top)
     if ($left) { Write-Host "revert-run: what is uncommitted or untracked in $top is not in the clone: $($left -join ', ')." }
@@ -762,27 +914,43 @@ function New-HeadClone {
 
 # The run as the command line gives it, its summary line printed: returns the exit code, 1 where
 # the run throws, else 0. The self-test calls it in its own process (#422). With no $Copy, the run
-# is on a clone of $From's HEAD under $CloneParent, kept and named again at the end (#467).
+# is on a clone of $From's HEAD under $CloneParent, kept and named again at the end (#467); with
+# $Parallel, on as many clones of its commit as $ThrottleLimit runs at once (#599).
+$DEFAULT_THROTTLE = 2
 function Invoke-Main {
     param([string] $Copy = '', [string] $List = '', [string[]] $Defaults = @(), [string[]] $Conditions = @(), [string] $Base = '',
-        [Parameter(Mandatory)] [int] $TimeoutSeconds, [string] $From = (Get-Location).Path, [string] $CloneParent = [IO.Path]::GetTempPath())
-    $clone = ''
+        [Parameter(Mandatory)] [int] $TimeoutSeconds, [switch] $Parallel, [int] $ThrottleLimit = 0,
+        [string] $From = (Get-Location).Path, [string] $CloneParent = [IO.Path]::GetTempPath())
+    $clones = [System.Collections.Generic.List[string]]::new()
+    # The clones made, named where the run ends, one or several.
+    $kept = { if ($clones.Count -eq 1) { Write-Host "revert-run: the clone is kept at $($clones[0])." }
+        elseif ($clones.Count) { Write-Host "revert-run: the clones are kept at $($clones -join ', ')." } }
     try {
         # What can be read without the copy is read first, so a run that fails on it makes no clone.
         if (-not $List -and -not $Defaults -and -not $Conditions) { throw 'give -List, -Defaults, -Conditions or more than one, so there is a revert to run.' }
         if ($Base -and -not $Conditions) { throw '-Base limits -Conditions, which is not given.' }
+        if ($Parallel -and $Copy) { throw '-Parallel makes a clone of its own for each revert it runs at once, so it takes no -Copy: give one or the other.' }
+        if ($ThrottleLimit -and -not $Parallel) { throw '-ThrottleLimit caps -Parallel, which is not given.' }
         $listed = if ($List) { @(Read-RevertList -ListPath $List) } else { @() }
-        $root = if ($Copy) { (Resolve-Path -LiteralPath $Copy).Path } else { ($clone = New-HeadClone -From $From -Parent $CloneParent) }
-        $rows = @(Invoke-RevertRun -Root $root -Listed $listed -Defaults $Defaults -Conditions $Conditions -Since $Base -TimeoutSeconds $TimeoutSeconds)
+        if ($Copy) { $root = (Resolve-Path -LiteralPath $Copy).Path }
+        else { $root = New-HeadClone -From $From -Parent $CloneParent; $clones.Add($root) }
+        $set = Get-RevertSet -Root $root -Listed $listed -Defaults $Defaults -Conditions $Conditions -Since $Base
+        if ($Parallel) {
+            $cap = if ($ThrottleLimit) { $ThrottleLimit } else { $DEFAULT_THROTTLE }
+            $commit = "$(git -C $root rev-parse HEAD)".Trim()
+            while ($clones.Count -lt [Math]::Min($cap, $set.All.Count)) { $clones.Add((New-HeadClone -From $From -Parent $CloneParent -Commit $commit)) }
+            $rows = @(Invoke-ParallelRevertSet -Roots $clones.ToArray() -All $set.All -Tracked $set.Tracked -TimeoutSeconds $TimeoutSeconds)
+        }
+        else { $rows = @(Invoke-SerialRevertSet -Root $root -All $set.All -Tracked $set.Tracked -TimeoutSeconds $TimeoutSeconds) }
     }
     catch {
         Write-Host "FAILED - revert-run: $($_.Exception.Message)"
-        if ($clone) { Write-Host "revert-run: the clone is kept at $clone." }
+        & $kept
         return 1
     }
     $counts = ($rows | ForEach-Object { $_.Result } | Group-Object | Sort-Object Name | ForEach-Object { "$($_.Count) $($_.Name)" }) -join ', '
     Write-Host "OK - revert-run: $($rows.Count) revert(s) run or refused: $counts."
-    if ($clone) { Write-Host "revert-run: the clone is kept at $clone." }
+    & $kept
     0
 }
 
@@ -796,12 +964,28 @@ function Invoke-SelfTest {
     # waiting on a child of its own, or passes leaving a child running that holds its output open;
     # each child's process id goes to -PidFile.
     $stub = @(
-        'param([switch] $SelfTest, [string] $Mode, [string] $PidFile)'
+        'param([switch] $SelfTest, [string] $Mode, [string] $PidFile, [int] $Wait, [string] $Started, [string] $Await)'
         "`$a = 'alpha'"
         "`$b = 'beta'"
         "`$c = 'gamma'"
+        # For -Parallel (#599): -Wait sleeps first; -Mode order then writes the seconds slept to
+        # -PidFile, in the order the runs end; -Mode one fails where its copy holds neither the b
+        # line nor the c line as committed, as one would that another revert had edited too.
+        'if ($Wait) { Start-Sleep -Seconds $Wait }'
+        # -Started writes a file as the self-test starts, and -Await waits up to 60 s for one: a
+        # revert goes on only once another has started (#601).
+        "if (`$Started) { Set-Content -LiteralPath `$Started -Value x }"
+        "if (`$Await) { `$until = (Get-Date).AddSeconds(60); while (-not (Test-Path -LiteralPath `$Await) -and (Get-Date) -lt `$until) { Start-Sleep -Milliseconds 100 } }"
+        "if (`$Mode -eq 'order') { Add-Content -LiteralPath `$PidFile -Value `$Wait }"
+        "if (`$Mode -eq 'one') { `$t = [IO.File]::ReadAllText(`$PSCommandPath); `$q = [char] 39; if (-not (`$t.Contains('`$b = ' + `$q + 'beta' + `$q) -or `$t.Contains('`$c = ' + `$q + 'gamma' + `$q))) { Write-Host 'FAILED - self-test: another revert''s edit is in this copy.'; exit 1 } }"
         "if (`$Mode -eq 'throw') { throw 'boom before the summary' }"
         "if (`$Mode -eq 'dirty') { Set-Content -LiteralPath (Join-Path `$PSScriptRoot 'left.txt') -Value x }"
+        # A HEAD git cannot read, so the clean check after the run throws (#601).
+        "if (`$Mode -eq 'unrepo') { Set-Content -LiteralPath (Join-Path `$PSScriptRoot '.git/HEAD') -Value 'no ref' }"
+        # A folder in the stub's place: the run's restore of it throws after the self-test (#601).
+        "if (`$Mode -eq 'block') { Remove-Item -LiteralPath `$PSCommandPath; New-Item -ItemType Directory -Path `$PSCommandPath | Out-Null }"
+        # As block, the stub first marked skip-worktree, so git's status reads it clean (#601).
+        "if (`$Mode -eq 'hide') { git -C `$PSScriptRoot update-index --skip-worktree stub.ps1; Remove-Item -LiteralPath `$PSCommandPath; New-Item -ItemType Directory -Path `$PSCommandPath | Out-Null }"
         # -NoNewWindow hands the child this pwsh's pipes, so it holds them as long as it runs.
         "if (`$Mode -in 'sleep', 'linger') { `$s = Start-Process ([Environment]::ProcessPath) -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 300' -NoNewWindow -PassThru; Set-Content -LiteralPath `$PidFile -Value `$s.Id }"
         "if (`$Mode -eq 'sleep') { `$s.WaitForExit() }"
@@ -900,10 +1084,12 @@ function Invoke-SelfTest {
     # The run in this process, as the command line makes it, with what it printed and the exit
     # code it would end with (#422). The cases about the command line itself, a list that arrives
     # through pwsh -File as one string, each exit code pwsh ends with, and a run bounded from
-    # outside, start a pwsh of their own.
+    # outside, start a pwsh of their own. 600 s unless the case gives -TimeoutSeconds.
     $main = { param([hashtable] $given)
         $said = [System.Collections.Generic.List[string]]::new(); $code = $null
-        foreach ($o in @(Invoke-Main @given -TimeoutSeconds 600 6>&1)) {
+        $with = @{ TimeoutSeconds = 600 }
+        foreach ($k in $given.Keys) { $with[$k] = $given[$k] }
+        foreach ($o in @(Invoke-Main @with 6>&1)) {
             if ($o -is [System.Management.Automation.InformationRecord]) { $said.Add("$o") } else { $code = $o }
         }
         @{ Code = $code; Text = ($said -join "`n") + "`n" } }
@@ -1496,6 +1682,215 @@ function Invoke-SelfTest {
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
             $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: no -Copy was given, and none could be made: .*nowhere is not in a git repository' -and
                 $got.Text -notmatch '(?m)^revert-run: R -- ' -and -not @(Get-ChildItem -LiteralPath $nowhere -Force) -and (& $same) } }
+        @{ Name = 'with -Parallel, reverts that end out of order run at once, each on a clone of the same commit, and their lines and table are in the list''s order (#599)'; Test = {
+            $order = Join-Path $temp 'order.txt'
+            $entry = { param([string] $name, [int] $wait, [string] $find, [string] $replace)
+                (& $one $find $replace "; Args = @('-Mode', 'order', '-PidFile', '$order', '-Wait', '$wait')") -replace "Name = 'R'", "Name = '$name'" }
+            $p = & $list 'parallel-order' ("@{ Reverts = @( $(& $entry 'P1' 6 "`$a = ''alpha''" "`$a = ''other''"), " +
+                "$(& $entry 'P2' 0 "`$b = ''beta''" "`$b = ''other''"), $(& $entry 'P3' 3 "`$c = ''gamma''" "`$c = ''other''") ) }")
+            $head = "$(& $git rev-parse HEAD)".Trim()
+            Push-Location -LiteralPath $repo
+            try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true; ThrottleLimit = 3 } } finally { Pop-Location }
+            Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
+            # The seconds each slept, in the order they ended: run at once, ended out of order.
+            $ended = @(Get-Content -LiteralPath $order) -join ','
+            $lines = @([regex]::Matches($got.Text, '(?m)^revert-run: (P\d) -- ') | ForEach-Object { $_.Groups[1].Value }) -join ','
+            $table = @([regex]::Matches($got.Text, '(?m)^\| (P\d) \| ') | ForEach-Object { $_.Groups[1].Value }) -join ','
+            $got.Code -eq 0 -and $ended -ceq '0,3,6' -and $lines -ceq 'P1,P2,P3' -and $table -ceq 'P1,P2,P3' -and
+                $got.Text -match '(?m)^revert-run: each self-test run is limited to 600 s, by -TimeoutSeconds; -Parallel runs up to 3 at once, on 3 clone\(s\), no two on one at once\.' -and
+                $got.Text -match "(?m)^revert-run: no -Copy given: cloned HEAD of .+, $head, into " -and
+                @([regex]::Matches($got.Text, "(?m)^revert-run: -Parallel: cloned $head again, from .+, into ")).Count -eq 2 -and
+                $got.Text -match '(?m)^revert-run: P1 -- fails \(exit 1\)' -and $got.Text -match '(?m)^revert-run: P3 -- passes \(exit 0\)' -and
+                $got.Text -match '(?m)^OK - revert-run: 3 revert\(s\) run or refused: 1 fails, 2 passes\.' -and
+                $got.Text -match '(?m)^revert-run: the clones are kept at [^,]+, [^,]+, [^,]+\.\r?$' -and (& $same) } }
+        @{ Name = 'with -Parallel and no -ThrottleLimit, the cap is 2, below the reverts'' count it makes 2 clones, and a revert run on a clone another left sees only its own edit (#599)'; Test = {
+            $entry = { param([string] $name, [string] $find, [string] $replace, [string] $more)
+                (& $one $find $replace $more) -replace "Name = 'R'", "Name = '$name'" }
+            $p = & $list 'parallel-own' ("@{ Reverts = @( $(& $entry 'Q1' "`$b = ''beta''" "`$b = ''other''" "; Args = @('-Mode', 'one', '-Wait', '5')"), " +
+                "$(& $entry 'Q2' "`$c = ''gamma''" "`$c = ''other''" "; Args = @('-Mode', 'one', '-Wait', '5')"), $(& $entry 'Q3' "`$b = ''beta''" "`$b = ''again''" "; Args = @('-Mode', 'one')") ) }")
+            Push-Location -LiteralPath $repo
+            try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true } } finally { Pop-Location }
+            Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
+            $got.Code -eq 0 -and @([regex]::Matches($got.Text, '(?m)^revert-run: -Parallel: cloned [0-9a-f]{40} again')).Count -eq 1 -and
+                $got.Text -match 'runs up to 2 at once' -and $got.Text -match '(?m)^OK - revert-run: 3 revert\(s\) run or refused: 3 passes\.' -and
+                $got.Text -match '(?m)^revert-run: the clones are kept at [^,]+, [^,]+\.\r?$' -and (& $same) } }
+        @{ Name = 'with -Parallel, a timed-out revert says the other runs'' load may have caused it, and a cap above the reverts'' count makes a clone per revert only (#599)'; Test = {
+            $p = & $list 'parallel-timeout' "@{ Reverts = @( $(& $one "`$b = ''beta''" "`$b = ''other''" "; Args = @('-Wait', '60')"), $((& $one "`$a = ''alpha''" "`$a = ''other''") -replace "Name = 'R'", "Name = 'S'") ) }"
+            Push-Location -LiteralPath $repo
+            # The limit bounds S too, which must start pwsh and fail within it on a loaded machine:
+            # 20 s, as #474 gave the serial timeout case, still well under R's 60.
+            try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true; ThrottleLimit = 4; TimeoutSeconds = 20 } } finally { Pop-Location }
+            Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
+            $got.Code -eq 0 -and $got.Text -match '(?m)^revert-run: R -- timed out: killed after \d+\.\d s, at the limit of 20 s; under -Parallel, so the other runs'' load may have caused it: rerun it alone\r?$' -and
+                $got.Text -match '(?m)^\| R \| timed out \|  \| killed after .+; under -Parallel' -and $got.Text -match '(?m)^revert-run: S -- fails \(exit 1\)' -and
+                $got.Text -match 'runs up to 2 at once' -and @([regex]::Matches($got.Text, '(?m)^revert-run: -Parallel: cloned [0-9a-f]{40} again')).Count -eq 1 -and (& $same) } }
+        @{ Name = 'with -Parallel, a clone left dirty starts no further revert, which does not even look for a clone, and the run fails, exit 1, naming it alone, with the reverts run in its table (#599)'; Test = {
+            $p = & $list 'parallel-dirty' ("@{ Reverts = @( $(& $one "`$b = ''beta''" "`$b = ''other''" "; Args = @('-Mode', 'dirty')"), " +
+                "$((& $one "`$a = ''alpha''" "`$a = ''other''") -replace "Name = 'R'", "Name = 'T'") ) }")
+            Push-Location -LiteralPath $repo
+            try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true; ThrottleLimit = 1 } } finally { Pop-Location }
+            Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
+            # The failure ends at what R left: a T that sought a clone would add that none was free.
+            $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: after R the clone .+ is left dirty, so no further revert was admitted: left\.txt\r?$' -and
+                $got.Text -match '(?m)^\| R \| passes \|' -and $got.Text -notmatch '(?m)^revert-run: T -- ' -and $got.Text -notmatch '(?m)^\| T \|' -and
+                $got.Text -match '(?m)^revert-run: the clone is kept at ' -and (& $same) } }
+        @{ Name = 'with -Parallel, two clones left dirty at once are each named (#599)'; Test = {
+            $p = & $list 'parallel-two-dirty' ("@{ Reverts = @( $(& $one "`$b = ''beta''" "`$b = ''other''" "; Args = @('-Mode', 'dirty', '-Wait', '2')"), " +
+                "$((& $one "`$c = ''gamma''" "`$c = ''other''" "; Args = @('-Mode', 'dirty', '-Wait', '2')") -replace "Name = 'R'", "Name = 'U'") ) }")
+            Push-Location -LiteralPath $repo
+            try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true } } finally { Pop-Location }
+            Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
+            $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: .*after R the clone .+ is left dirty, so no further revert was admitted: left\.txt' -and
+                $got.Text -match '(?m)^FAILED - revert-run: .*after U the clone .+ is left dirty, so no further revert was admitted: left\.txt' -and (& $same) } }
+        @{ Name = 'with -Parallel, a revert whose file cannot be restored after its self-test ran keeps its line and row, naming the restore, and its clone left dirty stops the run, exit 1, while the revert after it, already running, still has its line and row (#601)'; Test = {
+            # W waits for X's self-test to start, so X has read no stop and taken the other clone
+            # before W's restore fails.
+            $mark = Join-Path $temp 'x-started.txt'
+            $p = & $list 'parallel-throw' ("@{ Reverts = @( $((& $one "`$b = ''beta''" "`$b = ''other''" "; Args = @('-Mode', 'block', '-Await', '$mark')") -replace "Name = 'R'", "Name = 'W'"), " +
+                "$((& $one "`$a = ''alpha''" "`$a = ''other''" "; Args = @('-Started', '$mark')") -replace "Name = 'R'", "Name = 'X'") ) }")
+            Push-Location -LiteralPath $repo
+            try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true } } finally { Pop-Location }
+            Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
+            $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: after W the clone .+ could not be restored, so no further revert was admitted: ' -and
+                $got.Text -match '(?m)^revert-run: W -- passes \(exit 0\): OK - self-test passed: all 1 cases\.; stub\.ps1 could not be restored: ' -and
+                $got.Text -match '(?m)^\| W \| passes \| 0 \| .*stub\.ps1 could not be restored: ' -and
+                $got.Text -match '(?m)^revert-run: X -- fails \(exit 1\)' -and $got.Text -match '(?m)^\| X \| fails \|' -and (& $same) } }
+        @{ Name = 'one at a time, a revert whose file cannot be restored keeps its line and row, naming the restore, and the copy left dirty stops the run, exit 1 (#601)'; Test = {
+            $p = & $list 'serial-block' ("@{ Reverts = @( $((& $one "`$b = ''beta''" "`$b = ''other''" "; Args = @('-Mode', 'block')") -replace "Name = 'R'", "Name = 'W'"), " +
+                "$((& $one "`$a = ''alpha''" "`$a = ''other''") -replace "Name = 'R'", "Name = 'X'") ) }")
+            Push-Location -LiteralPath $repo
+            try { $got = & $main @{ List = $p; CloneParent = $temp } } finally { Pop-Location }
+            Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
+            $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: after W the copy could not be restored, so no later revert was run: ' -and
+                $got.Text -match '(?m)^revert-run: W -- passes \(exit 0\): .*; stub\.ps1 could not be restored: ' -and
+                $got.Text -match '(?m)^\| W \| passes \| 0 \| .*stub\.ps1 could not be restored: ' -and $got.Text -notmatch '(?m)^revert-run: X -- ' -and (& $same) } }
+        @{ Name = 'a restore that fails stops the run, exit 1, though git''s status reads the copy clean, as with the file marked skip-worktree, one at a time and with -Parallel on one clone (#601)'; Test = {
+            $p = & $list 'hide-restore' ("@{ Reverts = @( $((& $one "`$b = ''beta''" "`$b = ''other''" "; Args = @('-Mode', 'hide')") -replace "Name = 'R'", "Name = 'W'"), " +
+                "$((& $one "`$a = ''alpha''" "`$a = ''other''") -replace "Name = 'R'", "Name = 'X'") ) }")
+            Push-Location -LiteralPath $repo
+            try {
+                $serial = & $main @{ List = $p; CloneParent = $temp }
+                $parallel = & $main @{ List = $p; CloneParent = $temp; Parallel = $true; ThrottleLimit = 1 }
+            }
+            finally { Pop-Location }
+            foreach ($r in $serial, $parallel) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+            # Each kept clone reads clean to git, so the stop came from the failed restore alone.
+            $clean = foreach ($r in $serial, $parallel) {
+                $kept = if ($r.Text -match '(?m)^revert-run: the clone is kept at (.+)\.\r?$') { $Matches[1] } else { '' }
+                $kept -and (Test-Path -LiteralPath $kept) -and -not @(Get-DirtyPath -Root $kept)
+            }
+            @($clean) -notcontains $false -and @($clean).Count -eq 2 -and
+                $serial.Code -eq 1 -and $serial.Text -match '(?m)^FAILED - revert-run: after W the copy could not be restored, so no later revert was run: ' -and
+                $parallel.Code -eq 1 -and $parallel.Text -match '(?m)^FAILED - revert-run: after W the clone .+ could not be restored, so no further revert was admitted: ' -and
+                "$($serial.Text)$($parallel.Text)" -notmatch '(?m)^revert-run: X -- ' -and (& $same) } }
+        @{ Name = 'with -Parallel, a revert that throws before its self-test runs, as one whose Lines is no number, stops the run, exit 1, naming it and its clone, with no line for it (#601)'; Test = {
+            $p = & $list 'parallel-no-number' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''" "; Lines = 'many'") ) }"
+            Push-Location -LiteralPath $repo
+            try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true } } finally { Pop-Location }
+            Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
+            $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: R could not be run on the clone .+, so no further revert was admitted: ' -and
+                $got.Text -notmatch '(?m)^revert-run: R -- ' -and (& $same) } }
+        @{ Name = 'with -Parallel, a clone that cannot be checked clean after its revert ran stops the run, exit 1, naming the clone, and the revert keeps its line and row (#601)'; Test = {
+            $p = & $list 'parallel-unrepo' "@{ Reverts = @( $((& $one "`$b = ''beta''" "`$b = ''other''" "; Args = @('-Mode', 'unrepo')") -replace "Name = 'R'", "Name = 'Y'") ) }"
+            # git looks no higher than $temp, so a repository above the temp directory is not
+            # checked in the broken clone's place.
+            $was = $env:GIT_CEILING_DIRECTORIES; $env:GIT_CEILING_DIRECTORIES = $temp
+            Push-Location -LiteralPath $repo
+            try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true } } finally { Pop-Location; $env:GIT_CEILING_DIRECTORIES = $was }
+            Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
+            $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: after Y the clone .+ could not be checked clean, so no further revert was admitted: ' -and
+                $got.Text -match '(?m)^revert-run: Y -- passes \(exit 0\)' -and $got.Text -match '(?m)^\| Y \| passes \|' -and (& $same) } }
+        @{ Name = 'a revert''s diff --stat heading and its stat lines are one record, so under -Parallel another revert''s lines cannot come between them (#601)'; Test = {
+            # Invoke-Revert's own records are read: the interleaving they prevent hangs on timing.
+            $tracked = [System.Collections.Generic.HashSet[string]]::new([string[]] @('stub.ps1'))
+            $z = @{ Name = 'Z'; File = 'stub.ps1'; Find = "`$b = 'beta'"; Replace = "`$b = 'other'"; SelfTest = 'stub.ps1' }
+            $recs = @(Invoke-Revert -Root $repo -Revert $z -TimeoutSeconds 600 -Tracked $tracked 6>&1 |
+                Where-Object { $_ -is [System.Management.Automation.InformationRecord] } | ForEach-Object { "$_" })
+            foreach ($r in $recs) { Write-Host ($r -replace '(?m)^', '    ') }
+            $block = @($recs | Where-Object { $_ -like 'revert-run: Z, git -C <copy> diff --stat -- stub.ps1:*' })
+            $block.Count -eq 1 -and $block[0] -match '\n\s+stub\.ps1 \| 2 \+-' -and (& $same) } }
+        @{ Name = 'a branch named as the reverted file leaves git diff reading the name as a path, by its --, so the revert runs (#601)'; Test = {
+            $tracked = [System.Collections.Generic.HashSet[string]]::new([string[]] @('stub.ps1'))
+            $z = @{ Name = 'Z'; File = 'stub.ps1'; Find = "`$b = 'beta'"; Replace = "`$b = 'other'"; SelfTest = 'stub.ps1' }
+            & $git branch stub.ps1
+            try {
+                $row = Invoke-Revert -Root $repo -Revert $z -TimeoutSeconds 600 -Tracked $tracked # strict-lists: one
+            }
+            finally { & $git branch -D stub.ps1 | Out-Null }
+            Write-Host "    $($row.Name): $($row.Result), $($row.Summary)"
+            $row.Result -eq 'passes' -and (& $same) } }
+        @{ Name = 'with -Parallel, the lines after a revert that was not run are printed at the end, in their order, the missing row skipped, from where the printing stopped (#601)'; Test = {
+            # Held in-process: in a run, which revert misses its row before another finishes hangs
+            # on timing.
+            $r = { param($n) @{ Name = $n; Result = 'fails'; Exit = '1'; Summary = 'FAILED - self-test' } }
+            $rows = [object[]] @((& $r 'A'), $null, (& $r 'C'), (& $r 'D'))
+            $said = @(Write-RemainingRevertLine -Rows $rows -From 1 6>&1 | ForEach-Object { "$_" })
+            $none = @(Write-RemainingRevertLine -Rows ([object[]] @($null)) -From 0 6>&1)
+            foreach ($l in $said) { Write-Host "    $l" }
+            $said.Count -eq 2 -and $said[0] -ceq 'revert-run: C -- fails (exit 1): FAILED - self-test' -and
+                $said[1] -ceq 'revert-run: D -- fails (exit 1): FAILED - self-test' -and $none.Count -eq 0 -and (& $same) } }
+        @{ Name = 'a revert that throws before its row, as where git diff fails, and whose restore then fails too still prints the restore''s failure (#601)'; Test = {
+            $tracked = [System.Collections.Generic.HashSet[string]]::new([string[]] @('stub.ps1'))
+            $z = @{ Name = 'Z'; File = 'stub.ps1'; Find = "`$b = 'beta'"; Replace = "`$b = 'other'"; SelfTest = 'stub.ps1' }
+            # A git function, seen by Invoke-Revert in this scope alone: it makes the file read-only
+            # and fails, so the diff throws and the restore cannot write.
+            $out = @(& {
+                    function git { (Get-Item -LiteralPath $stubPath).IsReadOnly = $true; $global:LASTEXITCODE = 1 }
+                    try { Invoke-Revert -Root $repo -Revert $z -TimeoutSeconds 600 -Tracked $tracked 6>&1 } catch { "threw: $($_.Exception.Message)" }
+                })
+            (Get-Item -LiteralPath $stubPath).IsReadOnly = $false
+            & $git checkout -q -- stub.ps1
+            $recs = @($out | Where-Object { $_ -is [System.Management.Automation.InformationRecord] } | ForEach-Object { "$_" })
+            $threw = @($out | Where-Object { $_ -is [string] -and $_ -like 'threw: *' })
+            foreach ($r in $recs + $threw) { Write-Host "    $r" }
+            $threw.Count -eq 1 -and $threw[0] -like 'threw: git diff --numstat --stat -- stub.ps1 failed*' -and
+                @($recs | Where-Object { $_ -like 'revert-run: Z, stub.ps1 could not be restored: *' }).Count -eq 1 -and (& $same) } }
+        @{ Name = 'with -Parallel, git writing to its error output, as GIT_TRACE makes it on every call, and exiting 0 is no failure: the run reports the revert (#601)'; Test = {
+            $p = & $list 'parallel-git-stderr' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
+            $was = $env:GIT_TRACE
+            Push-Location -LiteralPath $repo
+            try { $env:GIT_TRACE = '1'; $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true } } finally { Pop-Location; $env:GIT_TRACE = $was }
+            Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
+            $got.Code -eq 0 -and $got.Text -match '(?m)^revert-run: R -- fails \(exit 1\)' -and $got.Text -match '(?m)^revert-run: git: ' -and
+                $got.Text -match '(?m)^OK - revert-run: 1 revert\(s\) run or refused: 1 fails\.' -and (& $same) } }
+        @{ Name = 'run as a command, -Parallel -ThrottleLimit 1, a cap other than the default, reaches the run, two reverts on one clone, and -ThrottleLimit 0 and 65 are refused before any clone is made (#601)'; Test = {
+            # The clone goes to the temp directory, as -CloneParent is no parameter: removed after.
+            $p = & $list 'command-parallel' ("@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''"), " +
+                "$((& $one "`$c = ''gamma''" "`$c = ''other''") -replace "Name = 'R'", "Name = 'V'") ) }")
+            $got = & pwsh -NoProfile -WorkingDirectory $repo -File $PSCommandPath -List $p -Parallel -ThrottleLimit 1 2>&1 | Out-String; $code = $LASTEXITCODE
+            Write-Host ($got.TrimEnd() -replace '(?m)^', '    ')
+            # One clone, its path read whole, whatever it holds, as a ', ' (#601).
+            $made = @(if ($got -match '(?m)^revert-run: the clone is kept at (.+)\.\r?$') { $Matches[1] })
+            # A path read from output is removed only where it is a clone's: a folder named as
+            # New-HeadClone names one, directly in the temp directory.
+            $tempDir = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\', '/')
+            $ours = @($made | Where-Object {
+                    (Split-Path -Leaf $_) -match '^revert-run-copy-[0-9a-f]{8}$' -and
+                    [IO.Path]::GetFullPath((Split-Path -Parent $_)).TrimEnd('\', '/') -eq $tempDir -and (Test-Path -LiteralPath $_ -PathType Container) })
+            foreach ($c in $ours) { Remove-Item -LiteralPath $c -Recurse -Force }
+            $refused = foreach ($cap in '0', '65') {
+                $said = & pwsh -NoProfile -WorkingDirectory $repo -File $PSCommandPath -List $p -Parallel -ThrottleLimit $cap 2>&1 | Out-String
+                Write-Host ($said.TrimEnd() -replace '(?m)^', '    ')
+                $LASTEXITCODE -ne 0 -and $said -match 'ThrottleLimit' -and $said -notmatch 'cloned'
+            }
+            $code -eq 0 -and $made.Count -eq 1 -and $ours.Count -eq 1 -and
+                $got -match '(?m)^revert-run: each self-test run is limited to 600 s, by -TimeoutSeconds; -Parallel runs up to 1 at once, on 1 clone\(s\), no two on one at once\.' -and
+                $got -match '(?m)^revert-run: R -- fails \(exit 1\)' -and $got -match '(?m)^revert-run: V -- passes \(exit 0\)' -and
+                @($refused) -notcontains $false -and @($refused).Count -eq 2 -and (& $same) } }
+        @{ Name = '-Parallel with -Copy, and -ThrottleLimit without -Parallel, each fail, exit 1, before any clone is made or revert run (#599)'; Test = {
+            $parent = Join-Path $temp 'no-parallel-clone'
+            New-Item -ItemType Directory -Path $parent | Out-Null
+            $p = & $list 'parallel-refused' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
+            Push-Location -LiteralPath $repo
+            try {
+                $copy = & $main @{ Copy = $repo; List = $p; Parallel = $true; CloneParent = $parent }
+                $cap = & $main @{ List = $p; ThrottleLimit = 2; CloneParent = $parent }
+            }
+            finally { Pop-Location }
+            foreach ($r in $copy, $cap) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+            $copy.Code -eq 1 -and $copy.Text -match '(?m)^FAILED - revert-run: -Parallel makes a clone of its own for each revert it runs at once, so it takes no -Copy' -and
+                $cap.Code -eq 1 -and $cap.Text -match '(?m)^FAILED - revert-run: -ThrottleLimit caps -Parallel, which is not given\.' -and
+                "$($copy.Text)$($cap.Text)" -notmatch '(?m)^revert-run: R -- ' -and -not @(Get-ChildItem -LiteralPath $parent -Force) -and (& $same) } }
         @{ Name = 'a Find with a line break matches a CRLF file, and one from a CRLF list an LF file, a file with a byte-order mark keeps it, a file git would write back with other line ends is restored as it stood (#422), and a list it cannot read, or one with no Reverts, an empty Reverts, a revert that is not a hashtable or a field missing, fails'; Test = {
             $crlf = Join-Path $temp 'crlf'
             New-Item -ItemType Directory -Path $crlf | Out-Null
@@ -1552,4 +1947,4 @@ function Invoke-SelfTest {
 
 if ($SelfTest) { Invoke-SelfTest }
 
-exit (Invoke-Main -Copy $Copy -List $List -Defaults $Defaults -Conditions $Conditions -Base $Base -TimeoutSeconds $TimeoutSeconds)
+exit (Invoke-Main -Copy $Copy -List $List -Defaults $Defaults -Conditions $Conditions -Base $Base -TimeoutSeconds $TimeoutSeconds -Parallel:$Parallel -ThrottleLimit $ThrottleLimit)
