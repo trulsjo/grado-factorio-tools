@@ -273,8 +273,9 @@ exit 0
             & $refusedByPath @(@('no-name', 'has no "name" key, which the game requires'),
                 @('cut-off.zip', 'cut-off-zipped/info.json in ', 'is not JSON: ')) } }
         @{ Name = 'Invoke-Factorio writes a config whose first line is ; version=13, then its [path] section, without starting the game (#603)'; Test = {
-            # pwsh stands in for the game: it refuses --config and exits, after the config is
-            # written.
+            # pwsh stands in for the game, started after the config is written: pwsh 7.6 reads
+            # --config as -ConfigurationName, then refuses --mod-directory as a script file and
+            # exits 64, so -Arguments, which the function requires, is never read.
             $out = Join-Path $temp 'config-version'
             New-Item -ItemType Directory -Path $out -Force | Out-Null
             Invoke-Factorio -FactorioExe ([Environment]::ProcessPath) -ModDirectory $temp -Arguments @('--version') -OutputDirectory $out -Tag 'config' | Out-Null
