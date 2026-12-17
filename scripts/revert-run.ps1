@@ -827,12 +827,12 @@ function Invoke-ParallelRevertSet {
                 # The row first, so a revert that ran keeps it where the check below throws.
                 @{ Index = $item.Index; Row = $row }
                 $left = @(Get-DirtyPath -Root $root)
-                if ($left) { $stops.Enqueue("after $($row.Name) the clone $root is left dirty, so no revert was started after it: $($left -join ', ')") }
+                if ($left) { $stops.Enqueue("after $($row.Name) the clone $root is left dirty, so no further revert was admitted: $($left -join ', ')") }
                 else { ($using:free).Enqueue($root) }
             }
             catch {
                 $why = if ($row) { "after $($row.Name) the clone $root could not be checked clean" } else { "$($item.Revert.Name) could not be run on the clone $root" }
-                $stops.Enqueue("$why, so no revert was started after it: $($_.Exception.Message)")
+                $stops.Enqueue("$why, so no further revert was admitted: $($_.Exception.Message)")
             }
         } | ForEach-Object {
             $row = $_.Row
@@ -1708,7 +1708,7 @@ function Invoke-SelfTest {
             try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true; ThrottleLimit = 1 } } finally { Pop-Location }
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
             # The failure ends at what R left: a T that sought a clone would add that none was free.
-            $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: after R the clone .+ is left dirty, so no revert was started after it: left\.txt\r?$' -and
+            $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: after R the clone .+ is left dirty, so no further revert was admitted: left\.txt\r?$' -and
                 $got.Text -match '(?m)^\| R \| passes \|' -and $got.Text -notmatch '(?m)^revert-run: T -- ' -and $got.Text -notmatch '(?m)^\| T \|' -and
                 $got.Text -match '(?m)^revert-run: the clone is kept at ' -and (& $same) } }
         @{ Name = 'with -Parallel, two clones left dirty at once are each named (#599)'; Test = {
@@ -1717,8 +1717,8 @@ function Invoke-SelfTest {
             Push-Location -LiteralPath $repo
             try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true } } finally { Pop-Location }
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
-            $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: .*after R the clone .+ is left dirty, so no revert was started after it: left\.txt' -and
-                $got.Text -match '(?m)^FAILED - revert-run: .*after U the clone .+ is left dirty, so no revert was started after it: left\.txt' -and (& $same) } }
+            $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: .*after R the clone .+ is left dirty, so no further revert was admitted: left\.txt' -and
+                $got.Text -match '(?m)^FAILED - revert-run: .*after U the clone .+ is left dirty, so no further revert was admitted: left\.txt' -and (& $same) } }
         @{ Name = 'with -Parallel, a revert that throws after its self-test ran stops the run, exit 1, naming why, and the revert after it, already running, still has its line, printed after the gap, and its row (#601)'; Test = {
             # W waits for X's self-test to start, so X has read no stop and taken the other clone
             # before W throws.
@@ -1728,7 +1728,7 @@ function Invoke-SelfTest {
             Push-Location -LiteralPath $repo
             try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true } } finally { Pop-Location }
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
-            $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: W could not be run on the clone .+, so no revert was started after it: ' -and
+            $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: W could not be run on the clone .+, so no further revert was admitted: ' -and
                 $got.Text -match '(?m)^revert-run: X -- fails \(exit 1\)' -and $got.Text -match '(?m)^\| X \| fails \|' -and
                 $got.Text -notmatch '(?m)^revert-run: W -- ' -and (& $same) } }
         @{ Name = 'with -Parallel, a clone that cannot be checked clean after its revert ran stops the run, exit 1, naming the clone, and the revert keeps its line and row (#601)'; Test = {
@@ -1739,7 +1739,7 @@ function Invoke-SelfTest {
             Push-Location -LiteralPath $repo
             try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true } } finally { Pop-Location; $env:GIT_CEILING_DIRECTORIES = $was }
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
-            $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: after Y the clone .+ could not be checked clean, so no revert was started after it: ' -and
+            $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: after Y the clone .+ could not be checked clean, so no further revert was admitted: ' -and
                 $got.Text -match '(?m)^revert-run: Y -- passes \(exit 0\)' -and $got.Text -match '(?m)^\| Y \| passes \|' -and (& $same) } }
         @{ Name = 'a revert''s diff --stat heading and its stat lines are one record, so under -Parallel another revert''s lines cannot come between them (#601)'; Test = {
             # Invoke-Revert's own records are read: the interleaving they prevent hangs on timing.
