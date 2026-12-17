@@ -901,9 +901,10 @@ it to the lines `git diff <ref>` changes.
 `-Parallel` runs the reverts at once, at most `-ThrottleLimit` at a time, 2 unless given, each on
 whichever of as many clones of the HEAD commit is free, no two on one clone at once, and reports
 them in the list's order (#599). It takes no `-Copy`. A clone left dirty stops any further revert
-from starting, and a timed-out revert's summary says to rerun it alone, as the others' load may
-have caused it. One 14-revert list of `revert-run.ps1` itself ran in 1838 s serially and in
-1147 s, 856 s and 737 s at caps 2, 3 and 4, on a 12-core machine (#599's pull request).
+from starting, but for one already past that check, which runs on a clean clone, and a timed-out
+revert's summary says to rerun it alone, as the others' load may have caused it. One 14-revert list
+of `revert-run.ps1` itself ran in 1838 s serially and in 1147 s, 856 s and 737 s at caps 2, 3 and
+4, on a 12-core machine (#599's pull request).
 
     pwsh -File scripts/revert-run.ps1 -List <list> -Parallel -ThrottleLimit 4
 
