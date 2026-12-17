@@ -1774,7 +1774,13 @@ function Invoke-SelfTest {
             }
             finally { Pop-Location }
             foreach ($r in $serial, $parallel) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
-            $serial.Code -eq 1 -and $serial.Text -match '(?m)^FAILED - revert-run: after W the copy could not be restored, so no later revert was run: ' -and
+            # Each kept clone reads clean to git, so the stop came from the failed restore alone.
+            $clean = foreach ($r in $serial, $parallel) {
+                $kept = if ($r.Text -match '(?m)^revert-run: the clone is kept at (.+)\.\r?$') { $Matches[1] } else { '' }
+                $kept -and (Test-Path -LiteralPath $kept) -and -not @(Get-DirtyPath -Root $kept)
+            }
+            @($clean) -notcontains $false -and @($clean).Count -eq 2 -and
+                $serial.Code -eq 1 -and $serial.Text -match '(?m)^FAILED - revert-run: after W the copy could not be restored, so no later revert was run: ' -and
                 $parallel.Code -eq 1 -and $parallel.Text -match '(?m)^FAILED - revert-run: after W the clone .+ could not be restored, so no further revert was admitted: ' -and
                 "$($serial.Text)$($parallel.Text)" -notmatch '(?m)^revert-run: X -- ' -and (& $same) } }
         @{ Name = 'with -Parallel, a revert that throws before its self-test runs, as one whose Lines is no number, stops the run, exit 1, naming it and its clone, with no line for it (#601)'; Test = {
