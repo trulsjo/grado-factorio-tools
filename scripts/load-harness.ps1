@@ -289,6 +289,18 @@ exit 0
             Write-Host "    first line: $($lines[0]); first bytes: $(($first | ForEach-Object { $_.ToString('X2') }) -join ' ')"
             $lines.Count -eq $want.Count -and -not (Compare-Object $want $lines -CaseSensitive -SyncWindow 0) -and
                 -not (Compare-Object $line $first -SyncWindow 0) } }
+        @{ Name = 'Invoke-Factorio leaves a config already in the output directory as it is, without the version line (#603)'; Test = {
+            # A caller's config, as one written before #603: no version line, a section of its
+            # own. The same pwsh stands in for the game as in the case above.
+            $out = Join-Path $temp 'config-kept'
+            New-Item -ItemType Directory -Path $out -Force | Out-Null
+            $config = Join-Path $out 'factorio-config.ini'
+            [IO.File]::WriteAllText($config, "[path]`nwrite-data=elsewhere`n[graphics]`nvideo-memory-usage=low`n")
+            $before = [IO.File]::ReadAllBytes($config)
+            Invoke-Factorio -FactorioExe ([Environment]::ProcessPath) -ModDirectory $temp -Arguments @('--version') -OutputDirectory $out -Tag 'config' | Out-Null
+            $after = [IO.File]::ReadAllBytes($config)
+            Write-Host "    $($before.Length) bytes before, $($after.Length) after"
+            $before.Length -eq $after.Length -and -not (Compare-Object $before $after -SyncWindow 0) } }
         @{ Name = 'Get-ModLinks maps each name to its directory under the root, and refuses a missing one'; Test = {
             $links = Get-ModLinks -Root (Join-Path $temp 'src') -Mods 'harness-good', 'harness-broken'
             $missing = try { Get-ModLinks -Root (Join-Path $temp 'src') -Mods 'harness-good', 'no-such-mod' | Out-Null; '' } catch { $_.Exception.Message }
