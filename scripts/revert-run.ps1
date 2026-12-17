@@ -743,6 +743,13 @@ function Format-RevertLine {
     "revert-run: $($Row.Name) -- $($Row.Result)$(if ($Row.Exit) { " (exit $($Row.Exit))" }): $($Row.Summary)"
 }
 
+# The lines of the rows from index $From on, in their order, skipping each missing one: those
+# after a revert that was not run, which waited on its row (#601).
+function Write-RemainingRevertLine {
+    param([Parameter(Mandatory)] [AllowEmptyCollection()] [AllowNull()] [object[]] $Rows, [Parameter(Mandatory)] [int] $From)
+    for ($i = $From; $i -lt $Rows.Count; $i++) { if ($Rows[$i]) { Write-Host (Format-RevertLine -Row $Rows[$i]) } }
+}
+
 # The reverts to run in $Root, the list's then those -Defaults and -Conditions write, and the names
 # git tracks there; throws where the copy is dirty or a script named yields no revert.
 function Get-RevertSet {
@@ -857,8 +864,7 @@ function Invoke-ParallelRevertSet {
         }
     }
     finally {
-        # Those after a revert that was not run, printed in their order.
-        for ($i = $printed; $i -lt $rows.Count; $i++) { if ($rows[$i]) { Write-Host (Format-RevertLine -Row $rows[$i]) } }
+        Write-RemainingRevertLine -Rows $rows -From $printed
         Write-Host ''
         Format-RevertTable -Rows @($rows | Where-Object { $_ }) | ForEach-Object { Write-Host $_ }
     }
@@ -1807,6 +1813,16 @@ function Invoke-SelfTest {
             finally { & $git branch -D stub.ps1 | Out-Null }
             Write-Host "    $($row.Name): $($row.Result), $($row.Summary)"
             $row.Result -eq 'passes' -and (& $same) } }
+        @{ Name = 'with -Parallel, the lines after a revert that was not run are printed at the end, in their order, the missing row skipped, from where the printing stopped (#601)'; Test = {
+            # Held in-process: in a run, which revert misses its row before another finishes hangs
+            # on timing.
+            $r = { param($n) @{ Name = $n; Result = 'fails'; Exit = '1'; Summary = 'FAILED - self-test' } }
+            $rows = [object[]] @((& $r 'A'), $null, (& $r 'C'), (& $r 'D'))
+            $said = @(Write-RemainingRevertLine -Rows $rows -From 1 6>&1 | ForEach-Object { "$_" })
+            $none = @(Write-RemainingRevertLine -Rows ([object[]] @($null)) -From 0 6>&1)
+            foreach ($l in $said) { Write-Host "    $l" }
+            $said.Count -eq 2 -and $said[0] -ceq 'revert-run: C -- fails (exit 1): FAILED - self-test' -and
+                $said[1] -ceq 'revert-run: D -- fails (exit 1): FAILED - self-test' -and $none.Count -eq 0 -and (& $same) } }
         @{ Name = 'a revert that throws before its row, as where git diff fails, and whose restore then fails too still prints the restore''s failure (#601)'; Test = {
             $tracked = [System.Collections.Generic.HashSet[string]]::new([string[]] @('stub.ps1'))
             $z = @{ Name = 'Z'; File = 'stub.ps1'; Find = "`$b = 'beta'"; Replace = "`$b = 'other'"; SelfTest = 'stub.ps1' }
