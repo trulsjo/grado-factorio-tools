@@ -959,9 +959,9 @@ function Invoke-SelfTest {
         "if (`$Mode -eq 'one') { `$t = [IO.File]::ReadAllText(`$PSCommandPath); `$q = [char] 39; if (-not (`$t.Contains('`$b = ' + `$q + 'beta' + `$q) -or `$t.Contains('`$c = ' + `$q + 'gamma' + `$q))) { Write-Host 'FAILED - self-test: another revert''s edit is in this copy.'; exit 1 } }"
         "if (`$Mode -eq 'throw') { throw 'boom before the summary' }"
         "if (`$Mode -eq 'dirty') { Set-Content -LiteralPath (Join-Path `$PSScriptRoot 'left.txt') -Value x }"
-        # A folder in the stub's place: the run's restore of it throws after the self-test (#601).
         # A HEAD git cannot read, so the clean check after the run throws (#601).
         "if (`$Mode -eq 'unrepo') { Set-Content -LiteralPath (Join-Path `$PSScriptRoot '.git/HEAD') -Value 'no ref' }"
+        # A folder in the stub's place: the run's restore of it throws after the self-test (#601).
         "if (`$Mode -eq 'block') { Remove-Item -LiteralPath `$PSCommandPath; New-Item -ItemType Directory -Path `$PSCommandPath | Out-Null }"
         # -NoNewWindow hands the child this pwsh's pipes, so it holds them as long as it runs.
         "if (`$Mode -in 'sleep', 'linger') { `$s = Start-Process ([Environment]::ProcessPath) -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 300' -NoNewWindow -PassThru; Set-Content -LiteralPath `$PidFile -Value `$s.Id }"
