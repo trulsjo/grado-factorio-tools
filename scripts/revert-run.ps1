@@ -115,7 +115,8 @@
     before the edit, as it stood, where git might write it with other line ends
     (grado-factorio-tools#422), and the copy checked clean again: one left dirty stops the run, exit
     1, naming what is left and reporting the reverts run so far. A restore that fails is added to
-    the revert's summary, its result kept, and the copy it leaves dirty stops the run so.
+    the revert's summary, its result kept, and stops the run the same way, exit 1, whatever git's
+    status says of the copy.
 
     THE PARALLEL RUN (grado-factorio-tools#599). One self-test of refuse-git-discard.ps1 took 464 s,
     so a list of 15 ran for about two hours one at a time. With -Parallel, the run makes its clones
@@ -663,7 +664,8 @@ function Invoke-BoundedSelfTest {
 function Invoke-Revert {
     param([Parameter(Mandatory)] [string] $Root, [Parameter(Mandatory)] [hashtable] $Revert, [Parameter(Mandatory)] [int] $TimeoutSeconds,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [System.Collections.Generic.HashSet[string]] $Tracked)
-    $row = @{ Name = $Revert.Name; Result = 'refused'; Exit = ''; Summary = '' }
+    # Unrestored: why the file could not be written back, which stops the run whatever git sees.
+    $row = @{ Name = $Revert.Name; Result = 'refused'; Exit = ''; Summary = ''; Unrestored = '' }
     $lines = if ($Revert.ContainsKey('Lines')) { [int] $Revert.Lines } else { 1 }
     $find = [string] $Revert.Find; $replace = [string] $Revert.Replace
     # An empty Find occurs everywhere, and counting it would never end.
@@ -715,10 +717,11 @@ function Invoke-Revert {
     # The bytes read before the edit, written back (#422): on a copy checked clean they are the file
     # as it stood, and the status the run reads after each revert catches one git holds otherwise.
     # A write that fails is noted on the row, the row given already, so the revert keeps it, and
-    # the clean check after it finds the file changed and stops the run (#601).
+    # the run stops after it on Unrestored, not on git's status, which a self-test can blind, as
+    # by marking the file skip-worktree (#601).
     finally {
         try { [IO.File]::WriteAllBytes($path, $bytes) }
-        catch { $row.Summary = "$($row.Summary); $file could not be restored: $($_.Exception.Message)" }
+        catch { $row.Unrestored = $_.Exception.Message; $row.Summary = "$($row.Summary); $file could not be restored: $($row.Unrestored)" }
     }
 }
 
@@ -781,6 +784,7 @@ function Invoke-SerialRevertSet {
             $row = Invoke-Revert -Root $Root -Revert $r -TimeoutSeconds $TimeoutSeconds -Tracked $Tracked # strict-lists: one
             $rows.Add($row)
             Write-Host (Format-RevertLine -Row $row)
+            if ($row.Unrestored) { throw "after $($row.Name) the copy could not be restored, so no later revert was run: $($row.Unrestored)" }
             $left = @(Get-DirtyPath -Root $Root)
             if ($left) { throw "after $($row.Name) the copy is left dirty, so no later revert was run: $($left -join ', ')" }
         }
@@ -832,6 +836,7 @@ function Invoke-ParallelRevertSet {
                 $row = Invoke-Revert -Root $root -Revert $item.Revert -TimeoutSeconds $using:TimeoutSeconds -Tracked $using:Tracked # strict-lists: one
                 # The row first, so a revert that ran keeps it where the check below throws.
                 @{ Index = $item.Index; Row = $row }
+                if ($row.Unrestored) { $stops.Enqueue("after $($row.Name) the clone $root could not be restored, so no further revert was admitted: $($row.Unrestored)"); return }
                 $left = @(Get-DirtyPath -Root $root)
                 if ($left) { $stops.Enqueue("after $($row.Name) the clone $root is left dirty, so no further revert was admitted: $($left -join ', ')") }
                 else { ($using:free).Enqueue($root) }
@@ -969,6 +974,8 @@ function Invoke-SelfTest {
         "if (`$Mode -eq 'unrepo') { Set-Content -LiteralPath (Join-Path `$PSScriptRoot '.git/HEAD') -Value 'no ref' }"
         # A folder in the stub's place: the run's restore of it throws after the self-test (#601).
         "if (`$Mode -eq 'block') { Remove-Item -LiteralPath `$PSCommandPath; New-Item -ItemType Directory -Path `$PSCommandPath | Out-Null }"
+        # As block, the stub first marked skip-worktree, so git's status reads it clean (#601).
+        "if (`$Mode -eq 'hide') { git -C `$PSScriptRoot update-index --skip-worktree stub.ps1; Remove-Item -LiteralPath `$PSCommandPath; New-Item -ItemType Directory -Path `$PSCommandPath | Out-Null }"
         # -NoNewWindow hands the child this pwsh's pipes, so it holds them as long as it runs.
         "if (`$Mode -in 'sleep', 'linger') { `$s = Start-Process ([Environment]::ProcessPath) -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 300' -NoNewWindow -PassThru; Set-Content -LiteralPath `$PidFile -Value `$s.Id }"
         "if (`$Mode -eq 'sleep') { `$s.WaitForExit() }"
@@ -1734,7 +1741,7 @@ function Invoke-SelfTest {
             Push-Location -LiteralPath $repo
             try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true } } finally { Pop-Location }
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
-            $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: after W the clone .+ is left dirty, so no further revert was admitted: stub\.ps1' -and
+            $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: after W the clone .+ could not be restored, so no further revert was admitted: ' -and
                 $got.Text -match '(?m)^revert-run: W -- passes \(exit 0\): OK - self-test passed: all 1 cases\.; stub\.ps1 could not be restored: ' -and
                 $got.Text -match '(?m)^\| W \| passes \| 0 \| .*stub\.ps1 could not be restored: ' -and
                 $got.Text -match '(?m)^revert-run: X -- fails \(exit 1\)' -and $got.Text -match '(?m)^\| X \| fails \|' -and (& $same) } }
@@ -1744,9 +1751,22 @@ function Invoke-SelfTest {
             Push-Location -LiteralPath $repo
             try { $got = & $main @{ List = $p; CloneParent = $temp } } finally { Pop-Location }
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
-            $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: after W the copy is left dirty, so no later revert was run: stub\.ps1' -and
+            $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: after W the copy could not be restored, so no later revert was run: ' -and
                 $got.Text -match '(?m)^revert-run: W -- passes \(exit 0\): .*; stub\.ps1 could not be restored: ' -and
                 $got.Text -match '(?m)^\| W \| passes \| 0 \| .*stub\.ps1 could not be restored: ' -and $got.Text -notmatch '(?m)^revert-run: X -- ' -and (& $same) } }
+        @{ Name = 'a restore that fails stops the run, exit 1, though git''s status reads the copy clean, as with the file marked skip-worktree, one at a time and with -Parallel on one clone (#601)'; Test = {
+            $p = & $list 'hide-restore' ("@{ Reverts = @( $((& $one "`$b = ''beta''" "`$b = ''other''" "; Args = @('-Mode', 'hide')") -replace "Name = 'R'", "Name = 'W'"), " +
+                "$((& $one "`$a = ''alpha''" "`$a = ''other''") -replace "Name = 'R'", "Name = 'X'") ) }")
+            Push-Location -LiteralPath $repo
+            try {
+                $serial = & $main @{ List = $p; CloneParent = $temp }
+                $parallel = & $main @{ List = $p; CloneParent = $temp; Parallel = $true; ThrottleLimit = 1 }
+            }
+            finally { Pop-Location }
+            foreach ($r in $serial, $parallel) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+            $serial.Code -eq 1 -and $serial.Text -match '(?m)^FAILED - revert-run: after W the copy could not be restored, so no later revert was run: ' -and
+                $parallel.Code -eq 1 -and $parallel.Text -match '(?m)^FAILED - revert-run: after W the clone .+ could not be restored, so no further revert was admitted: ' -and
+                "$($serial.Text)$($parallel.Text)" -notmatch '(?m)^revert-run: X -- ' -and (& $same) } }
         @{ Name = 'with -Parallel, a revert that throws before its self-test runs, as one whose Lines is no number, stops the run, exit 1, naming it and its clone, with no line for it (#601)'; Test = {
             $p = & $list 'parallel-no-number' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''" "; Lines = 'many'") ) }"
             Push-Location -LiteralPath $repo
