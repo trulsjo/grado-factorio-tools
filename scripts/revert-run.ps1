@@ -1678,9 +1678,11 @@ function Invoke-SelfTest {
         @{ Name = 'with -Parallel, a timed-out revert says the other runs'' load may have caused it, and a cap above the reverts'' count makes a clone per revert only (#599)'; Test = {
             $p = & $list 'parallel-timeout' "@{ Reverts = @( $(& $one "`$b = ''beta''" "`$b = ''other''" "; Args = @('-Wait', '60')"), $((& $one "`$a = ''alpha''" "`$a = ''other''") -replace "Name = 'R'", "Name = 'S'") ) }"
             Push-Location -LiteralPath $repo
-            try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true; ThrottleLimit = 4; TimeoutSeconds = 3 } } finally { Pop-Location }
+            # The limit bounds S too, which must start pwsh and fail within it on a loaded machine:
+            # 20 s, as #474 gave the serial timeout case, still well under R's 60.
+            try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true; ThrottleLimit = 4; TimeoutSeconds = 20 } } finally { Pop-Location }
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
-            $got.Code -eq 0 -and $got.Text -match '(?m)^revert-run: R -- timed out: killed after \d+\.\d s, at the limit of 3 s; under -Parallel, so the other runs'' load may have caused it: rerun it alone\r?$' -and
+            $got.Code -eq 0 -and $got.Text -match '(?m)^revert-run: R -- timed out: killed after \d+\.\d s, at the limit of 20 s; under -Parallel, so the other runs'' load may have caused it: rerun it alone\r?$' -and
                 $got.Text -match '(?m)^\| R \| timed out \|  \| killed after .+; under -Parallel' -and $got.Text -match '(?m)^revert-run: S -- fails \(exit 1\)' -and
                 $got.Text -match 'runs up to 2 at once' -and @([regex]::Matches($got.Text, '(?m)^revert-run: -Parallel: cloned [0-9a-f]{40} again')).Count -eq 1 -and (& $same) } }
         @{ Name = 'with -Parallel, a clone left dirty starts no further revert, which does not even look for a clone, and the run fails, exit 1, naming it alone, with the reverts run in its table (#599)'; Test = {
