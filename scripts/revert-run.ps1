@@ -123,13 +123,14 @@
     read in the first clone, which is checked clean before any revert, as the one copy is; each
     further clone is new from git clone. Each revert then runs on whichever clone is free, no two on
     one clone at once, and the clone is checked clean after it, as the one copy is. A clone left
-    dirty stops any further revert from starting, on any clone: those running finish, and the run
-    then fails, exit 1, naming each clone left dirty and what is left in it, and reporting the
-    reverts run. A timed-out revert's summary says the other runs' load may have caused it, so it is
-    rerun alone before it is read: each self-test still gets -TimeoutSeconds, and runs beside others
-    that share the machine. -Parallel takes no -Copy, as it makes its own clones, and -ThrottleLimit
-    is refused without -Parallel; each fails, exit 1, before any clone is made. Without -Parallel,
-    nothing of this applies.
+    dirty stops any further revert from starting, on any clone, but for one that read no stop a
+    moment before and has yet to take a clone, which takes a clean one and runs: those running
+    finish, and the run then fails, exit 1, naming each clone left dirty and what is left in it, and
+    reporting the reverts run. A timed-out revert's summary says the other runs' load may have
+    caused it, so it is rerun alone before it is read: each self-test still gets -TimeoutSeconds,
+    and runs beside others that share the machine. -Parallel takes no -Copy, as it makes its own
+    clones, and -ThrottleLimit is refused without -Parallel; each fails, exit 1, before any clone is
+    made. Without -Parallel, nothing of this applies.
 
     THE REPORT is a line giving the time limit, and with -Parallel how many run at once, the cap or
     the reverts' count where that is fewer, before the first revert runs, a line per revert, and at
@@ -785,7 +786,8 @@ function Invoke-SerialRevertSet {
 # The reverts run at once, each on whichever of the clones $Roots is free, as many at a time as
 # there are clones (#599): the rows in $All's order, each line printed once those before it are, and
 # a table. A clone left dirty, or a revert that could not be run, stops any further revert from
-# starting on any clone, and the run then throws, naming each.
+# starting on any clone, but for one already past the stop check, and the run then throws, naming
+# each.
 function Invoke-ParallelRevertSet {
     param([Parameter(Mandatory)] [string[]] $Roots, [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $All,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [System.Collections.Generic.HashSet[string]] $Tracked, [Parameter(Mandatory)] [int] $TimeoutSeconds)
@@ -810,7 +812,8 @@ function Invoke-ParallelRevertSet {
             $HELD_SECONDS = $using:held
             $stops = $using:stops
             $item = $_
-            # A clone left dirty starts no further revert, on any clone.
+            # A clone left dirty starts no further revert, on any clone. A stop recorded between
+            # this check and the dequeue below is not seen: that revert takes a clean clone, runs.
             if ($stops.Count) { return }
             $root = $null
             # As many run at once as there are clones, and each puts its clone back before it ends.
