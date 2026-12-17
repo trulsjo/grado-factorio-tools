@@ -947,6 +947,8 @@ function Invoke-SelfTest {
         "if (`$Mode -eq 'one') { `$t = [IO.File]::ReadAllText(`$PSCommandPath); `$q = [char] 39; if (-not (`$t.Contains('`$b = ' + `$q + 'beta' + `$q) -or `$t.Contains('`$c = ' + `$q + 'gamma' + `$q))) { Write-Host 'FAILED - self-test: another revert''s edit is in this copy.'; exit 1 } }"
         "if (`$Mode -eq 'throw') { throw 'boom before the summary' }"
         "if (`$Mode -eq 'dirty') { Set-Content -LiteralPath (Join-Path `$PSScriptRoot 'left.txt') -Value x }"
+        # A folder in the stub's place: the run's restore of it throws after the self-test (#601).
+        "if (`$Mode -eq 'block') { Remove-Item -LiteralPath `$PSCommandPath; New-Item -ItemType Directory -Path `$PSCommandPath | Out-Null }"
         # -NoNewWindow hands the child this pwsh's pipes, so it holds them as long as it runs.
         "if (`$Mode -in 'sleep', 'linger') { `$s = Start-Process ([Environment]::ProcessPath) -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 300' -NoNewWindow -PassThru; Set-Content -LiteralPath `$PidFile -Value `$s.Id }"
         "if (`$Mode -eq 'sleep') { `$s.WaitForExit() }"
@@ -1703,6 +1705,16 @@ function Invoke-SelfTest {
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
             $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: .*after R the clone .+ is left dirty, so no revert was started after it: left\.txt' -and
                 $got.Text -match '(?m)^FAILED - revert-run: .*after U the clone .+ is left dirty, so no revert was started after it: left\.txt' -and (& $same) } }
+        @{ Name = 'with -Parallel, a revert that throws after its self-test ran stops the run, exit 1, naming why, and the revert after it, already running, still has its line, printed after the gap, and its row (#601)'; Test = {
+            # W waits 5 s first, so X has read no stop and taken the other clone before W throws.
+            $p = & $list 'parallel-throw' ("@{ Reverts = @( $((& $one "`$b = ''beta''" "`$b = ''other''" "; Args = @('-Mode', 'block', '-Wait', '5')") -replace "Name = 'R'", "Name = 'W'"), " +
+                "$((& $one "`$a = ''alpha''" "`$a = ''other''") -replace "Name = 'R'", "Name = 'X'") ) }")
+            Push-Location -LiteralPath $repo
+            try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true } } finally { Pop-Location }
+            Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
+            $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: W could not be run' -and
+                $got.Text -match '(?m)^revert-run: X -- fails \(exit 1\)' -and $got.Text -match '(?m)^\| X \| fails \|' -and
+                $got.Text -notmatch '(?m)^revert-run: W -- ' -and (& $same) } }
         @{ Name = 'with -Parallel, git writing to its error output, as GIT_TRACE makes it on every call, and exiting 0 is no failure: the run reports the revert (#601)'; Test = {
             $p = & $list 'parallel-git-stderr' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
             $was = $env:GIT_TRACE
