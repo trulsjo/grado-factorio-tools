@@ -1709,6 +1709,23 @@ function Invoke-SelfTest {
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
             $got.Code -eq 0 -and $got.Text -match '(?m)^revert-run: R -- fails \(exit 1\)' -and $got.Text -match '(?m)^revert-run: git: ' -and
                 $got.Text -match '(?m)^OK - revert-run: 1 revert\(s\) run or refused: 1 fails\.' -and (& $same) } }
+        @{ Name = 'run as a command, -Parallel -ThrottleLimit 2 reaches the run, two reverts on two clones, and -ThrottleLimit 0 and 65 are refused before any clone is made (#601)'; Test = {
+            # The clones go to the temp directory, as -CloneParent is no parameter: removed after.
+            $p = & $list 'command-parallel' ("@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''"), " +
+                "$((& $one "`$c = ''gamma''" "`$c = ''other''") -replace "Name = 'R'", "Name = 'V'") ) }")
+            $got = & pwsh -NoProfile -WorkingDirectory $repo -File $PSCommandPath -List $p -Parallel -ThrottleLimit 2 2>&1 | Out-String; $code = $LASTEXITCODE
+            Write-Host ($got.TrimEnd() -replace '(?m)^', '    ')
+            $made = @(if ($got -match '(?m)^revert-run: the clones are kept at (.+)\.\r?$') { $Matches[1] -split ', ' })
+            foreach ($c in $made) { if (Test-Path -LiteralPath $c) { Remove-Item -LiteralPath $c -Recurse -Force } }
+            $refused = foreach ($cap in '0', '65') {
+                $said = & pwsh -NoProfile -WorkingDirectory $repo -File $PSCommandPath -List $p -Parallel -ThrottleLimit $cap 2>&1 | Out-String
+                Write-Host ($said.TrimEnd() -replace '(?m)^', '    ')
+                $LASTEXITCODE -ne 0 -and $said -match 'ThrottleLimit' -and $said -notmatch 'cloned'
+            }
+            $code -eq 0 -and $made.Count -eq 2 -and
+                $got -match '(?m)^revert-run: each self-test run is limited to 600 s, by -TimeoutSeconds; -Parallel runs up to 2 at once, on 2 clone\(s\), no two on one at once\.' -and
+                $got -match '(?m)^revert-run: R -- fails \(exit 1\)' -and $got -match '(?m)^revert-run: V -- passes \(exit 0\)' -and
+                @($refused) -notcontains $false -and @($refused).Count -eq 2 -and (& $same) } }
         @{ Name = '-Parallel with -Copy, and -ThrottleLimit without -Parallel, each fail, exit 1, before any clone is made or revert run (#599)'; Test = {
             $parent = Join-Path $temp 'no-parallel-clone'
             New-Item -ItemType Directory -Path $parent | Out-Null
