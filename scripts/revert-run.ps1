@@ -1727,8 +1727,11 @@ function Invoke-SelfTest {
                 $got.Text -notmatch '(?m)^revert-run: W -- ' -and (& $same) } }
         @{ Name = 'with -Parallel, a clone that cannot be checked clean after its revert ran stops the run, exit 1, naming the clone, and the revert keeps its line and row (#601)'; Test = {
             $p = & $list 'parallel-unrepo' "@{ Reverts = @( $((& $one "`$b = ''beta''" "`$b = ''other''" "; Args = @('-Mode', 'unrepo')") -replace "Name = 'R'", "Name = 'Y'") ) }"
+            # git looks no higher than $temp, so a repository above the temp directory is not
+            # checked in the broken clone's place.
+            $was = $env:GIT_CEILING_DIRECTORIES; $env:GIT_CEILING_DIRECTORIES = $temp
             Push-Location -LiteralPath $repo
-            try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true } } finally { Pop-Location }
+            try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true } } finally { Pop-Location; $env:GIT_CEILING_DIRECTORIES = $was }
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
             $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: after Y the clone .+ could not be checked clean, so no revert was started after it: ' -and
                 $got.Text -match '(?m)^revert-run: Y -- passes \(exit 0\)' -and $got.Text -match '(?m)^\| Y \| passes \|' -and (& $same) } }
