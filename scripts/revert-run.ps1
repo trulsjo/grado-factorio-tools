@@ -588,10 +588,20 @@ function Get-AndChainTop {
     $top
 }
 
+# git's standard output, its error output printed and kept off the error stream, its exit code left
+# in $LASTEXITCODE as the verdict. In a -Parallel runspace a line on the error stream reaches the
+# caller as an error, which ends the whole run, though git exited 0 (a warning, GIT_TRACE).
+function Invoke-GitOutput {
+    $all = @(git @args 2>&1)
+    foreach ($line in $all) {
+        if ($line -is [System.Management.Automation.ErrorRecord]) { Write-Host "revert-run: git: $line" } else { $line }
+    }
+}
+
 # What is uncommitted or untracked in the copy, one path to a line, or nothing.
 function Get-DirtyPath {
     param([Parameter(Mandatory)] [string] $Root)
-    $status = @(git -C $Root status --porcelain --untracked-files=all)
+    $status = @(Invoke-GitOutput -C $Root status --porcelain --untracked-files=all)
     if ($LASTEXITCODE) { throw "git status failed in $Root; is it a git working tree?" }
     $status | Where-Object { $_ } | ForEach-Object { $_.Substring(3) }
 }
@@ -673,7 +683,7 @@ function Invoke-Revert {
     try {
         # One call prints both, the numstat line first, then the stat's (#422). The stat is of the
         # file alone, which on a copy checked clean before each revert is the whole copy's.
-        $diff = @(git -C $Root diff --numstat --stat -- $file)
+        $diff = @(Invoke-GitOutput -C $Root diff --numstat --stat -- $file)
         if ($LASTEXITCODE) { throw "git diff --numstat --stat -- $file failed in $Root." }
         $numstat = if ($diff) { "$($diff[0])".Trim() } else { '' }
         $counts = if ($numstat) { @($numstat -split '\s+')[0..1] } else { '0', '0' }
@@ -1688,6 +1698,14 @@ function Invoke-SelfTest {
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
             $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: .*after R the clone .+ is left dirty, so no revert was started after it: left\.txt' -and
                 $got.Text -match '(?m)^FAILED - revert-run: .*after U the clone .+ is left dirty, so no revert was started after it: left\.txt' -and (& $same) } }
+        @{ Name = 'with -Parallel, git writing to its error output, as GIT_TRACE makes it on every call, and exiting 0 is no failure: the run reports the revert (#601)'; Test = {
+            $p = & $list 'parallel-git-stderr' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
+            $was = $env:GIT_TRACE
+            Push-Location -LiteralPath $repo
+            try { $env:GIT_TRACE = '1'; $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true } } finally { Pop-Location; $env:GIT_TRACE = $was }
+            Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
+            $got.Code -eq 0 -and $got.Text -match '(?m)^revert-run: R -- fails \(exit 1\)' -and $got.Text -match '(?m)^revert-run: git: ' -and
+                $got.Text -match '(?m)^OK - revert-run: 1 revert\(s\) run or refused: 1 fails\.' -and (& $same) } }
         @{ Name = '-Parallel with -Copy, and -ThrottleLimit without -Parallel, each fail, exit 1, before any clone is made or revert run (#599)'; Test = {
             $parent = Join-Path $temp 'no-parallel-clone'
             New-Item -ItemType Directory -Path $parent | Out-Null
