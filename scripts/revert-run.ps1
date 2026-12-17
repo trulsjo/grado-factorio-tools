@@ -818,14 +818,19 @@ function Invoke-ParallelRevertSet {
             $root = $null
             # As many run at once as there are clones, and each puts its clone back before it ends.
             if (-not ($using:free).TryDequeue([ref] $root)) { $stops.Enqueue('no clone was free for a revert, so no later revert was run'); return }
+            $row = $null
             try {
                 $row = Invoke-Revert -Root $root -Revert $item.Revert -TimeoutSeconds $using:TimeoutSeconds -Tracked $using:Tracked # strict-lists: one
+                # The row first, so a revert that ran keeps it where the check below throws.
+                @{ Index = $item.Index; Row = $row }
                 $left = @(Get-DirtyPath -Root $root)
                 if ($left) { $stops.Enqueue("after $($row.Name) the clone $root is left dirty, so no revert was started after it: $($left -join ', ')") }
                 else { ($using:free).Enqueue($root) }
-                @{ Index = $item.Index; Row = $row }
             }
-            catch { $stops.Enqueue("$($item.Revert.Name) could not be run, so no revert was started after it: $($_.Exception.Message)") }
+            catch {
+                $why = if ($row) { "after $($row.Name) the clone $root could not be checked clean" } else { "$($item.Revert.Name) could not be run on the clone $root" }
+                $stops.Enqueue("$why, so no revert was started after it: $($_.Exception.Message)")
+            }
         } | ForEach-Object {
             $row = $_.Row
             if ($row.Result -eq 'timed out') { $row.Summary += '; under -Parallel, so the other runs'' load may have caused it: rerun it alone' }
@@ -948,6 +953,8 @@ function Invoke-SelfTest {
         "if (`$Mode -eq 'throw') { throw 'boom before the summary' }"
         "if (`$Mode -eq 'dirty') { Set-Content -LiteralPath (Join-Path `$PSScriptRoot 'left.txt') -Value x }"
         # A folder in the stub's place: the run's restore of it throws after the self-test (#601).
+        # A HEAD git cannot read, so the clean check after the run throws (#601).
+        "if (`$Mode -eq 'unrepo') { Set-Content -LiteralPath (Join-Path `$PSScriptRoot '.git/HEAD') -Value 'no ref' }"
         "if (`$Mode -eq 'block') { Remove-Item -LiteralPath `$PSCommandPath; New-Item -ItemType Directory -Path `$PSCommandPath | Out-Null }"
         # -NoNewWindow hands the child this pwsh's pipes, so it holds them as long as it runs.
         "if (`$Mode -in 'sleep', 'linger') { `$s = Start-Process ([Environment]::ProcessPath) -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 300' -NoNewWindow -PassThru; Set-Content -LiteralPath `$PidFile -Value `$s.Id }"
@@ -1712,9 +1719,16 @@ function Invoke-SelfTest {
             Push-Location -LiteralPath $repo
             try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true } } finally { Pop-Location }
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
-            $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: W could not be run' -and
+            $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: W could not be run on the clone .+, so no revert was started after it: ' -and
                 $got.Text -match '(?m)^revert-run: X -- fails \(exit 1\)' -and $got.Text -match '(?m)^\| X \| fails \|' -and
                 $got.Text -notmatch '(?m)^revert-run: W -- ' -and (& $same) } }
+        @{ Name = 'with -Parallel, a clone that cannot be checked clean after its revert ran stops the run, exit 1, naming the clone, and the revert keeps its line and row (#601)'; Test = {
+            $p = & $list 'parallel-unrepo' "@{ Reverts = @( $((& $one "`$b = ''beta''" "`$b = ''other''" "; Args = @('-Mode', 'unrepo')") -replace "Name = 'R'", "Name = 'Y'") ) }"
+            Push-Location -LiteralPath $repo
+            try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true } } finally { Pop-Location }
+            Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
+            $got.Code -eq 1 -and $got.Text -match '(?m)^FAILED - revert-run: after Y the clone .+ could not be checked clean, so no revert was started after it: ' -and
+                $got.Text -match '(?m)^revert-run: Y -- passes \(exit 0\)' -and $got.Text -match '(?m)^\| Y \| passes \|' -and (& $same) } }
         @{ Name = 'with -Parallel, git writing to its error output, as GIT_TRACE makes it on every call, and exiting 0 is no failure: the run reports the revert (#601)'; Test = {
             $p = & $list 'parallel-git-stderr' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
             $was = $env:GIT_TRACE
