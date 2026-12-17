@@ -1797,10 +1797,10 @@ function Invoke-SelfTest {
                 "$((& $one "`$c = ''gamma''" "`$c = ''other''") -replace "Name = 'R'", "Name = 'V'") ) }")
             $got = & pwsh -NoProfile -WorkingDirectory $repo -File $PSCommandPath -List $p -Parallel -ThrottleLimit 1 2>&1 | Out-String; $code = $LASTEXITCODE
             Write-Host ($got.TrimEnd() -replace '(?m)^', '    ')
-            $made = @(if ($got -match '(?m)^revert-run: the clones? (?:is|are) kept at (.+)\.\r?$') { $Matches[1] -split ', ' })
+            # One clone, its path read whole, whatever it holds, as a ', ' (#601).
+            $made = @(if ($got -match '(?m)^revert-run: the clone is kept at (.+)\.\r?$') { $Matches[1] })
             # A path read from output is removed only where it is a clone's: a folder named as
-            # New-HeadClone names one, directly in the temp directory, as a ', ' in that path would
-            # otherwise split it into others.
+            # New-HeadClone names one, directly in the temp directory.
             $tempDir = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\', '/')
             $ours = @($made | Where-Object {
                     (Split-Path -Leaf $_) -match '^revert-run-copy-[0-9a-f]{8}$' -and
