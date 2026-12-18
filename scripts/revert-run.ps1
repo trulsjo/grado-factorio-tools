@@ -2085,15 +2085,20 @@ function Invoke-SelfTest {
             Write-Host "    $refused"
             $got.Code -eq 0 -and $said.Count -eq 2 -and @([regex]::Matches($got.Text, '(?m)^revert-run: [RS] -- fails \(exit 1\)')).Count -eq 2 -and
                 $refused -match "^threw: -Head names $($t.Second), but the clone .+revert-run-copy-[0-9a-f]{8} holds 0{40} at HEAD, so no revert was run\.$" -and (& $same) } }
-        @{ Name = '-Head naming a ref that starts with -, -x at the first commit, is read as a revision, not an option, and refused against a copy at the second (#600)'; Test = {
+        @{ Name = '-Head naming a ref that starts with -, -x at the first commit, is read as a revision, not an option, and refused against a copy at the second; -nosuch, which names nothing, is no commit (#600)'; Test = {
             $t = & $twoCommits 'head-dash'
             git -C $t.Dir update-ref refs/heads/-x $t.First
             $p = & $list 'head-dash' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
             Push-Location -LiteralPath $t.Dir
-            try { $got = & $main @{ Copy = $t.Dir; List = $p; Head = '-x' } } finally { Pop-Location }
-            Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
+            try {
+                $got = & $main @{ Copy = $t.Dir; List = $p; Head = '-x' }
+                $none = & $main @{ Copy = $t.Dir; List = $p; Head = '-nosuch' }
+            }
+            finally { Pop-Location }
+            foreach ($r in $got, $none) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
             $got.Code -eq 1 -and $got.Text -match "(?m)^FAILED - revert-run: -Head names $($t.First), but the copy .+ holds $($t.Second) at HEAD, so no revert was run\." -and
-                $got.Text -notmatch '(?m)^revert-run: R -- ' -and (& $same) -and (& $untouched $t) } }
+                $none.Code -eq 1 -and $none.Text -match '(?m)^FAILED - revert-run: -Head -nosuch is no commit in .+, so no revert was run\.' -and
+                "$($got.Text)$($none.Text)" -notmatch '(?m)^revert-run: R -- ' -and (& $same) -and (& $untouched $t) } }
         @{ Name = '-Head :/<text> naming the copy''s HEAD by its message lets the run go on; a :/<text> no message holds, and a tree, are no commit (#600)'; Test = {
             $t = & $twoCommits 'head-search'
             $p = & $list 'head-search' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
