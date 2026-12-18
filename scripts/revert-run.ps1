@@ -931,6 +931,7 @@ function New-HeadClone {
     $top = "$(git -C $From rev-parse --show-toplevel 2>$null)".Trim()
     if (-not $top) { throw "no -Copy was given, and none could be made: $From is not in a git repository." }
     $head = if ($Commit) { $Commit } else { "$(git -C $top rev-parse --verify --quiet 'HEAD^{commit}' 2>$null)".Trim() }
+    if ($Expect -and -not $head) { throw "-Head names $Expect, but HEAD of $top is no commit, so no clone was made and no revert was run." }
     if (-not $head) { throw "no -Copy was given, and none could be made: $top has no commit at HEAD." }
     if ($Expect -and $head -cne $Expect) { throw "-Head names $Expect, but HEAD of $top is $head, so no clone was made and no revert was run." }
     # The run's first line, as #600's brief asks: the commit checked, before the clone is made.
@@ -2005,6 +2006,17 @@ function Invoke-SelfTest {
                 $other -notmatch '(?m)^revert-run: R -- ' -and
                 $matchCode -eq 0 -and $match -match "(?m)^revert-run: the copy's HEAD, $($t.Second), is the commit -Head names\." -and
                 $match -match '(?m)^revert-run: R -- fails \(exit 1\)' -and (& $same) -and (& $untouched $t) } }
+        @{ Name = '-Head naming a commit, with -Copy left out and HEAD on a branch with no commit, fails, exit 1, naming -Head''s ID and that HEAD is none, before any clone is made (#600)'; Test = {
+            $t = & $twoCommits 'head-orphan'
+            git -C $t.Dir checkout --quiet --orphan unborn
+            $parent = Join-Path $temp 'head-orphan-clones'
+            New-Item -ItemType Directory -Path $parent | Out-Null
+            $p = & $list 'head-orphan' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
+            Push-Location -LiteralPath $t.Dir
+            try { $got = & $main @{ List = $p; Head = $t.First; CloneParent = $parent } } finally { Pop-Location }
+            Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
+            $got.Code -eq 1 -and $got.Text -match "(?m)^FAILED - revert-run: -Head names $($t.First), but HEAD of .+ is no commit, so no clone was made and no revert was run\." -and
+                $got.Text -notmatch '(?m)^revert-run: R -- ' -and -not @(Get-ChildItem -LiteralPath $parent -Force) -and (& $same) } }
         @{ Name = '-Head with a -Copy that has no commit fails, exit 1, naming -Head''s ID and that the copy holds none; and -Head run from no repository fails, exit 1; neither runs a revert (#600)'; Test = {
             $t = & $twoCommits 'head-none'
             $unborn = Join-Path $temp 'head-unborn'
