@@ -249,10 +249,10 @@
 .EXAMPLE
     On a clone of pull request 602's head commit, refused where the checkout is at any other, as
     one not yet pulled or left on another branch; where gh fails, $want is empty, and the run is
-    refused too:
+    refused too, as "$want" passes it on empty where a bare $want would leave -Head no argument:
 
         $want = gh pr view 602 --json headRefOid --jq .headRefOid
-        pwsh -File scripts/revert-run.ps1 -List C:/scratch/reverts.psd1 -Head $want
+        pwsh -File scripts/revert-run.ps1 -List C:/scratch/reverts.psd1 -Head "$want"
 
 .EXAMPLE
     pwsh -File scripts/revert-run.ps1 -Copy C:/scratch/copy -Defaults 'scripts/a.ps1,scripts/b.ps1'
