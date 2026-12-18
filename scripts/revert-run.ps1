@@ -968,7 +968,9 @@ function Invoke-Main {
         if ($null -ne $Head) {
             $top = "$(git -C $From rev-parse --show-toplevel 2>$null)".Trim()
             if (-not $top) { throw "-Head $Head cannot be resolved: $From is not in a git repository, so no revert was run." }
-            $expect = "$(git -C $top rev-parse --verify --quiet --end-of-options "$Head^{commit}" 2>$null)".Trim()
+            # Resolved alone, then peeled: a :/<text> reads to the end, so a suffix joins its text.
+            $named = "$(git -C $top rev-parse --verify --quiet --end-of-options $Head 2>$null)".Trim()
+            if ($named) { $expect = "$(git -C $top rev-parse --verify --quiet "$named^{commit}" 2>$null)".Trim() }
             if (-not $expect) { throw "-Head $Head is no commit in $top, so no revert was run." }
         }
         $listed = if ($List) { @(Read-RevertList -ListPath $List) } else { @() }
@@ -2008,6 +2010,21 @@ function Invoke-SelfTest {
                 $cloned.Text -match '(?m)^revert-run: R -- fails \(exit 1\)' -and
                 $copied.Code -eq 0 -and $copied.Text -match "(?m)^revert-run: the copy's HEAD, $($t.Second), is the commit -Head names\." -and
                 $copied.Text -match '(?m)^revert-run: R -- fails \(exit 1\)' -and (& $same) } }
+        @{ Name = '-Head :/<text> naming the copy''s HEAD by its message lets the run go on; a :/<text> no message holds, and a tree, are no commit (#600)'; Test = {
+            $t = & $twoCommits 'head-search'
+            $p = & $list 'head-search' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
+            Push-Location -LiteralPath $t.Dir
+            try {
+                $found = & $main @{ Copy = $t.Dir; List = $p; Head = ':/two' }
+                $lost = & $main @{ Copy = $t.Dir; List = $p; Head = ':/no such message' }
+                $tree = & $main @{ Copy = $t.Dir; List = $p; Head = 'HEAD^{tree}' }
+            }
+            finally { Pop-Location }
+            foreach ($r in $found, $lost, $tree) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+            $found.Code -eq 0 -and $found.Text -match "(?m)^revert-run: the copy's HEAD, $($t.Second), is the commit -Head names\." -and
+                $lost.Code -eq 1 -and $lost.Text -match '(?m)^FAILED - revert-run: -Head :/no such message is no commit in .+, so no revert was run\.' -and
+                $tree.Code -eq 1 -and $tree.Text -match '(?m)^FAILED - revert-run: -Head HEAD\^\{tree\} is no commit in .+, so no revert was run\.' -and
+                "$($lost.Text)$($tree.Text)" -notmatch '(?m)^revert-run: R -- ' -and (& $same) } }
         @{ Name = '-Head given empty or blank, on the command line or in the call, fails, exit 1, and runs no revert, where a step meant to name the commit failed (#600)'; Test = {
             $p = & $list 'head-blank' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
             $empty = & pwsh -NoProfile -WorkingDirectory $repo -File $PSCommandPath -Copy $repo -List $p -Head '' 2>&1 | Out-String; $emptyCode = $LASTEXITCODE
