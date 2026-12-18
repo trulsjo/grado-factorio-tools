@@ -23,9 +23,29 @@
     repository, so its origin/main is the caller's main branch, not GitHub's. Run from a directory
     in no repository, or a repository with no commit, with no -Copy, it fails, exit 1 and nothing
     run. What can be read without the copy is read before the clone is made, so a run that fails on
-    it makes none: the list, which of -List, -Defaults and -Conditions is given, and -Base with no
-    -Conditions. A -Defaults script, a -Conditions script or a -Base commit is read in the clone, so
-    a run that fails on one fails after the clone is made, and the clone is kept.
+    it makes none: the list, which of -List, -Defaults and -Conditions is given, -Base with no
+    -Conditions, and -Head, as THE COMMIT MEANT says. A -Defaults script, a -Conditions script or a
+    -Base commit is read in the clone, so a run that fails on one fails after the clone is made, and
+    the clone is kept.
+
+    THE COMMIT MEANT (grado-factorio-tools#600). A script once ran `git commit`, then this run
+    whatever the commit's exit; the commit-msg hook refused the commit, and the run cloned the
+    commit before and reported as usual. With -Head <commit-ish>, the run resolves it to a full
+    commit ID once, in the repository it is run from, before the list is read, and refuses, exit 1
+    and no revert run, where the copy is not at it: without -Copy, where that repository's HEAD is
+    another commit, before any clone is made; with -Copy, where the copy's HEAD is another commit,
+    or no commit. Each refusal names -Head's full ID and the commit found at HEAD, by its full ID,
+    or that there is none. A -Head that is no commit there, or a run from no repository, is refused
+    too. Each clone, the first and under -Parallel each further one, is compared again once it is
+    checked out, and refused so where its HEAD is another commit. Where they match, the run's first
+    line says the repository's HEAD, without -Copy, or the copy's, is the commit -Head names, and a
+    line after each clone says so of the clone's.
+    Without -Head, nothing is checked. A -Head given empty or blank is refused, exit 1 and no revert
+    run, as the step that was to name the commit may have failed. -Head cannot see what a caller
+    did not name: after a commit a hook refused, HEAD is the commit before, so a -Head naming HEAD
+    matches it, and so does one naming a pull request's head where the checkout was at that head;
+    where the checkout held commits not yet pushed, that head is an earlier commit, and the run is
+    refused.
 
     THE LIST is a PowerShell data file:
 
@@ -203,6 +223,11 @@
     How long each revert's self-test may run before it is killed and reported timed out, in seconds,
     from 1 to 2147483. 600 unless given.
 
+.PARAMETER Head
+    The commit the copy must hold at HEAD, any commit-ish the repository the run starts from
+    resolves, as THE COMMIT MEANT says. Nothing is checked unless given; given empty or blank, the
+    run is refused.
+
 .PARAMETER Parallel
     Run several reverts at once, no two on one clone at once, as THE PARALLEL RUN says. Not with
     -Copy.
@@ -222,6 +247,14 @@
     From the repository's root, on a clone of its HEAD that the run makes and names:
 
         pwsh -File scripts/revert-run.ps1 -List C:/scratch/reverts.psd1
+
+.EXAMPLE
+    On a clone of pull request 602's head commit, refused where the checkout is at any other, as
+    one not yet pulled or left on another branch; where gh fails, $want is empty, and the run is
+    refused too, as "$want" passes it on empty where a bare $want would leave -Head no argument:
+
+        $want = gh pr view 602 --json headRefOid --jq .headRefOid
+        pwsh -File scripts/revert-run.ps1 -List C:/scratch/reverts.psd1 -Head "$want"
 
 .EXAMPLE
     pwsh -File scripts/revert-run.ps1 -Copy C:/scratch/copy -Defaults 'scripts/a.ps1,scripts/b.ps1'
@@ -245,6 +278,7 @@ param(
     [Parameter(ParameterSetName = 'Run')] [string] $Base = '',
     # At most int's milliseconds, which WaitForExit takes.
     [Parameter(ParameterSetName = 'Run')] [ValidateRange(1, 2147483)] [int] $TimeoutSeconds = 600,
+    [Parameter(ParameterSetName = 'Run')] [string] $Head = '',
     [Parameter(ParameterSetName = 'Run')] [switch] $Parallel,
     # 0 is not given: 2 under -Parallel, and refused without it.
     [Parameter(ParameterSetName = 'Run')] [ValidateRange(1, 64)] [int] $ThrottleLimit = 0,
@@ -892,12 +926,19 @@ function Read-RevertList {
 # in no repository or the clone fails. git rev-parse prints nothing where it fails, so an empty
 # answer is the test of each. With $Commit, a further clone for -Parallel (#599): of that commit,
 # not of HEAD, which may have moved since the first, and with the caller's tree not named again.
+# With $Expect, -Head's full ID (#600): a HEAD at another commit is refused before the clone. The
+# caller compares the clone once it is checked out, after recording it, so a clone refused then is
+# named as kept.
 function New-HeadClone {
-    param([Parameter(Mandatory)] [string] $From, [Parameter(Mandatory)] [string] $Parent, [string] $Commit = '')
+    param([Parameter(Mandatory)] [string] $From, [Parameter(Mandatory)] [string] $Parent, [string] $Commit = '', [string] $Expect = '')
     $top = "$(git -C $From rev-parse --show-toplevel 2>$null)".Trim()
     if (-not $top) { throw "no -Copy was given, and none could be made: $From is not in a git repository." }
     $head = if ($Commit) { $Commit } else { "$(git -C $top rev-parse --verify --quiet 'HEAD^{commit}' 2>$null)".Trim() }
+    if ($Expect -and -not $head) { throw "-Head names $Expect, but HEAD of $top is no commit, so no clone was made and no revert was run." }
     if (-not $head) { throw "no -Copy was given, and none could be made: $top has no commit at HEAD." }
+    if ($Expect -and $head -cne $Expect) { throw "-Head names $Expect, but HEAD of $top is $head, so no clone was made and no revert was run." }
+    # The run's first line, as #600's brief asks: the commit checked, before the clone is made.
+    if ($Expect -and -not $Commit) { Write-Host "revert-run: HEAD of $top, $head, is the commit -Head names." }
     $clone = Join-Path $Parent "revert-run-copy-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     # A clone takes a detached HEAD's commit as well as the branches, so HEAD is checked out by SHA.
     foreach ($step in @(@('clone', '--quiet', '--no-checkout', $top, $clone),
@@ -905,11 +946,21 @@ function New-HeadClone {
         $said = & git @step 2>&1
         if ($LASTEXITCODE) { throw "no -Copy was given, and none could be made: git $($step -join ' ') failed: $($said -join ' ')" }
     }
-    if ($Commit) { Write-Host "revert-run: -Parallel: cloned $head again, from $top, into $clone."; return $clone }
-    Write-Host "revert-run: no -Copy given: cloned HEAD of $top, $head, into $clone."
+    if ($Commit) { Write-Host "revert-run: -Parallel: cloned $head again, from $top, into $clone." }
+    else { Write-Host "revert-run: no -Copy given: cloned HEAD of $top, $head, into $clone." }
+    if ($Commit) { return $clone }
     $left = @(Get-DirtyPath -Root $top)
     if ($left) { Write-Host "revert-run: what is uncommitted or untracked in $top is not in the clone: $($left -join ', ')." }
     $clone
+}
+
+# The HEAD of $Root, the copy or a clone as $Kind says, once it is checked out, against -Head's
+# full ID (#600): refused where it is another commit or none, else said.
+function Assert-HeadAt {
+    param([Parameter(Mandatory)] [string] $Root, [Parameter(Mandatory)] [string] $Expect, [Parameter(Mandatory)] [string] $Kind)
+    $at = "$(git -C $Root rev-parse --verify --quiet 'HEAD^{commit}' 2>$null)".Trim()
+    if ($at -cne $Expect) { throw "-Head names $Expect, but the $Kind $Root holds $(if ($at) { $at } else { 'no commit' }) at HEAD, so no revert was run." }
+    Write-Host "revert-run: the $Kind's HEAD, $at, is the commit -Head names."
 }
 
 # The run as the command line gives it, its summary line printed: returns the exit code, 1 where
@@ -919,7 +970,7 @@ function New-HeadClone {
 $DEFAULT_THROTTLE = 2
 function Invoke-Main {
     param([string] $Copy = '', [string] $List = '', [string[]] $Defaults = @(), [string[]] $Conditions = @(), [string] $Base = '',
-        [Parameter(Mandatory)] [int] $TimeoutSeconds, [switch] $Parallel, [int] $ThrottleLimit = 0,
+        [Parameter(Mandatory)] [int] $TimeoutSeconds, $Head = $null, [switch] $Parallel, [int] $ThrottleLimit = 0,
         [string] $From = (Get-Location).Path, [string] $CloneParent = [IO.Path]::GetTempPath())
     $clones = [System.Collections.Generic.List[string]]::new()
     # The clones made, named where the run ends, one or several.
@@ -931,14 +982,40 @@ function Invoke-Main {
         if ($Base -and -not $Conditions) { throw '-Base limits -Conditions, which is not given.' }
         if ($Parallel -and $Copy) { throw '-Parallel makes a clone of its own for each revert it runs at once, so it takes no -Copy: give one or the other.' }
         if ($ThrottleLimit -and -not $Parallel) { throw '-ThrottleLimit caps -Parallel, which is not given.' }
+        # -Head resolved once, in the repository the run starts from (#600); --end-of-options, so a
+        # -Head starting with - is read as a revision.
+        # $null is not given; a [string] would make it '', which is given empty.
+        $expect = ''
+        if ($null -ne $Head -and -not "$Head".Trim()) { throw '-Head is given but empty, so it names no commit and no revert was run.' }
+        if ($null -ne $Head) {
+            $top = "$(git -C $From rev-parse --show-toplevel 2>$null)".Trim()
+            if (-not $top) { throw "-Head $Head cannot be resolved: $From is not in a git repository, so no revert was run." }
+            # Resolved alone, then peeled: a :/<text> reads to the end, so a suffix joins its text.
+            # A set names no commit: --symbolic gives a name back as written, HEAD^@ as HEAD^1 and
+            # HEAD^! as two; ^HEAD, given back, resolves to ^ and an ID, not one bare ID.
+            $alone = "$(git -C $top rev-parse --symbolic --verify --quiet --end-of-options $Head 2>$null)"
+            $named = if ($alone -ceq "$Head") { "$(git -C $top rev-parse --verify --quiet --end-of-options $Head 2>$null)".Trim() } else { '' }
+            if ($named -cmatch '^[0-9a-f]{40}([0-9a-f]{24})?$') { $expect = "$(git -C $top rev-parse --verify --quiet "$named^{commit}" 2>$null)".Trim() }
+            if (-not $expect) { throw "-Head $Head is no commit in $top, so no revert was run." }
+        }
         $listed = if ($List) { @(Read-RevertList -ListPath $List) } else { @() }
-        if ($Copy) { $root = (Resolve-Path -LiteralPath $Copy).Path }
-        else { $root = New-HeadClone -From $From -Parent $CloneParent; $clones.Add($root) }
+        if ($Copy) {
+            $root = (Resolve-Path -LiteralPath $Copy).Path
+            if ($expect) { Assert-HeadAt -Root $root -Expect $expect -Kind 'copy' }
+        }
+        else {
+            # Each clone is recorded before it is compared, so one refused is named as kept.
+            $root = New-HeadClone -From $From -Parent $CloneParent -Expect $expect; $clones.Add($root)
+            if ($expect) { Assert-HeadAt -Root $root -Expect $expect -Kind 'clone' }
+        }
         $set = Get-RevertSet -Root $root -Listed $listed -Defaults $Defaults -Conditions $Conditions -Since $Base
         if ($Parallel) {
             $cap = if ($ThrottleLimit) { $ThrottleLimit } else { $DEFAULT_THROTTLE }
             $commit = "$(git -C $root rev-parse HEAD)".Trim()
-            while ($clones.Count -lt [Math]::Min($cap, $set.All.Count)) { $clones.Add((New-HeadClone -From $From -Parent $CloneParent -Commit $commit)) }
+            while ($clones.Count -lt [Math]::Min($cap, $set.All.Count)) {
+                $more = New-HeadClone -From $From -Parent $CloneParent -Commit $commit -Expect $expect; $clones.Add($more)
+                if ($expect) { Assert-HeadAt -Root $more -Expect $expect -Kind 'clone' }
+            }
             $rows = @(Invoke-ParallelRevertSet -Roots $clones.ToArray() -All $set.All -Tracked $set.Tracked -TimeoutSeconds $TimeoutSeconds)
         }
         else { $rows = @(Invoke-SerialRevertSet -Root $root -All $set.All -Tracked $set.Tracked -TimeoutSeconds $TimeoutSeconds) }
@@ -1095,6 +1172,25 @@ function Invoke-SelfTest {
         @{ Code = $code; Text = ($said -join "`n") + "`n" } }
     $run = { param([string] $listPath) & $main @{ Copy = $repo; List = $listPath } }
     $same = { [IO.File]::ReadAllText($stubPath) -ceq "$stub`n" -and -not @(Get-DirtyPath -Root $repo) }
+    # A repository of its own under $temp, for -Head (#600): the stub committed, then a second
+    # commit on it; its folder and the two full IDs.
+    $twoCommits = { param([string] $name)
+        $d = Join-Path $temp $name
+        New-Item -ItemType Directory -Path $d | Out-Null
+        $g = { git -C $d -c user.name=s -c user.email=s@example.invalid -c commit.gpgsign=false @args; if ($LASTEXITCODE) { throw "git $args failed." } }
+        & $g init --quiet
+        & $g config core.autocrlf false
+        [IO.File]::WriteAllText((Join-Path $d 'stub.ps1'), "$stub`n")
+        & $g add stub.ps1
+        & $g commit --quiet -m one
+        $first = "$(& $g rev-parse HEAD)".Trim()
+        [IO.File]::AppendAllText((Join-Path $d 'stub.ps1'), "# second`n")
+        & $g commit --quiet -am two
+        @{ Dir = $d; First = $first; Second = "$(& $g rev-parse HEAD)".Trim() } }
+    # That repository as $twoCommits left it: at its second commit, its stub as committed, clean.
+    $untouched = { param([hashtable] $t)
+        "$(git -C $t.Dir rev-parse HEAD)".Trim() -ceq $t.Second -and
+            [IO.File]::ReadAllText((Join-Path $t.Dir 'stub.ps1')) -ceq "$stub`n# second`n" -and -not @(Get-DirtyPath -Root $t.Dir) }
     # Each written revert that fails three of Invoke-Revert's refusals, or does not parse, named
     # with why (#409): its Find occurs once in its file, and the edit changes at least one line and
     # no more than Lines, counted as the run counts them, by git's numstat, here in one git process
@@ -1891,6 +1987,177 @@ function Invoke-SelfTest {
             $copy.Code -eq 1 -and $copy.Text -match '(?m)^FAILED - revert-run: -Parallel makes a clone of its own for each revert it runs at once, so it takes no -Copy' -and
                 $cap.Code -eq 1 -and $cap.Text -match '(?m)^FAILED - revert-run: -ThrottleLimit caps -Parallel, which is not given\.' -and
                 "$($copy.Text)$($cap.Text)" -notmatch '(?m)^revert-run: R -- ' -and -not @(Get-ChildItem -LiteralPath $parent -Force) -and (& $same) } }
+        @{ Name = '-Head naming a commit other than HEAD, with -Copy left out, fails, exit 1, naming both IDs, before any clone is made; and so does a -Head that is no commit (#600)'; Test = {
+            $t = & $twoCommits 'head-other'
+            $parent = Join-Path $temp 'head-no-clone'
+            New-Item -ItemType Directory -Path $parent | Out-Null
+            $p = & $list 'head-other' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
+            Push-Location -LiteralPath $t.Dir
+            try {
+                $other = & $main @{ List = $p; Head = 'HEAD~1'; CloneParent = $parent }
+                $none = & $main @{ List = $p; Head = 'no-such-ref'; CloneParent = $parent }
+            }
+            finally { Pop-Location }
+            foreach ($r in $other, $none) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+            $other.Code -eq 1 -and $other.Text -match "(?m)^FAILED - revert-run: -Head names $($t.First), but HEAD of .+ is $($t.Second), so no clone was made and no revert was run\." -and
+                $none.Code -eq 1 -and $none.Text -match '(?m)^FAILED - revert-run: -Head no-such-ref is no commit in .+, so no revert was run\.' -and
+                "$($other.Text)$($none.Text)" -notmatch '(?m)^revert-run: R -- ' -and -not @(Get-ChildItem -LiteralPath $parent -Force) -and (& $same) } }
+        @{ Name = '-Head naming a commit other than -Copy''s HEAD fails, exit 1, naming both IDs, and runs no revert (#600)'; Test = {
+            $t = & $twoCommits 'head-copy'
+            $p = & $list 'head-copy' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
+            Push-Location -LiteralPath $t.Dir
+            try { $got = & $main @{ Copy = $t.Dir; List = $p; Head = $t.First } } finally { Pop-Location }
+            Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
+            $got.Code -eq 1 -and $got.Text -match "(?m)^FAILED - revert-run: -Head names $($t.First), but the copy .+ holds $($t.Second) at HEAD, so no revert was run\." -and
+                $got.Text -notmatch '(?m)^revert-run: R -- ' -and (& $same) -and (& $untouched $t) } }
+        @{ Name = '-Head through the command line: naming a commit other than -Copy''s HEAD fails, exit 1, naming both IDs; naming the copy''s HEAD lets the run go on; with -Parallel and -Copy left out, each of two clones is compared (#600)'; Test = {
+            $t = & $twoCommits 'head-cli'
+            $r = & $one "`$a = ''alpha''" "`$a = ''other''"
+            $p = & $list 'head-cli' "@{ Reverts = @( $r ) }"
+            $two = & $list 'head-cli-two' "@{ Reverts = @( $r, $($r -replace "Name = 'R'", "Name = 'S'") ) }"
+            $other = & pwsh -NoProfile -WorkingDirectory $t.Dir -File $PSCommandPath -Copy $t.Dir -List $p -Head $t.First 2>&1 | Out-String; $otherCode = $LASTEXITCODE
+            $match = & pwsh -NoProfile -WorkingDirectory $t.Dir -File $PSCommandPath -Copy $t.Dir -List $p -Head $t.Second 2>&1 | Out-String; $matchCode = $LASTEXITCODE
+            # The clones go to the child's temp directory, a folder of the self-test's own.
+            $clonesAt = Join-Path $temp 'head-cli-clones'
+            New-Item -ItemType Directory -Path $clonesAt | Out-Null
+            $was = @($env:TEMP, $env:TMP, $env:TMPDIR); $env:TEMP = $env:TMP = $env:TMPDIR = $clonesAt
+            try { $both = & pwsh -NoProfile -WorkingDirectory $t.Dir -File $PSCommandPath -List $two -Head $t.Second -Parallel -ThrottleLimit 2 2>&1 | Out-String; $bothCode = $LASTEXITCODE }
+            finally { $env:TEMP, $env:TMP, $env:TMPDIR = $was }
+            Write-Host (($other + $match + $both).TrimEnd() -replace '(?m)^', '    ')
+            $otherCode -eq 1 -and $other -match "(?m)^FAILED - revert-run: -Head names $($t.First), but the copy .+ holds $($t.Second) at HEAD, so no revert was run\." -and
+                $other -notmatch '(?m)^revert-run: R -- ' -and
+                $matchCode -eq 0 -and $match -match "(?m)^revert-run: the copy's HEAD, $($t.Second), is the commit -Head names\." -and
+                $match -match '(?m)^revert-run: R -- fails \(exit 1\)' -and
+                $bothCode -eq 0 -and @([regex]::Matches($both, "(?m)^revert-run: the clone's HEAD, $($t.Second), is the commit -Head names\.\r?$")).Count -eq 2 -and
+                @(Get-ChildItem -LiteralPath $clonesAt -Directory -Filter 'revert-run-copy-*').Count -eq 2 -and
+                @([regex]::Matches($both, '(?m)^revert-run: [RS] -- fails \(exit 1\)')).Count -eq 2 -and (& $same) -and (& $untouched $t) } }
+        @{ Name = '-Head naming a commit, with -Copy left out and HEAD on a branch with no commit, fails, exit 1, naming -Head''s ID and that HEAD is none, before any clone is made (#600)'; Test = {
+            $t = & $twoCommits 'head-orphan'
+            git -C $t.Dir checkout --quiet --orphan unborn
+            $parent = Join-Path $temp 'head-orphan-clones'
+            New-Item -ItemType Directory -Path $parent | Out-Null
+            $p = & $list 'head-orphan' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
+            Push-Location -LiteralPath $t.Dir
+            try { $got = & $main @{ List = $p; Head = $t.First; CloneParent = $parent } } finally { Pop-Location }
+            Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
+            $got.Code -eq 1 -and $got.Text -match "(?m)^FAILED - revert-run: -Head names $($t.First), but HEAD of .+ is no commit, so no clone was made and no revert was run\." -and
+                $got.Text -notmatch '(?m)^revert-run: R -- ' -and -not @(Get-ChildItem -LiteralPath $parent -Force) -and (& $same) } }
+        @{ Name = '-Head with a -Copy that has no commit fails, exit 1, naming -Head''s ID and that the copy holds none; and -Head run from no repository fails, exit 1; neither runs a revert (#600)'; Test = {
+            $t = & $twoCommits 'head-none'
+            $unborn = Join-Path $temp 'head-unborn'
+            New-Item -ItemType Directory -Path $unborn | Out-Null
+            git -C $unborn init --quiet
+            $nowhere = Join-Path $temp 'head-nowhere'
+            New-Item -ItemType Directory -Path $nowhere | Out-Null
+            $p = & $list 'head-none' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
+            Push-Location -LiteralPath $t.Dir
+            try { $empty = & $main @{ Copy = $unborn; List = $p; Head = 'HEAD' } } finally { Pop-Location }
+            # git looks no higher than $temp, so a repository above the temp directory is not found.
+            $was = $env:GIT_CEILING_DIRECTORIES; $env:GIT_CEILING_DIRECTORIES = $temp
+            Push-Location -LiteralPath $nowhere
+            try { $outside = & $main @{ Copy = $t.Dir; List = $p; Head = 'HEAD' } } finally { Pop-Location; $env:GIT_CEILING_DIRECTORIES = $was }
+            foreach ($r in $empty, $outside) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+            $empty.Code -eq 1 -and $empty.Text -match "(?m)^FAILED - revert-run: -Head names $($t.Second), but the copy .+ holds no commit at HEAD, so no revert was run\." -and
+                $outside.Code -eq 1 -and $outside.Text -match '(?m)^FAILED - revert-run: -Head HEAD cannot be resolved: .*head-nowhere is not in a git repository, so no revert was run\.' -and
+                "$($empty.Text)$($outside.Text)" -notmatch '(?m)^revert-run: R -- ' -and (& $same) -and (& $untouched $t) } }
+        @{ Name = '-Head HEAD, and a short ID of it, let the run go on, saying the commit was checked, with -Copy left out and with it (#600)'; Test = {
+            $t = & $twoCommits 'head-same'
+            $p = & $list 'head-same' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
+            Push-Location -LiteralPath $t.Dir
+            try {
+                $cloned = & $main @{ List = $p; Head = 'HEAD'; CloneParent = $temp }
+                $copied = & $main @{ Copy = $t.Dir; List = $p; Head = $t.Second.Substring(0, 7) }
+            }
+            finally { Pop-Location }
+            foreach ($r in $cloned, $copied) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+            # The run's first line names the commit checked, before the clone's (#600's brief).
+            $cloned.Code -eq 0 -and $cloned.Text -match "\Arevert-run: HEAD of .+, $($t.Second), is the commit -Head names\.\n" -and
+                $cloned.Text -match "(?m)^revert-run: no -Copy given: cloned HEAD of .+, $($t.Second), into " -and
+                $cloned.Text -match "(?m)^revert-run: the clone's HEAD, $($t.Second), is the commit -Head names\." -and
+                $cloned.Text -match '(?m)^revert-run: R -- fails \(exit 1\)' -and
+                $copied.Code -eq 0 -and $copied.Text -match "\Arevert-run: the copy's HEAD, $($t.Second), is the commit -Head names\.\n" -and
+                $copied.Text -match '(?m)^revert-run: R -- fails \(exit 1\)' -and (& $same) -and (& $untouched $t) } }
+        @{ Name = '-Head with -Parallel compares each clone once it is checked out, saying so for each, and a clone whose HEAD is another commit is refused, and named on the last line with the clones kept (#600)'; Test = {
+            $t = & $twoCommits 'head-parallel'
+            $parent = Join-Path $temp 'head-parallel-clones'
+            New-Item -ItemType Directory -Path $parent | Out-Null
+            $r = & $one "`$a = ''alpha''" "`$a = ''other''"
+            $p = & $list 'head-parallel' "@{ Reverts = @( $r, $($r -replace "Name = 'R'", "Name = 'S'") ) }"
+            Push-Location -LiteralPath $t.Dir
+            try { $got = & $main @{ List = $p; Head = 'HEAD'; Parallel = $true; ThrottleLimit = 2; CloneParent = $parent } } finally { Pop-Location }
+            Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
+            $said = @([regex]::Matches($got.Text, "(?m)^revert-run: the clone's HEAD, $($t.Second), is the commit -Head names\.$"))
+            # A git function, seen by the run in this scope alone, that reads the second clone's
+            # HEAD, as the run compares it, as a commit it does not hold; the first's as it is.
+            $lie = Join-Path $temp 'head-parallel-lie'
+            New-Item -ItemType Directory -Path $lie | Out-Null
+            $real = @(Get-Command git -CommandType Application)[0].Source
+            $asked = @{ Count = 0 }
+            Push-Location -LiteralPath $t.Dir
+            try {
+                $refused = & {
+                    function git {
+                        if ("$args" -match 'revert-run-copy-.* rev-parse .*HEAD\^\{commit\}' -and ++$asked.Count -ge 2) { '0' * 40; $global:LASTEXITCODE = 0; return }
+                        & $real @args
+                    }
+                    & $main @{ List = $p; Head = 'HEAD'; Parallel = $true; ThrottleLimit = 2; CloneParent = $lie }
+                }
+            }
+            finally { Pop-Location }
+            Write-Host ($refused.Text.TrimEnd() -replace '(?m)^', '    ')
+            $made = @(Get-ChildItem -LiteralPath $lie -Directory | ForEach-Object FullName)
+            $bad = [regex]::Match($refused.Text, "(?m)^FAILED - revert-run: -Head names $($t.Second), but the clone (.+) holds 0{40} at HEAD, so no revert was run\.\r?$")
+            $last = [regex]::Match($refused.Text, '(?m)^revert-run: the clones are kept at ([^,]+), ([^,]+)\.\r?$')
+            $got.Code -eq 0 -and $said.Count -eq 2 -and @([regex]::Matches($got.Text, '(?m)^revert-run: [RS] -- fails \(exit 1\)')).Count -eq 2 -and
+                $refused.Code -eq 1 -and $bad.Success -and $last.Success -and $made.Count -eq 2 -and
+                $last.Groups[2].Value -ceq $bad.Groups[1].Value -and $made -contains $last.Groups[1].Value -and $made -contains $last.Groups[2].Value -and
+                $refused.Text -notmatch '(?m)^revert-run: [RS] -- ' -and (& $same) } }
+        @{ Name = '-Head naming a ref that starts with -, -x at the first commit, is read as a revision, not an option, and refused against a copy at the second; -nosuch, which names nothing, is no commit (#600)'; Test = {
+            $t = & $twoCommits 'head-dash'
+            git -C $t.Dir update-ref refs/heads/-x $t.First
+            $p = & $list 'head-dash' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
+            Push-Location -LiteralPath $t.Dir
+            try {
+                $got = & $main @{ Copy = $t.Dir; List = $p; Head = '-x' }
+                $none = & $main @{ Copy = $t.Dir; List = $p; Head = '-nosuch' }
+            }
+            finally { Pop-Location }
+            foreach ($r in $got, $none) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+            $got.Code -eq 1 -and $got.Text -match "(?m)^FAILED - revert-run: -Head names $($t.First), but the copy .+ holds $($t.Second) at HEAD, so no revert was run\." -and
+                $none.Code -eq 1 -and $none.Text -match '(?m)^FAILED - revert-run: -Head -nosuch is no commit in .+, so no revert was run\.' -and
+                "$($got.Text)$($none.Text)" -notmatch '(?m)^revert-run: R -- ' -and (& $same) -and (& $untouched $t) } }
+        @{ Name = '-Head :/<text> naming the copy''s HEAD by its message lets the run go on; a :/<text> no message holds, a tree, and the sets HEAD^@, ^HEAD and HEAD^!, are no commit (#600)'; Test = {
+            $t = & $twoCommits 'head-search'
+            $p = & $list 'head-search' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
+            Push-Location -LiteralPath $t.Dir
+            try {
+                $found = & $main @{ Copy = $t.Dir; List = $p; Head = ':/two' }
+                $lost = & $main @{ Copy = $t.Dir; List = $p; Head = ':/no such message' }
+                $tree = & $main @{ Copy = $t.Dir; List = $p; Head = 'HEAD^{tree}' }
+                # git resolves HEAD^@ to the second commit's parent, and ^HEAD to ^ and its ID.
+                $parents = & $main @{ Copy = $t.Dir; List = $p; Head = 'HEAD^@' }
+                $not = & $main @{ Copy = $t.Dir; List = $p; Head = '^HEAD' }
+                $only = & $main @{ Copy = $t.Dir; List = $p; Head = 'HEAD^!' }
+            }
+            finally { Pop-Location }
+            foreach ($r in $found, $lost, $tree, $parents, $not, $only) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+            $found.Code -eq 0 -and $found.Text -match "(?m)^revert-run: the copy's HEAD, $($t.Second), is the commit -Head names\." -and
+                $lost.Code -eq 1 -and $lost.Text -match '(?m)^FAILED - revert-run: -Head :/no such message is no commit in .+, so no revert was run\.' -and
+                $tree.Code -eq 1 -and $tree.Text -match '(?m)^FAILED - revert-run: -Head HEAD\^\{tree\} is no commit in .+, so no revert was run\.' -and
+                $parents.Code -eq 1 -and $parents.Text -match '(?m)^FAILED - revert-run: -Head HEAD\^@ is no commit in .+, so no revert was run\.' -and
+                $not.Code -eq 1 -and $not.Text -match '(?m)^FAILED - revert-run: -Head \^HEAD is no commit in .+, so no revert was run\.' -and
+                $only.Code -eq 1 -and $only.Text -match '(?m)^FAILED - revert-run: -Head HEAD\^! is no commit in .+, so no revert was run\.' -and
+                "$($lost.Text)$($tree.Text)$($parents.Text)$($not.Text)$($only.Text)" -notmatch '(?m)^revert-run: R -- ' -and (& $same) -and (& $untouched $t) } }
+        @{ Name = '-Head given empty or blank, on the command line or in the call, fails, exit 1, and runs no revert, where a step meant to name the commit failed (#600)'; Test = {
+            $p = & $list 'head-blank' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
+            $empty = & pwsh -NoProfile -WorkingDirectory $repo -File $PSCommandPath -Copy $repo -List $p -Head '' 2>&1 | Out-String; $emptyCode = $LASTEXITCODE
+            $blank = & pwsh -NoProfile -WorkingDirectory $repo -File $PSCommandPath -Copy $repo -List $p -Head ' ' 2>&1 | Out-String; $blankCode = $LASTEXITCODE
+            $called = & $main @{ Copy = $repo; List = $p; Head = '' }
+            Write-Host (($empty + $blank + $called.Text).TrimEnd() -replace '(?m)^', '    ')
+            $refused = '(?m)^FAILED - revert-run: -Head is given but empty, so it names no commit and no revert was run\.'
+            $emptyCode -eq 1 -and $empty -match $refused -and $blankCode -eq 1 -and $blank -match $refused -and
+                $called.Code -eq 1 -and $called.Text -match $refused -and
+                "$empty$blank$($called.Text)" -notmatch '(?m)^revert-run: R -- ' -and (& $same) } }
         @{ Name = 'a Find with a line break matches a CRLF file, and one from a CRLF list an LF file, a file with a byte-order mark keeps it, a file git would write back with other line ends is restored as it stood (#422), and a list it cannot read, or one with no Reverts, an empty Reverts, a revert that is not a hashtable or a field missing, fails'; Test = {
             $crlf = Join-Path $temp 'crlf'
             New-Item -ItemType Directory -Path $crlf | Out-Null
@@ -1947,4 +2214,4 @@ function Invoke-SelfTest {
 
 if ($SelfTest) { Invoke-SelfTest }
 
-exit (Invoke-Main -Copy $Copy -List $List -Defaults $Defaults -Conditions $Conditions -Base $Base -TimeoutSeconds $TimeoutSeconds -Parallel:$Parallel -ThrottleLimit $ThrottleLimit)
+exit (Invoke-Main -Copy $Copy -List $List -Defaults $Defaults -Conditions $Conditions -Base $Base -TimeoutSeconds $TimeoutSeconds -Head $(if ($PSBoundParameters.ContainsKey('Head')) { $Head } else { $null }) -Parallel:$Parallel -ThrottleLimit $ThrottleLimit)
