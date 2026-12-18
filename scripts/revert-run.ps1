@@ -37,7 +37,8 @@
     or no commit. Each refusal names -Head's full ID and the commit found at HEAD, by its full ID,
     or that there is none. A -Head that is no commit there, or a run from no repository, is refused
     too. Where they match, a line says the clone's HEAD, or the copy's, is the commit -Head names.
-    Without -Head, nothing is checked.
+    Without -Head, nothing is checked. A -Head given empty or blank is refused, exit 1 and no revert
+    run, as the step that was to name the commit may have failed.
 
     THE LIST is a PowerShell data file:
 
@@ -217,7 +218,8 @@
 
 .PARAMETER Head
     The commit the copy must hold at HEAD, any commit-ish the repository the run starts from
-    resolves, as THE COMMIT MEANT says. Nothing is checked unless given.
+    resolves, as THE COMMIT MEANT says. Nothing is checked unless given; given empty or blank, the
+    run is refused.
 
 .PARAMETER Parallel
     Run several reverts at once, no two on one clone at once, as THE PARALLEL RUN says. Not with
@@ -946,7 +948,7 @@ function New-HeadClone {
 $DEFAULT_THROTTLE = 2
 function Invoke-Main {
     param([string] $Copy = '', [string] $List = '', [string[]] $Defaults = @(), [string[]] $Conditions = @(), [string] $Base = '',
-        [Parameter(Mandatory)] [int] $TimeoutSeconds, [string] $Head = '', [switch] $Parallel, [int] $ThrottleLimit = 0,
+        [Parameter(Mandatory)] [int] $TimeoutSeconds, $Head = $null, [switch] $Parallel, [int] $ThrottleLimit = 0,
         [string] $From = (Get-Location).Path, [string] $CloneParent = [IO.Path]::GetTempPath())
     $clones = [System.Collections.Generic.List[string]]::new()
     # The clones made, named where the run ends, one or several.
@@ -960,8 +962,10 @@ function Invoke-Main {
         if ($ThrottleLimit -and -not $Parallel) { throw '-ThrottleLimit caps -Parallel, which is not given.' }
         # -Head resolved once, in the repository the run starts from (#600); --end-of-options, so a
         # -Head starting with - is read as a revision.
+        # $null is not given; a [string] would make it '', which is given empty.
         $expect = ''
-        if ($Head) {
+        if ($null -ne $Head -and -not "$Head".Trim()) { throw '-Head is given but empty, so it names no commit and no revert was run.' }
+        if ($null -ne $Head) {
             $top = "$(git -C $From rev-parse --show-toplevel 2>$null)".Trim()
             if (-not $top) { throw "-Head $Head cannot be resolved: $From is not in a git repository, so no revert was run." }
             $expect = "$(git -C $top rev-parse --verify --quiet --end-of-options "$Head^{commit}" 2>$null)".Trim()
@@ -2004,6 +2008,16 @@ function Invoke-SelfTest {
                 $cloned.Text -match '(?m)^revert-run: R -- fails \(exit 1\)' -and
                 $copied.Code -eq 0 -and $copied.Text -match "(?m)^revert-run: the copy's HEAD, $($t.Second), is the commit -Head names\." -and
                 $copied.Text -match '(?m)^revert-run: R -- fails \(exit 1\)' -and (& $same) } }
+        @{ Name = '-Head given empty or blank, on the command line or in the call, fails, exit 1, and runs no revert, where a step meant to name the commit failed (#600)'; Test = {
+            $p = & $list 'head-blank' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
+            $empty = & pwsh -NoProfile -WorkingDirectory $repo -File $PSCommandPath -Copy $repo -List $p -Head '' 2>&1 | Out-String; $emptyCode = $LASTEXITCODE
+            $blank = & pwsh -NoProfile -WorkingDirectory $repo -File $PSCommandPath -Copy $repo -List $p -Head ' ' 2>&1 | Out-String; $blankCode = $LASTEXITCODE
+            $called = & $main @{ Copy = $repo; List = $p; Head = '' }
+            Write-Host (($empty + $blank + $called.Text).TrimEnd() -replace '(?m)^', '    ')
+            $refused = '(?m)^FAILED - revert-run: -Head is given but empty, so it names no commit and no revert was run\.'
+            $emptyCode -eq 1 -and $empty -match $refused -and $blankCode -eq 1 -and $blank -match $refused -and
+                $called.Code -eq 1 -and $called.Text -match $refused -and
+                "$empty$blank$($called.Text)" -notmatch '(?m)^revert-run: R -- ' -and (& $same) } }
         @{ Name = 'a Find with a line break matches a CRLF file, and one from a CRLF list an LF file, a file with a byte-order mark keeps it, a file git would write back with other line ends is restored as it stood (#422), and a list it cannot read, or one with no Reverts, an empty Reverts, a revert that is not a hashtable or a field missing, fails'; Test = {
             $crlf = Join-Path $temp 'crlf'
             New-Item -ItemType Directory -Path $crlf | Out-Null
@@ -2060,4 +2074,4 @@ function Invoke-SelfTest {
 
 if ($SelfTest) { Invoke-SelfTest }
 
-exit (Invoke-Main -Copy $Copy -List $List -Defaults $Defaults -Conditions $Conditions -Base $Base -TimeoutSeconds $TimeoutSeconds -Head $Head -Parallel:$Parallel -ThrottleLimit $ThrottleLimit)
+exit (Invoke-Main -Copy $Copy -List $List -Defaults $Defaults -Conditions $Conditions -Base $Base -TimeoutSeconds $TimeoutSeconds -Head $(if ($PSBoundParameters.ContainsKey('Head')) { $Head } else { $null }) -Parallel:$Parallel -ThrottleLimit $ThrottleLimit)
