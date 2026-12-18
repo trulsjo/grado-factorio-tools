@@ -37,8 +37,9 @@
     or no commit. Each refusal names -Head's full ID and the commit found at HEAD, by its full ID,
     or that there is none. A -Head that is no commit there, or a run from no repository, is refused
     too. Each clone, the first and under -Parallel each further one, is compared again once it is
-    checked out, and refused so where its HEAD is another commit. Where they match, a line says the
-    clone's HEAD, for each clone, or the copy's, is the commit -Head names.
+    checked out, and refused so where its HEAD is another commit. Where they match, the run's first
+    line says the repository's HEAD, without -Copy, or the copy's, is the commit -Head names, and a
+    line after each clone says so of the clone's.
     Without -Head, nothing is checked. A -Head given empty or blank is refused, exit 1 and no revert
     run, as the step that was to name the commit may have failed. -Head cannot see what a caller
     did not name: after a commit a hook refused, HEAD and a pull request's head not pushed to are
@@ -932,6 +933,8 @@ function New-HeadClone {
     $head = if ($Commit) { $Commit } else { "$(git -C $top rev-parse --verify --quiet 'HEAD^{commit}' 2>$null)".Trim() }
     if (-not $head) { throw "no -Copy was given, and none could be made: $top has no commit at HEAD." }
     if ($Expect -and $head -cne $Expect) { throw "-Head names $Expect, but HEAD of $top is $head, so no clone was made and no revert was run." }
+    # The run's first line, as #600's brief asks: the commit checked, before the clone is made.
+    if ($Expect -and -not $Commit) { Write-Host "revert-run: HEAD of $top, $head, is the commit -Head names." }
     $clone = Join-Path $Parent "revert-run-copy-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     # A clone takes a detached HEAD's commit as well as the branches, so HEAD is checked out by SHA.
     foreach ($step in @(@('clone', '--quiet', '--no-checkout', $top, $clone),
@@ -2030,9 +2033,12 @@ function Invoke-SelfTest {
             }
             finally { Pop-Location }
             foreach ($r in $cloned, $copied) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
-            $cloned.Code -eq 0 -and $cloned.Text -match "(?m)^revert-run: the clone's HEAD, $($t.Second), is the commit -Head names\." -and
+            # The run's first line names the commit checked, before the clone's (#600's brief).
+            $cloned.Code -eq 0 -and $cloned.Text -match "\Arevert-run: HEAD of .+, $($t.Second), is the commit -Head names\.\n" -and
+                $cloned.Text -match "(?m)^revert-run: no -Copy given: cloned HEAD of .+, $($t.Second), into " -and
+                $cloned.Text -match "(?m)^revert-run: the clone's HEAD, $($t.Second), is the commit -Head names\." -and
                 $cloned.Text -match '(?m)^revert-run: R -- fails \(exit 1\)' -and
-                $copied.Code -eq 0 -and $copied.Text -match "(?m)^revert-run: the copy's HEAD, $($t.Second), is the commit -Head names\." -and
+                $copied.Code -eq 0 -and $copied.Text -match "\Arevert-run: the copy's HEAD, $($t.Second), is the commit -Head names\.\n" -and
                 $copied.Text -match '(?m)^revert-run: R -- fails \(exit 1\)' -and (& $same) -and (& $untouched $t) } }
         @{ Name = '-Head with -Parallel compares each clone once it is checked out, saying so for each, and a clone whose HEAD is another commit is refused (#600)'; Test = {
             $t = & $twoCommits 'head-parallel'
