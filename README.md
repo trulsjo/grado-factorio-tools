@@ -911,7 +911,9 @@ of `revert-run.ps1` itself ran in 1838 s serially and in 1147 s, 856 s and 737 s
 `-Head <commit-ish>` names the commit the run is meant for (#600): resolved once in the
 repository it is run from, it refuses, exit 1 and no revert run, where the clone would be of
 another `HEAD`, before any clone is made, or where `-Copy`'s `HEAD` is another commit, naming
-both. A run after a commit that a hook refused would otherwise measure the commit before.
+both; under `-Parallel` each clone is compared, and a `-Head` given empty is refused. It sees only
+the commit the caller names: after a commit a hook refused, `HEAD` and a pull request's head not
+pushed to are both the commit before, so a `-Head` naming either matches.
 
     pwsh -File scripts/revert-run.ps1 -List <list> -Head <pull request's head commit>
 
