@@ -1166,6 +1166,10 @@ function Invoke-SelfTest {
         [IO.File]::AppendAllText((Join-Path $d 'stub.ps1'), "# second`n")
         & $g commit --quiet -am two
         @{ Dir = $d; First = $first; Second = "$(& $g rev-parse HEAD)".Trim() } }
+    # That repository as $twoCommits left it: at its second commit, its stub as committed, clean.
+    $untouched = { param([hashtable] $t)
+        "$(git -C $t.Dir rev-parse HEAD)".Trim() -ceq $t.Second -and
+            [IO.File]::ReadAllText((Join-Path $t.Dir 'stub.ps1')) -ceq "$stub`n# second`n" -and -not @(Get-DirtyPath -Root $t.Dir) }
     # Each written revert that fails three of Invoke-Revert's refusals, or does not parse, named
     # with why (#409): its Find occurs once in its file, and the edit changes at least one line and
     # no more than Lines, counted as the run counts them, by git's numstat, here in one git process
@@ -1984,7 +1988,17 @@ function Invoke-SelfTest {
             try { $got = & $main @{ Copy = $t.Dir; List = $p; Head = $t.First } } finally { Pop-Location }
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
             $got.Code -eq 1 -and $got.Text -match "(?m)^FAILED - revert-run: -Head names $($t.First), but the copy .+ holds $($t.Second) at HEAD, so no revert was run\." -and
-                $got.Text -notmatch '(?m)^revert-run: R -- ' -and (& $same) } }
+                $got.Text -notmatch '(?m)^revert-run: R -- ' -and (& $same) -and (& $untouched $t) } }
+        @{ Name = '-Head through the command line: naming a commit other than -Copy''s HEAD fails, exit 1, naming both IDs; naming the copy''s HEAD lets the run go on (#600)'; Test = {
+            $t = & $twoCommits 'head-cli'
+            $p = & $list 'head-cli' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
+            $other = & pwsh -NoProfile -WorkingDirectory $t.Dir -File $PSCommandPath -Copy $t.Dir -List $p -Head $t.First 2>&1 | Out-String; $otherCode = $LASTEXITCODE
+            $match = & pwsh -NoProfile -WorkingDirectory $t.Dir -File $PSCommandPath -Copy $t.Dir -List $p -Head $t.Second 2>&1 | Out-String; $matchCode = $LASTEXITCODE
+            Write-Host (($other + $match).TrimEnd() -replace '(?m)^', '    ')
+            $otherCode -eq 1 -and $other -match "(?m)^FAILED - revert-run: -Head names $($t.First), but the copy .+ holds $($t.Second) at HEAD, so no revert was run\." -and
+                $other -notmatch '(?m)^revert-run: R -- ' -and
+                $matchCode -eq 0 -and $match -match "(?m)^revert-run: the copy's HEAD, $($t.Second), is the commit -Head names\." -and
+                $match -match '(?m)^revert-run: R -- fails \(exit 1\)' -and (& $same) -and (& $untouched $t) } }
         @{ Name = '-Head with a -Copy that has no commit fails, exit 1, naming -Head''s ID and that the copy holds none; and -Head run from no repository fails, exit 1; neither runs a revert (#600)'; Test = {
             $t = & $twoCommits 'head-none'
             $unborn = Join-Path $temp 'head-unborn'
@@ -2002,7 +2016,7 @@ function Invoke-SelfTest {
             foreach ($r in $empty, $outside) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
             $empty.Code -eq 1 -and $empty.Text -match "(?m)^FAILED - revert-run: -Head names $($t.Second), but the copy .+ holds no commit at HEAD, so no revert was run\." -and
                 $outside.Code -eq 1 -and $outside.Text -match '(?m)^FAILED - revert-run: -Head HEAD cannot be resolved: .*head-nowhere is not in a git repository, so no revert was run\.' -and
-                "$($empty.Text)$($outside.Text)" -notmatch '(?m)^revert-run: R -- ' -and (& $same) } }
+                "$($empty.Text)$($outside.Text)" -notmatch '(?m)^revert-run: R -- ' -and (& $same) -and (& $untouched $t) } }
         @{ Name = '-Head HEAD, and a short ID of it, let the run go on, saying the commit was checked, with -Copy left out and with it (#600)'; Test = {
             $t = & $twoCommits 'head-same'
             $p = & $list 'head-same' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
@@ -2016,7 +2030,7 @@ function Invoke-SelfTest {
             $cloned.Code -eq 0 -and $cloned.Text -match "(?m)^revert-run: the clone's HEAD, $($t.Second), is the commit -Head names\." -and
                 $cloned.Text -match '(?m)^revert-run: R -- fails \(exit 1\)' -and
                 $copied.Code -eq 0 -and $copied.Text -match "(?m)^revert-run: the copy's HEAD, $($t.Second), is the commit -Head names\." -and
-                $copied.Text -match '(?m)^revert-run: R -- fails \(exit 1\)' -and (& $same) } }
+                $copied.Text -match '(?m)^revert-run: R -- fails \(exit 1\)' -and (& $same) -and (& $untouched $t) } }
         @{ Name = '-Head with -Parallel compares each clone once it is checked out, saying so for each, and a clone whose HEAD is another commit is refused (#600)'; Test = {
             $t = & $twoCommits 'head-parallel'
             $parent = Join-Path $temp 'head-parallel-clones'
@@ -2053,7 +2067,7 @@ function Invoke-SelfTest {
             $found.Code -eq 0 -and $found.Text -match "(?m)^revert-run: the copy's HEAD, $($t.Second), is the commit -Head names\." -and
                 $lost.Code -eq 1 -and $lost.Text -match '(?m)^FAILED - revert-run: -Head :/no such message is no commit in .+, so no revert was run\.' -and
                 $tree.Code -eq 1 -and $tree.Text -match '(?m)^FAILED - revert-run: -Head HEAD\^\{tree\} is no commit in .+, so no revert was run\.' -and
-                "$($lost.Text)$($tree.Text)" -notmatch '(?m)^revert-run: R -- ' -and (& $same) } }
+                "$($lost.Text)$($tree.Text)" -notmatch '(?m)^revert-run: R -- ' -and (& $same) -and (& $untouched $t) } }
         @{ Name = '-Head given empty or blank, on the command line or in the call, fails, exit 1, and runs no revert, where a step meant to name the commit failed (#600)'; Test = {
             $p = & $list 'head-blank' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
             $empty = & pwsh -NoProfile -WorkingDirectory $repo -File $PSCommandPath -Copy $repo -List $p -Head '' 2>&1 | Out-String; $emptyCode = $LASTEXITCODE
