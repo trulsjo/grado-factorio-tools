@@ -42,8 +42,10 @@
     line after each clone says so of the clone's.
     Without -Head, nothing is checked. A -Head given empty or blank is refused, exit 1 and no revert
     run, as the step that was to name the commit may have failed. -Head cannot see what a caller
-    did not name: after a commit a hook refused, HEAD and a pull request's head not pushed to are
-    both the commit before, so a -Head naming either matches it.
+    did not name: after a commit a hook refused, HEAD is the commit before, so a -Head naming HEAD
+    matches it, and so does one naming a pull request's head where the checkout was at that head;
+    where the checkout held commits not yet pushed, that head is an earlier commit, and the run is
+    refused.
 
     THE LIST is a PowerShell data file:
 
