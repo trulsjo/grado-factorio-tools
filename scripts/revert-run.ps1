@@ -40,7 +40,9 @@
     checked out, and refused so where its HEAD is another commit. Where they match, a line says the
     clone's HEAD, for each clone, or the copy's, is the commit -Head names.
     Without -Head, nothing is checked. A -Head given empty or blank is refused, exit 1 and no revert
-    run, as the step that was to name the commit may have failed.
+    run, as the step that was to name the commit may have failed. -Head cannot see what a caller
+    did not name: after a commit a hook refused, HEAD and a pull request's head not pushed to are
+    both the commit before, so a -Head naming either matches it.
 
     THE LIST is a PowerShell data file:
 
@@ -244,10 +246,11 @@
         pwsh -File scripts/revert-run.ps1 -List C:/scratch/reverts.psd1
 
 .EXAMPLE
-    On a clone of a pull request's head commit, refused where the checkout is at any other, as
-    after a commit that a hook refused:
+    On a clone of pull request 602's head commit, refused where the checkout is at any other, as
+    one not yet pulled or left on another branch; where gh fails, $want is empty, and the run is
+    refused too:
 
-        $want = gh pr view --json headRefOid --jq .headRefOid
+        $want = gh pr view 602 --json headRefOid --jq .headRefOid
         pwsh -File scripts/revert-run.ps1 -List C:/scratch/reverts.psd1 -Head $want
 
 .EXAMPLE
