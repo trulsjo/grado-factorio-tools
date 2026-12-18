@@ -1996,16 +1996,27 @@ function Invoke-SelfTest {
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
             $got.Code -eq 1 -and $got.Text -match "(?m)^FAILED - revert-run: -Head names $($t.First), but the copy .+ holds $($t.Second) at HEAD, so no revert was run\." -and
                 $got.Text -notmatch '(?m)^revert-run: R -- ' -and (& $same) -and (& $untouched $t) } }
-        @{ Name = '-Head through the command line: naming a commit other than -Copy''s HEAD fails, exit 1, naming both IDs; naming the copy''s HEAD lets the run go on (#600)'; Test = {
+        @{ Name = '-Head through the command line: naming a commit other than -Copy''s HEAD fails, exit 1, naming both IDs; naming the copy''s HEAD lets the run go on; with -Parallel and -Copy left out, each of two clones is compared (#600)'; Test = {
             $t = & $twoCommits 'head-cli'
-            $p = & $list 'head-cli' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
+            $r = & $one "`$a = ''alpha''" "`$a = ''other''"
+            $p = & $list 'head-cli' "@{ Reverts = @( $r ) }"
+            $two = & $list 'head-cli-two' "@{ Reverts = @( $r, $($r -replace "Name = 'R'", "Name = 'S'") ) }"
             $other = & pwsh -NoProfile -WorkingDirectory $t.Dir -File $PSCommandPath -Copy $t.Dir -List $p -Head $t.First 2>&1 | Out-String; $otherCode = $LASTEXITCODE
             $match = & pwsh -NoProfile -WorkingDirectory $t.Dir -File $PSCommandPath -Copy $t.Dir -List $p -Head $t.Second 2>&1 | Out-String; $matchCode = $LASTEXITCODE
-            Write-Host (($other + $match).TrimEnd() -replace '(?m)^', '    ')
+            # The clones go to the child's temp directory, a folder of the self-test's own.
+            $clonesAt = Join-Path $temp 'head-cli-clones'
+            New-Item -ItemType Directory -Path $clonesAt | Out-Null
+            $was = @($env:TEMP, $env:TMP, $env:TMPDIR); $env:TEMP = $env:TMP = $env:TMPDIR = $clonesAt
+            try { $both = & pwsh -NoProfile -WorkingDirectory $t.Dir -File $PSCommandPath -List $two -Head $t.Second -Parallel -ThrottleLimit 2 2>&1 | Out-String; $bothCode = $LASTEXITCODE }
+            finally { $env:TEMP, $env:TMP, $env:TMPDIR = $was }
+            Write-Host (($other + $match + $both).TrimEnd() -replace '(?m)^', '    ')
             $otherCode -eq 1 -and $other -match "(?m)^FAILED - revert-run: -Head names $($t.First), but the copy .+ holds $($t.Second) at HEAD, so no revert was run\." -and
                 $other -notmatch '(?m)^revert-run: R -- ' -and
                 $matchCode -eq 0 -and $match -match "(?m)^revert-run: the copy's HEAD, $($t.Second), is the commit -Head names\." -and
-                $match -match '(?m)^revert-run: R -- fails \(exit 1\)' -and (& $same) -and (& $untouched $t) } }
+                $match -match '(?m)^revert-run: R -- fails \(exit 1\)' -and
+                $bothCode -eq 0 -and @([regex]::Matches($both, "(?m)^revert-run: the clone's HEAD, $($t.Second), is the commit -Head names\.\r?$")).Count -eq 2 -and
+                @(Get-ChildItem -LiteralPath $clonesAt -Directory -Filter 'revert-run-copy-*').Count -eq 2 -and
+                @([regex]::Matches($both, '(?m)^revert-run: [RS] -- fails \(exit 1\)')).Count -eq 2 -and (& $same) -and (& $untouched $t) } }
         @{ Name = '-Head naming a commit, with -Copy left out and HEAD on a branch with no commit, fails, exit 1, naming -Head''s ID and that HEAD is none, before any clone is made (#600)'; Test = {
             $t = & $twoCommits 'head-orphan'
             git -C $t.Dir checkout --quiet --orphan unborn
