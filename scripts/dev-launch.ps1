@@ -65,10 +65,12 @@
     are each. With none it prints no such line. A junction there is not named, as a run deletes each
     and makes its own; a symbolic link to a folder stays, and is named as a folder. A folder from
     before the list, or one whose list is gone, has every zip kept, those an earlier run copied too,
-    each named. Where a zip it did not copy has the file name of one it is to copy, and other bytes,
-    the run refuses, exit 1, before anything there changes, naming the file: it would overwrite it.
-    With the same bytes, as a zip there given as its own source, it is left as it is, neither copied
-    nor listed, so it stays. -Clean still deletes the whole directory, these zips too.
+    each named; given one of those mods rebuilt, a run refuses, as below, and its message says so. A
+    line of the list names a file as the file system does, in any case on Windows and macOS. Where a
+    zip it did not copy has the file name of one it is to copy, and other bytes, the run refuses,
+    exit 1, before anything there changes, naming the file: it would overwrite it. With the same
+    bytes, as a zip there given as its own source, it is left as it is, neither copied nor listed,
+    so it stays. -Clean still deletes the whole directory, these zips too.
 
     THE GAME VERSION. -FactorioExe, else $env:FACTORIO_EXE, else the Steam path Resolve-FactorioExe
     names. Steam updates on its own, so a run without either changes version silently (#321 ruling
@@ -189,17 +191,25 @@ function Get-PlayerModDirectory {
 
 # The file names of the mods in $ModDirectory that a run did not put there: a zip named
 # <name>_<version>.zip that is not among $Copied, the file names it copied or found there with
-# their bytes, compared in exact case; and every folder, whatever its name, as a run puts none
-# there but its junctions. A junction is not named, as Remove-ModJunctions deletes it; a symbolic
-# link to a folder is, as a folder.
+# their bytes, compared as Test-FileNameIn compares them; and every folder, whatever its name, as a
+# run puts none there but its junctions. A junction is not named, as Remove-ModJunctions deletes
+# it; a symbolic link to a folder is, as a folder.
 function Get-UnnamedMod {
     param([Parameter(Mandatory)] [string] $ModDirectory, [string[]] $Copied = @())
     foreach ($item in Get-ChildItem -LiteralPath $ModDirectory -Force | Sort-Object Name) {
         if ($item.PSIsContainer) {
             if ($item.LinkType -cne 'Junction') { $item.Name }
         }
-        elseif ($item.Name -match '\A.+_\d+\.\d+\.\d+\.zip\z' -and $item.Name -cnotin $Copied) { $item.Name }
+        elseif ($item.Name -match '\A.+_\d+\.\d+\.\d+\.zip\z' -and -not (Test-FileNameIn $item.Name $Copied)) { $item.Name }
     }
+}
+
+# Whether $Names holds $Name as the file system compares file names: in any case on Windows and
+# macOS, whose file systems ignore case by default, so a list line in other case names the file it
+# deletes; in exact case on Linux.
+function Test-FileNameIn {
+    param([string] $Name, [string[]] $Names)
+    if ($IsLinux) { $Name -cin $Names } else { $Name -in $Names }
 }
 
 # The file names of the zips $ModDirectory's list says a run copied there: a bare name ending .zip,
@@ -422,6 +432,17 @@ if ($SelfTest) {
             $folder = Join-Path $temp 'listed-once'
             $got = & $run $folder @('-FactorioExe', $exe, $good, $bad)
             $got.Code -ne 0 -and ((Get-Content -LiteralPath (Join-Path $folder $COPIED)) -join ',') -ceq 'good-mod_1.0.0.zip' } }
+        @{ Name = 'a list line in other case names the zip there on Windows and macOS, so its rebuilt mod is copied over it, and not on Linux, where it is refused (#571)'; Test = {
+            $exe = & $fakeGame; $zip = & $modZip 'case-mod'
+            $folder = Join-Path $temp 'case'
+            $null = & $run $folder @('-FactorioExe', $exe, $zip)
+            Set-Content -LiteralPath (Join-Path $folder $COPIED) -Value 'CASE-MOD_1.0.0.zip'
+            # The mod rebuilt: other bytes, under the same file name.
+            $archive = [IO.Compression.ZipFile]::Open($zip, 'Update'); $null = $archive.CreateEntry('mod/rebuilt.txt'); $archive.Dispose()
+            $got = & $run $folder @('-FactorioExe', $exe, $zip)
+            $overwritten = (Get-FileHash -LiteralPath (Join-Path $folder 'case-mod_1.0.0.zip')).Hash -eq (Get-FileHash -LiteralPath $zip).Hash
+            $IsLinux ? ((& $refused $got 'it holds case-mod_1.0.0.zip, which dev-launch.ps1 did not copy there') -and -not $overwritten) :
+                ($got.Said.Contains("mod dir    : $folder") -and $overwritten -and $got.Said -cnotmatch 'also loads') } }
         @{ Name = 'a run prints no such line where the folder holds only the mod given, its own zip of the run before and the files the script and the game write (#571)'; Test = {
             $exe = & $fakeGame; $zip = & $modZip 'our-mod'
             $folder = Join-Path $temp 'only-ours'
@@ -497,9 +518,9 @@ if (Test-Path -LiteralPath $ModDirectory -PathType Container) {
     $ours = @(Get-CopiedZip -ModDirectory $ModDirectory)
     foreach ($file in $copies.Keys) {
         $there = Join-Path $ModDirectory $file
-        if ($file -cin $ours -or -not (Test-Path -LiteralPath $there -PathType Leaf)) { continue }
+        if ((Test-FileNameIn $file $ours) -or -not (Test-Path -LiteralPath $there -PathType Leaf)) { continue }
         if ((Get-FileHash -LiteralPath $there).Hash -ne (Get-FileHash -LiteralPath $copies[$file]).Hash) {
-            [Console]::Error.WriteLine("Refusing -ModDirectory $ModDirectory`: it holds $file, which dev-launch.ps1 did not copy there, and the run would overwrite it with $($copies[$file]). Move it out of the folder, or give it as a mod.")
+            [Console]::Error.WriteLine("Refusing -ModDirectory $ModDirectory`: it holds $file, which dev-launch.ps1 did not copy there, and the run would overwrite it with $($copies[$file]). Move it out of the folder, or give it as a mod. A folder an earlier dev-launch.ps1 built, before it listed its zips in $COPIED, holds its copies unlisted: delete those, or run -Clean.")
             exit 1
         }
         $same += $file
