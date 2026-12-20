@@ -106,7 +106,7 @@ if ($SelfTest) {
         $a = 'a' * 40; $b = 'b' * 40; $zeros = '0' * 40
         $lines = "refs/heads/x $a refs/heads/topic/one $b", "HEAD@{1 day ago} $b refs/heads/two $zeros", "(delete) $zeros refs/heads/gone $a", "refs/tags/v1 $a refs/tags/v1 $zeros"
         $pushed = @(Get-PushedBranch $lines | ForEach-Object { "$($_.Branch) $($_.Commit)" })
-        & $check 'each branch pushed is read, with the commit pushed to it' ("$($pushed | Select-Object -First 2)" -ceq "topic/one $a two $b") ($pushed -join ' | ')
+        & $check 'each branch pushed is read, with the commit pushed to it, and nothing else' ($pushed.Count -eq 2 -and "$pushed" -ceq "topic/one $a two $b") ($pushed -join ' | ')
         & $check 'a deletion is not read' (-not ($pushed -like 'gone *')) ($pushed -join ' | ')
         & $check 'a tag is not read' (-not ($pushed -like '*v1*')) ($pushed -join ' | ')
 
