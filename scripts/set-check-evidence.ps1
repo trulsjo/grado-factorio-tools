@@ -154,6 +154,10 @@ if ($SelfTest) {
         $said = & pwsh -NoProfile -File $PSCommandPath $file @Arguments 2>&1 | Out-String
         @{ Code = $LASTEXITCODE; Said = $said; Text = [IO.File]::ReadAllText($file, $utf8) }
     }
+    # The console in UTF-8 while the cases run, so a child writes a refusal's text outside ASCII as
+    # it is, and this reads it so: under Windows' code page 437, `ø` is written as `o`.
+    $encodingWas = [Console]::OutputEncoding
+    [Console]::OutputEncoding = $utf8
     try {
         $got = & $onFile (& $body "- $local") @('-Run', '123456789')
         & $check 'given a run, a local-run item is rewritten to cite it, the rest of the body as it was, and both are printed' ($got.Code -eq 0 -and $got.Text -ceq (& $body "- $cites") -and $got.Said.Contains($local) -and $got.Said.Contains($cites)) "$($got.Code) $($got.Said)"
@@ -180,7 +184,7 @@ if ($SelfTest) {
         foreach ($c in @(
                 @('no item', '**After:** none', '0 check.ps1 evidence item(s)'),
                 @('two items', "- $local`n- $cites", '2 check.ps1 evidence item(s) under ## Evidence, on lines 19, 20'),
-                @('the lead in neither form', "- $LEAD passed, as run 123456789 shows ø.", 'line 19 opens with **`check.ps1`:** and is in neither form: **`check.ps1`:** passed, as run 123456789 shows'),
+                @('the lead in neither form', "- $LEAD passed, as run 123456789 shows ø.", 'line 19 opens with **`check.ps1`:** and is in neither form: **`check.ps1`:** passed, as run 123456789 shows ø.'),
                 @('an item and the lead again in neither form', "- $local`n- $LEAD passed.", '1 check.ps1 evidence item(s) under ## Evidence, on lines 19, where there must be one and no other line that opens so; line 20 opens with'),
                 @('a form with more after it on the line', "- $cites Locally too.", 'line 19 opens with'),
                 # The three platforms of docs/pr-body-convention.md, in their case, and no other.
@@ -230,7 +234,10 @@ if ($SelfTest) {
         }
         finally { $env:PATH, $env:GIT_CONFIG_GLOBAL = $kept }
     }
-    finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
+    finally {
+        [Console]::OutputEncoding = $encodingWas
+        Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+    }
     Write-Host ''
     if ($script:failures) { Write-Host "FAILED - self-test: $($script:failures) of $($script:n) case(s) did not hold."; exit 1 }
     Write-Host "OK - self-test passed: all $($script:n) cases."
