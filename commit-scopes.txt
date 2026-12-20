@@ -24,6 +24,7 @@ variable-case-check
 strict-list-check
 revert-run
 pr-body-check
+check-evidence
 cd-hook
 hanging-hook
 hook-skip
