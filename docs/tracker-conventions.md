@@ -163,9 +163,14 @@ for a session closing a ticket in a repository that has trulsjo/grado-factorio-t
 `vendor/grado-factorio-tools` submodule:
 
 1. Fetch the submodule's `origin` and search its `origin/main`, with `<repo>` the name of the
-   repository whose ticket `<n>` is. The pin is not moved:
+   repository whose ticket `<n>` is. The pin is not moved. The first line checks that the
+   submodule is checked out: it prints a path ending in `vendor/grado-factorio-tools`. In a clone
+   where it is not, git reads the parent repository there instead, whose fetch succeeds and whose
+   search finds nothing, which reads as no cell; run
+   `git submodule update --init vendor/grado-factorio-tools` first.
 
    ```sh
+   git -C vendor/grado-factorio-tools rev-parse --show-toplevel
    git -C vendor/grado-factorio-tools fetch origin
    git -C vendor/grado-factorio-tools grep -n -E "<repo>(#|/issues/)<n>\b" origin/main -- docs
    ```
