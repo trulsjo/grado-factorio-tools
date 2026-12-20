@@ -203,9 +203,29 @@ if ($SelfTest) {
         else { Set-Content -LiteralPath (Join-Path $bin 'gh') -Value "#!/bin/sh`necho error connecting to api.github.com >&2`nexit 1" }
         $offline = & $push 'offline' 'run 222222222'
         & $check 'a push where gh fails goes through, with a line saying the body was not checked and what gh said' ($offline.Code -eq 0 -and $offline.There -and $offline.Text -match 'error connecting to api\.github\.com, so .* NOT checked') "$($offline.Code) $($offline.Text)"
+        # No gh to be found. A runner may keep gh beside git and pwsh, as ubuntu-latest does in
+        # /usr/bin, so the script is run by pwsh's own path, with a PATH holding a git shim alone.
+        $shims = Join-Path $temp 'shims'
+        New-Item -ItemType Directory -Path $shims | Out-Null
+        $gitExe = (Get-Command git -CommandType Application)[0].Source
+        if ($IsWindows) { Set-Content -LiteralPath (Join-Path $shims 'git.cmd') -Value "@`"$gitExe`" %*" }
+        else { Set-Content -LiteralPath (Join-Path $shims 'git') -Value "#!/bin/sh`nexec '$gitExe' `"`$@`""; chmod +x (Join-Path $shims 'git') }
+        $pathWas = $env:PATH
+        Push-Location -LiteralPath $work
+        try {
+            $env:PATH = $shims
+            $noGh = "refs/heads/nogh $first refs/heads/nogh $zeros" | & ([Environment]::ProcessPath) -NoProfile -File (Join-Path $work 'scripts/push-body-check.ps1') 2>&1 | Out-String
+            $noGhCode = $LASTEXITCODE
+        }
+        finally { $env:PATH = $pathWas; Pop-Location }
+        & $check 'with no gh to be found, the body is not checked, a line saying so, exit 0' ($noGhCode -eq 0 -and $noGh -match 'gh was not found, so .* NOT checked') "$noGhCode $noGh"
         Remove-Item -LiteralPath (Join-Path $work 'scripts/cited-run-lib.ps1')
         $alone = & $push 'alone' 'run 222222222'
         & $check 'a push where cited-run-lib.ps1 is not beside the script goes through, with a line naming it and saying the body was not checked' ($alone.Code -eq 0 -and $alone.There -and $alone.Text -match 'cited-run-lib\.ps1, beside this script, could not be loaded .* NOT checked') "$($alone.Code) $($alone.Text)"
+        Remove-Item -LiteralPath (Join-Path $work 'scripts/push-body-check.ps1')
+        $gone = & $push 'gone' 'run 222222222'
+        & $check 'a push where the hook finds no push-body-check.ps1 goes through, a line saying the body was not checked, and runs check.ps1' ($gone.Code -eq 0 -and $gone.There -and
+            $gone.Text -match 'push-body-check\.ps1 not found, so the pull request.s body was NOT checked' -and $gone.Text.Contains($ran)) "$($gone.Code) $($gone.Text)"
     }
     finally {
         $env:PATH, $env:GIT_CONFIG_GLOBAL = $kept
