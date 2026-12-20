@@ -58,19 +58,20 @@
     its mod directory that mod-list.json does not name, so a mod put into -ModDirectory by hand
     loads beside the mods given. A run deletes only the zips it copied in itself, which it lists in
     dev-launch-zips.txt there, each by its file name once it is copied, and so the zips the run
-    before it copied; it keeps every other zip (Truls, 2026-12-20, on PR #607). It then prints
-    `also loads`, naming by its file name each mod there it did not put there: a zip
-    `<name>_<version>.zip` it did not copy or is not to copy, and every folder, whatever its name,
-    so a copy by hand of a mod given or bundled is named too, in its version, as two zips of one mod
-    are each. With none it prints no such line. A junction there is not named, as a run deletes each
-    and makes its own; a symbolic link to a folder stays, and is named as a folder. A folder from
-    before the list, or one whose list is gone, has every zip kept, those an earlier run copied too,
-    each named; given one of those mods rebuilt, a run refuses, as below, and its message says so. A
-    line of the list names a file as the file system does, in any case on Windows and macOS. Where a
-    zip it did not copy has the file name of one it is to copy, and other bytes, the run refuses,
-    exit 1, before anything there changes, naming the file: it would overwrite it. With the same
-    bytes, as a zip there given as its own source, it is left as it is, neither copied nor listed,
-    so it stays. -Clean still deletes the whole directory, these zips too.
+    before it copied; it keeps every other zip (Truls, 2026-12-20, recorded in PR #607's comment
+    7894640966). It then prints `also loads`, naming by its file name each mod there it did not put
+    there: a zip `<name>_<version>.zip` it did not copy or is not to copy, and every folder,
+    whatever its name, so a copy by hand of a mod given or bundled is named too, in its version, as
+    two zips of one mod are each. With none it prints no such line. A junction there is not named,
+    as a run deletes each and makes its own; a symbolic link to a folder stays, and is named as a
+    folder. A folder from before the list, or one whose list is gone, has every zip kept, those an
+    earlier run copied too, each named; given one of those mods rebuilt, a run refuses, as below,
+    and its message says so. A line of the list names a file as the file system does, in any case on
+    Windows and macOS. Where a zip it did not copy has the file name of one it is to copy, and other
+    bytes, the run refuses, exit 1, before anything there changes, naming the file: it would
+    overwrite it. With the same bytes, as a zip there given as its own source, it is left as it is,
+    neither copied nor listed, so it stays. -Clean still deletes the whole directory, these zips
+    too.
 
     THE GAME VERSION. -FactorioExe, else $env:FACTORIO_EXE, else the Steam path Resolve-FactorioExe
     names. Steam updates on its own, so a run without either changes version silently (#321 ruling
