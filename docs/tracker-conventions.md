@@ -186,7 +186,8 @@ for a session closing a ticket in a repository that has trulsjo/grado-factorio-t
    all the rows of one closing. Where there is no such cell, nothing is filed and nothing is said.
 
 Such a cell goes stale with no pull request in trulsjo/grado-factorio-tools to show it. At the
-triage of #478, 16 cells did not say that the ticket they name had landed
+triage of #478, 15 such cells did not say that the ticket they name had landed, and a *Reason*
+cell, which step 2 does not read, named a ticket that measures a script
 ([#606](https://github.com/trulsjo/grado-factorio-tools/issues/606)). The step does not reach a
 session in trulsjo/grado-factorio-tools itself, which has no such submodule, nor that repository's
 own tickets.
