@@ -386,7 +386,8 @@ if ($SelfTest) {
             $exe = & $fakeGame; $zip = & $modZip 'given-mod'
             $folder = Join-Path $temp 'by-hand'
             New-Item -ItemType Directory -Path $folder, (Join-Path $folder 'plain-mod'), (Join-Path $folder 'dated_mod_1.2.3'), (Join-Path $folder 'given-mod') | Out-Null
-            foreach ($f in $MARKER, 'mod-settings.dat', 'EditorExtensions_2.5.2.zip', 'FNEI_0.4.6.zip', 'flib_0.16.5.zip', 'flib_0.17.0.zip', 'helmod_2.2.14.zip') {
+            # notes.zip has no version in its name, so it is no mod, and not named.
+            foreach ($f in $MARKER, 'mod-settings.dat', 'notes.zip', 'EditorExtensions_2.5.2.zip', 'FNEI_0.4.6.zip', 'flib_0.16.5.zip', 'flib_0.17.0.zip', 'helmod_2.2.14.zip') {
                 Set-Content -LiteralPath (Join-Path $folder $f) -Value 'x'
             }
             # As the game leaves it after a run that loaded them: it names them.
@@ -415,7 +416,9 @@ if ($SelfTest) {
             Set-Content -LiteralPath (Join-Path $folder $MARKER) -Value 'made by dev-launch.ps1'
             $there = Join-Path $folder 'clash-mod_1.0.0.zip'; Set-Content -LiteralPath $there -Value 'by hand'
             $got = & $run $folder @('-FactorioExe', $exe, $zip)
-            $left = (Get-Content -LiteralPath $there -Raw) -match '^by hand' -and -not (Test-Path -LiteralPath (Join-Path $folder $COPIED))
+            # The refusal comes before anything there changes: the marker too keeps its bytes.
+            $left = (Get-Content -LiteralPath $there -Raw) -match '^by hand' -and -not (Test-Path -LiteralPath (Join-Path $folder $COPIED)) -and
+                (Get-Content -LiteralPath (Join-Path $folder $MARKER) -Raw) -match '\Amade by dev-launch\.ps1\s*\z'
             Copy-Item -LiteralPath $zip -Destination $there -Force
             $same = & $run $folder @('-FactorioExe', $exe, $zip)
             $unlisted = -not (Get-Content -LiteralPath (Join-Path $folder $COPIED) -Raw)
@@ -425,6 +428,14 @@ if ($SelfTest) {
             (& $refused $got "it holds clash-mod_1.0.0.zip, which dev-launch.ps1 did not copy there") -and $left -and
                 $same.Said.Contains("mod dir    : $folder") -and $unlisted -and $self.Said.Contains("mod dir    : $folder") -and
                 $after.Said -cmatch 'also loads : clash-mod_1\.0\.0\.zip \(' -and (Test-Path -LiteralPath $there) } }
+        @{ Name = 'a zip the list names is copied over by the next run given its mod rebuilt, not refused (#571)'; Test = {
+            $exe = & $fakeGame; $zip = & $modZip 'rebuilt-mod'
+            $folder = Join-Path $temp 'rebuilt'
+            $null = & $run $folder @('-FactorioExe', $exe, $zip)
+            $archive = [IO.Compression.ZipFile]::Open($zip, 'Update'); $null = $archive.CreateEntry('mod/rebuilt.txt'); $archive.Dispose()
+            $got = & $run $folder @('-FactorioExe', $exe, $zip)
+            $got.Said.Contains("mod dir    : $folder") -and
+                (Get-FileHash -LiteralPath (Join-Path $folder 'rebuilt-mod_1.0.0.zip')).Hash -eq (Get-FileHash -LiteralPath $zip).Hash } }
         @{ Name = 'a zip is listed once copied: a run whose second copy fails leaves the first listed alone (#571)'; Test = {
             # zz/listed_1.0.0.zip goes to a folder zz/ that is not there, so its copy, after
             # good-mod's in name order, fails.
