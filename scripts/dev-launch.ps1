@@ -56,17 +56,18 @@
     A MOD PUT THERE BY HAND STAYS, AND IS NAMED BEFORE THE LAUNCH (#571). The game enables a mod in
     its mod directory that mod-list.json does not name, so a mod put into -ModDirectory by hand
     loads beside the mods given. A run deletes only the zips it copied in itself, which it lists in
-    dev-launch-zips.txt there, each by its file name, and so the zips the run before it copied; it
-    keeps every other zip (Truls, 2026-12-20, on PR #607). It then prints `also loads`, naming each
-    mod there it did not put there: a zip it did not copy, and a folder whose name is none of base,
-    the bundled mods and the mods given. With none it prints no such line. A mod is told by its
-    file's name: `<name>_<version>.zip`, and `<name>_<version>` or `<name>` for a folder. A junction
-    there is not named, as a run deletes each and makes its own; a symbolic link to a folder stays,
-    and is named as one. A folder from before the list, or one whose list is gone, has every zip
-    kept, those an earlier run copied too, each named. Where a zip it did not copy has the file name
-    of one it is to copy, and other bytes, the run refuses, exit 1, before anything there changes,
-    naming the file: it would overwrite it. -Clean still deletes the whole directory, these zips
-    too.
+    dev-launch-zips.txt there, each by its file name once it is copied, and so the zips the run
+    before it copied; it keeps every other zip (Truls, 2026-12-20, on PR #607). It then prints
+    `also loads`, naming each mod there it did not put there: a zip it did not copy, and a folder
+    whose name is none of base, the bundled mods and the mods given. With none it prints no such
+    line. A mod is told by its file's name: `<name>_<version>.zip`, and `<name>_<version>` or
+    `<name>` for a folder. A junction there is not named, as a run deletes each and makes its own; a
+    symbolic link to a folder stays, and is named as one. A folder from before the list, or one
+    whose list is gone, has every zip kept, those an earlier run copied too, each named. Where a zip
+    it did not copy has the file name of one it is to copy, and other bytes, the run refuses, exit
+    1, before anything there changes, naming the file: it would overwrite it. With the same bytes,
+    as a zip there given as its own source, it is left as it is, neither copied nor listed, so it
+    stays. -Clean still deletes the whole directory, these zips too.
 
     THE GAME VERSION. -FactorioExe, else $env:FACTORIO_EXE, else the Steam path Resolve-FactorioExe
     names. Steam updates on its own, so a run without either changes version silently (#321 ruling
@@ -112,13 +113,14 @@
     them (#430); the refusal of a player's mod directory by its path, in any spelling, under a
     scratch %APPDATA% (#454); the use of one it made, a new one and an empty one; and the marker a
     run writes into the folder it builds; the mods it did not put there kept and named, a zip it
-    copied deleted by the next run, a zip by hand it would overwrite refused, and no line where
-    there is none (#571); in folders under the temp directory; and the runner's own verdict on a
-    case. A run is refused, or cleans, or builds its folder from a mod zip for a game whose
-    Factorio.exe is text: it is cut short by a copy that fails, or it writes steam_appid.txt into
-    %TEMP%\dev-launch, as every run does, and fails at the launch it attempts, as no system starts a
-    text file. So no game is needed or started. Not run: a launch that starts, a run given a mod
-    directory, which it would junction in, a bundled mod.
+    copied deleted by the next run, a zip by hand it would overwrite refused, one with the same
+    bytes left unlisted, each zip listed once copied, and no line where there is none (#571); in
+    folders under the temp directory; and the runner's own verdict on a case. A run is refused, or
+    cleans, or builds its folder from a mod zip for a game whose Factorio.exe is text: it is cut
+    short by a copy that fails, or it writes steam_appid.txt into %TEMP%\dev-launch, as every run
+    does, and fails at the launch it attempts, as no system starts a text file. So no game is needed
+    or started. Not run: a launch that starts, a run given a mod directory, which it would junction
+    in, a bundled mod.
 
 .EXAMPLE
     pwsh -File vendor/grado-factorio-tools/scripts/dev-launch.ps1 ./my-mod ./my-mod-assets
@@ -399,7 +401,7 @@ if ($SelfTest) {
                 -not (Test-Path -LiteralPath (Join-Path $folder 'first-mod_1.0.0.zip')) -and
                 (Test-Path -LiteralPath (Join-Path $folder 'second-mod_1.0.0.zip')) -and (Test-Path -LiteralPath $outside) -and
                 ((Get-Content -LiteralPath (Join-Path $folder $COPIED)) -join ',') -ceq 'second-mod_1.0.0.zip' } }
-        @{ Name = 'a zip by hand under the file name of one to copy is refused with exit 1 and left, the folder unchanged; with the same bytes, as from before the list, the run goes on (#571)'; Test = {
+        @{ Name = 'a zip by hand under the file name of one to copy is refused with exit 1 and left, the folder unchanged; with the same bytes, as from before the list or given as its own source, it is neither copied nor listed, and stays (#571)'; Test = {
             $exe = & $fakeGame; $zip = & $modZip 'clash-mod'
             $folder = Join-Path $temp 'clash'
             New-Item -ItemType Directory -Path $folder | Out-Null
@@ -409,8 +411,20 @@ if ($SelfTest) {
             $left = (Get-Content -LiteralPath $there -Raw) -match '^by hand' -and -not (Test-Path -LiteralPath (Join-Path $folder $COPIED))
             Copy-Item -LiteralPath $zip -Destination $there -Force
             $same = & $run $folder @('-FactorioExe', $exe, $zip)
+            $unlisted = -not (Get-Content -LiteralPath (Join-Path $folder $COPIED) -Raw)
+            # Given as its own source, then not given: it stays, and is named.
+            $self = & $run $folder @('-FactorioExe', $exe, $there)
+            $after = & $run $folder @('-FactorioExe', $exe, (& $modZip 'other-mod'))
             (& $refused $got "it holds clash-mod_1.0.0.zip, which dev-launch.ps1 did not copy there") -and $left -and
-                $same.Said.Contains("mod dir    : $folder") } }
+                $same.Said.Contains("mod dir    : $folder") -and $unlisted -and $self.Said.Contains("mod dir    : $folder") -and
+                $after.Said -cmatch 'also loads : clash-mod \(' -and (Test-Path -LiteralPath $there) } }
+        @{ Name = 'a zip is listed once copied: a run whose second copy fails leaves the first listed alone (#571)'; Test = {
+            # zz/listed_1.0.0.zip goes to a folder zz/ that is not there, so its copy, after
+            # good-mod's in name order, fails.
+            $exe = & $fakeGame; $good = & $modZip 'good-mod'; $bad = & $modZip 'zz/listed'
+            $folder = Join-Path $temp 'listed-once'
+            $got = & $run $folder @('-FactorioExe', $exe, $good, $bad)
+            $got.Code -ne 0 -and ((Get-Content -LiteralPath (Join-Path $folder $COPIED)) -join ',') -ceq 'good-mod_1.0.0.zip' } }
         @{ Name = 'a run prints no such line where the folder holds only the mod given, its own zip of the run before and the files the script and the game write (#571)'; Test = {
             $exe = & $fakeGame; $zip = & $modZip 'our-mod'
             $folder = Join-Path $temp 'only-ours'
@@ -481,8 +495,10 @@ $copies = [ordered]@{}
 foreach ($r in $rows | Where-Object { $_.Kind -ne 'directory' }) { $copies["$($r.Name)_$($r.Version).zip"] = $r.Path }
 
 # Before anything there changes: a zip the run did not copy, under the file name of one it is to
-# copy, would be overwritten. The same bytes are let through, as a zip an earlier run copied into
-# a folder from before the list.
+# copy, would be overwritten. One with the same bytes is left as it is, neither copied nor listed,
+# so it stays the next run too: as a zip an earlier run copied into a folder from before the list,
+# or a zip there given as its own source.
+$same = @()
 if (Test-Path -LiteralPath $ModDirectory -PathType Container) {
     $ours = @(Get-CopiedZip -ModDirectory $ModDirectory)
     foreach ($file in $copies.Keys) {
@@ -492,6 +508,7 @@ if (Test-Path -LiteralPath $ModDirectory -PathType Container) {
             [Console]::Error.WriteLine("Refusing -ModDirectory $ModDirectory`: it holds $file, which dev-launch.ps1 did not copy there, and the run would overwrite it with $($copies[$file]). Move it out of the folder, or give it as a mod.")
             exit 1
         }
+        $same += $file
     }
 }
 
@@ -518,11 +535,17 @@ foreach ($file in @(Get-CopiedZip -ModDirectory $ModDirectory)) {
     $there = Join-Path $ModDirectory $file
     if (Test-Path -LiteralPath $there -PathType Leaf) { Remove-Item -LiteralPath $there -Force }
 }
-# Written before the copies, so a run cut short among them leaves each listed.
-Set-Content -LiteralPath (Join-Path $ModDirectory $COPIED) -Value @($copies.Keys) -Encoding utf8
+# Each zip is listed once copied, so the list names no file the run did not put there, a run cut
+# short among the copies too.
+$list = Join-Path $ModDirectory $COPIED
+Set-Content -LiteralPath $list -Value $null -NoNewline
 $links = @{}
 foreach ($r in $rows | Where-Object { $_.Kind -eq 'directory' }) { $links[$r.Name] = $r.Path }
-foreach ($file in $copies.Keys) { Copy-Item -LiteralPath $copies[$file] -Destination (Join-Path $ModDirectory $file) }
+foreach ($file in $copies.Keys) {
+    if ($file -cin $same) { continue }
+    Copy-Item -LiteralPath $copies[$file] -Destination (Join-Path $ModDirectory $file)
+    Add-Content -LiteralPath $list -Value $file -Encoding utf8
+}
 if ($links.Count) { New-ModJunctions -ModDirectory $ModDirectory -Links $links }
 Write-ModList -ModDirectory $ModDirectory -Bundled $bundled -EnabledBundled $enabled -Mods @($rows | ForEach-Object Name)
 # Against the names Write-ModList was given, never the mod-list.json there: the game adds each mod
