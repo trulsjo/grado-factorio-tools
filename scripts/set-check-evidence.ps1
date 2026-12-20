@@ -24,7 +24,7 @@
     WHAT IT REFUSES, exit 1 and the file unchanged, saying what it found: a body with no item, or
     with more than one; and one where a line opens **`check.ps1`:** there in neither form, which it
     will not guess at and names. A -Run given empty, as from a step that failed, or that is not nine
-    digits or more, which pr-body-check.ps1 would not read as a cited run.
+    ASCII digits or more, which pr-body-check.ps1 would not read as a cited run.
 
     THE FILE IS WRITTEN BACK BYTE FOR BYTE but for the item, its line endings, a byte-order mark and
     a last line with no line break included.
@@ -93,7 +93,7 @@ function Find-EvidenceItem {
         if ($said -match '^## ') { $inside = $said.TrimEnd() -ceq '## Evidence'; continue }
         if (-not $inside -or $said -cnotmatch "^(\s*(?:[-*+]\s+)?)($([regex]::Escape($LEAD)).*?)\s*$") { continue }
         $item = $Matches[2]; $at = $m.Index + $Matches[1].Length
-        $ok = $item -cmatch "^$([regex]::Escape($LEAD)) (?:CI's run \d{9,} passed on every job|passed locally, on \w+, in the pre-push hook)\.$"
+        $ok = $item -cmatch "^$([regex]::Escape($LEAD)) (?:CI's run [0-9]{9,} passed on every job|passed locally, on \w+, in the pre-push hook)\.$"
         @{ Line = $line; Index = $at; Text = $item; Ok = $ok }
     }
 }
@@ -168,7 +168,8 @@ if ($SelfTest) {
             & $check "a body with $($c[0]) under ## Evidence is refused, exit 1, with what was found, and left as it was" ($got.Code -eq 1 -and $got.Text -ceq $before -and $got.Said.Contains($c[2])) "$($got.Code) $($got.Said)"
         }
         $before = & $body "- $local"
-        foreach ($bad in '', ' ', '12345678', 'abc') {
+        # Nine Arabic-Indic digits, which .NET's \d takes.
+        foreach ($bad in '', ' ', '12345678', 'abc', (-join [char[]] (0x0661..0x0669))) {
             $got = & $onFile $before @('-Run', $bad)
             & $check "a -Run of '$bad' is refused, exit 1, and the file left as it was" ($got.Code -eq 1 -and $got.Text -ceq $before -and $got.Said.Contains('-Run')) "$($got.Code) $($got.Said)"
         }
@@ -211,7 +212,8 @@ if ($SelfTest) {
 
 # Written whole and not thrown: the error view wraps a thrown message at the console's width.
 $refuse = { param([string] $Why) [Console]::Error.WriteLine("FAILED - set-check-evidence: $Path was not changed: $Why"); exit 1 }
-if ($PSBoundParameters.ContainsKey('Run') -and $Run -notmatch '\A\d{9,}\z') { & $refuse "-Run is '$Run', not a run id of nine digits or more" }
+# ASCII digits alone: .NET's \d takes any script's, which Latin-1 writes as `?`.
+if ($PSBoundParameters.ContainsKey('Run') -and $Run -notmatch '\A[0-9]{9,}\z') { & $refuse "-Run is '$Run', not a run id of nine digits or more" }
 if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { & $refuse "there is no file $Path" }
 $done = Set-EvidenceItem -File (Resolve-Path -LiteralPath $Path).ProviderPath -Item (Get-EvidenceItem $Run)
 if ($done.ContainsKey('Problem')) { & $refuse $done.Problem }
