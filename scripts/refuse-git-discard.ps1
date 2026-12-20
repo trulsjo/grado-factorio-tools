@@ -276,72 +276,16 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-# ConvertFrom-GitBashPath, which refuse-pr-body.ps1 reads a path with too; and, for -SelfTest,
-# Get-HookWiring. Loaded in a try, so that a missing or broken file is said as NOT checked below,
-# not lost in a bare error exit.
+# Get-GitCallVerdict, which refuse-non-ancestor-reset.ps1 reads a command with too; and, for
+# -SelfTest, Get-HookWiring. Loaded in a try, so that a missing or broken file is said as NOT
+# checked below, not lost in a bare error exit.
 $loadError = $null
 try { . "$PSScriptRoot/hook-matcher.ps1" } catch { $loadError = $_.Exception.Message }
 
-# The words of $Command, quotes taken off, with each operator that ends a command as a word of its
-# own, and $null where a quote is left open: what is left over is the open quote. Comment marks a
-# word that opens with a `#` as written, outside quotes: one that starts a comment (PR #576's
-# review, finding P).
-function Split-ShellCommand {
-    param([AllowEmptyString()] [string] $Command, [switch] $GitBash)
-    # Under the Bash tool, an `&` straight after `<` or `>` duplicates a descriptor, as `2>&1`, and
-    # a `|` straight after `>` overrides noclobber, as `>|`: each is the word's, no operator
-    # (#591). Each pair is matched whole, so an escaped `\>` or `\<` is no redirection and the `&`
-    # or `|` after it stays an operator; under the PowerShell tool each is an operator, as before
-    # (PR #595's review, finding A). Under the Bash tool `&>` and `&>>` send both streams to their
-    # target, before the command or after it: each starts a word, its `&` no operator (finding B).
-    $redirection = if ($GitBash) { '[<>]&|>\||' } else { '' }
-    $both = if ($GitBash) { '&>>?' } else { '(?!)' }
-    $part = '(?:' + $redirection + '[^\s;|&(){}"''\\`]|[\\`].|"(?:[^"\\`]|[\\`].)*"|''[^'']*'')'
-    $ampersand = if ($GitBash) { '&(?!>)' } else { '&' }
-    $pattern = '(?<op>&&|\|\||[;|\n(){}]|' + $ampersand + ')|(?<word>' + $both + $part + '*|' + $part + '+)|[ \t\r]+'
-    $matched = [regex]::Matches($Command, $pattern)
-    if (($matched | Measure-Object Length -Sum).Sum -ne $Command.Length) { return $null }
-    # Redirection: the word as written, quotes kept, where it starts as a redirection does, and ''
-    # where not: a quoted or escaped one, as `'>out'`, is a word bash runs or passes on (finding
-    # B), and a quoted target joined on, as `<<<''`, is one word, not the operator alone (finding
-    # J).
-    , @(foreach ($m in $matched) {
-            if ($m.Groups['op'].Success) { @{ Op = $m.Value } }
-            elseif ($m.Groups['word'].Success) {
-                @{ Word = $m.Value -replace '"|''', ''; Comment = $m.Value -like '#*'; Redirection = if ($m.Value -match '^(?:&>|[\d*]*[<>])') { $m.Value } else { '' } }
-            }
-        })
-}
-
-# How many words a redirection at $Word takes: 2 for one written apart from its target, as `2>`,
-# `>`, `>&`, `>|`, `&>`, or the here-string's `<<<` and the here-document's `<<-` (finding D); 1
-# for one with its target joined on, as `>/dev/null`, `2>&1` or `&>out`, which Split-ShellCommand
-# keeps whole (#591; PR #595's review, finding B); 0 for a word that is none. Each caller gives
-# $Word as written, so a quoted target joined on, as `<<<''`, is read as joined (finding J).
-function Get-RedirectionWordCount {
-    param([string] $Word)
-    if ($Word -match '^(?:&>>?|[\d*]*(?:<<<|<<-|[<>]{1,2}[&|]?))$') { 2 } elseif ($Word -match '^(?:&>|[\d*]*[<>]{1,2})') { 1 } else { 0 }
-}
-
-# $Words less each redirection, with its target: a word that $Redirections, the splitter's, gives
-# as written at its place. A quoted one, as `'&>'` or `'>'` after `-e`, is a word git takes, not a
-# redirection (PR #595's review, finding K); and under the PowerShell tool no word starts with
-# `&>`, its `&` an operator there.
-function Remove-Redirection {
-    param([string[]] $Words, [string[]] $Redirections)
-    for ($k = 0; $k -lt $Words.Count; $k++) {
-        $taken = if ($k -lt $Redirections.Count -and $Redirections[$k]) { Get-RedirectionWordCount $Redirections[$k] } else { 0 }
-        if ($taken) { $k += $taken - 1; continue }
-        $Words[$k]
-    }
-}
-
 # What a git call's subcommand and arguments need of the tree to be refused: 'dirty', 'untracked',
 # 'ignored' for a clean that deletes ignored files too, or nothing, which lets it through.
-# $Redirections gives each word of $Rest as written where it is a redirection.
 function Get-GitRisk {
-    param([string] $Subcommand, [string[]] $Rest, [string[]] $Redirections)
-    $Rest = @(Remove-Redirection $Rest $Redirections)
+    param([string] $Subcommand, [string[]] $Rest)
     $has = { param([string[]] $names) [bool] ($Rest | Where-Object { $_ -cin $names }) }
     switch -CaseSensitive ($Subcommand) {
         'checkout' { if ($Rest -and -not (& $has '-b')) { 'dirty' } }
@@ -352,6 +296,25 @@ function Get-GitRisk {
         # -x or -X, alone or among other short options, as -fdx: ignored files are deleted too.
         'clean' { if ($Rest -cmatch '^-[^-]*[xX]') { 'ignored' } else { 'untracked' } }
     }
+}
+
+# Whether a `git clean` with the arguments $Options deletes the untracked files as well as the
+# ignored ones. Only -x does; -X leaves them, so it owes no commit. A redirection's target or a
+# pathspec after `--` spelled `-x` is no option (PR #575's review, finding O). Nor is -e's pattern:
+# the letters after an `e` in a cluster, or the word after one that ends in `e`, or after
+# `--exclude` (finding S). The options end at a `--` that is no such pattern: `-e --` excludes `--`
+# (finding U).
+function Test-DeletesUntracked {
+    param([string[]] $Options)
+    for ($k = 0; $k -lt $Options.Count; $k++) {
+        if ($Options[$k] -ceq '--') { break }
+        if ($Options[$k] -ceq '--exclude') { $k++; continue }
+        if ($Options[$k] -cnotmatch '^-[^-]') { continue }
+        $cluster = @($Options[$k].Substring(1) -csplit 'e', 2)
+        if ($cluster[0] -cmatch 'x') { return $true }
+        if ($cluster.Count -eq 2 -and $cluster[1] -eq '') { $k++ }
+    }
+    $false
 }
 
 # The tree at $Dir: its top, whether a tracked file has changed, whether a file is untracked, and,
@@ -375,334 +338,26 @@ function Get-TreeState {
 }
 
 # What to do with $Command run from $Cwd: @{ Refuse = <reason> }, @{ Unchecked = <why> }, or $null
-# to let it through in silence. The refusal of a clean with -x or -X holds three keys more, which
-# pick its advice: Ignored, whether the tree holds an ignored file; Untracked, whether it holds an
-# untracked file the clean deletes, as a -x clean does; and Top, the tree's top for the listing
-# (#569). -GitBash where Git Bash runs it, the Bash tool: only there is
-# `/c/...` a path to `C:/...`.
+# to let it through in silence, as hook-matcher.ps1's Get-GitCallVerdict walks it. The refusal of a
+# clean with -x or -X holds three keys more, which pick its advice: Ignored, whether the tree holds
+# an ignored file; Untracked, whether it holds an untracked file the clean deletes, as a -x clean
+# does; and Top, the tree's top for the listing (#569).
 function Get-GitRefusal {
     param([AllowEmptyString()] [string] $Command, [string] $Cwd, [switch] $GitBash)
-    $native = { param($p) if ($GitBash) { ConvertFrom-GitBashPath $p } else { $p } }
-    if (-not $Command.Trim()) { return @{ Unchecked = 'the tool call held no command' } }
-    $words = Split-ShellCommand $Command -GitBash:$GitBash
-    if ($null -eq $words) {
-        if ($Command -match '\bgit\b') { return @{ Unchecked = 'its quotes could not be paired, so its git calls could not be read' } }
-        return $null
+    Get-GitCallVerdict -Command $Command -Cwd $Cwd -GitBash:$GitBash -Risk { param($Git) Get-GitRisk -Subcommand $Git.Subcommand -Rest $Git.Rest } -Judge {
+        param([string] $At, [string] $Risk, [hashtable] $Git)
+        $tree = Get-TreeState $At -Ignored:($Risk -eq 'ignored')
+        if (-not $tree) { return @{ Unchecked = "git could not read a working tree at $At for ``$($Git.Call)``." } }
+        if ($Risk -eq 'ignored' -and ($tree.Untracked -or $tree.Ignored)) {
+            @{ Refuse = "``$($Git.Call)`` would delete the untracked and ignored files in $($tree.Top), which are what it deletes."; Ignored = $tree.Ignored; Untracked = $tree.Untracked -and (Test-DeletesUntracked $Git.Rest); Top = $tree.Top }
+        }
+        elseif ($Risk -eq 'dirty' -and $tree.Dirty) {
+            @{ Refuse = "``$($Git.Call)`` would discard, overwrite or hide uncommitted work in $($tree.Top): a tracked file there has changed, staged or not." }
+        }
+        elseif ($Risk -eq 'untracked' -and $tree.Untracked) {
+            @{ Refuse = "``$($Git.Call)`` would delete the untracked files in $($tree.Top), which are what it deletes." }
+        }
     }
-    # Where the shell may stand, one branch each (#572): Dir, or Lost, why it is not known; Pushed,
-    # the places a pushd saved; Saved, the places a subshell's `(` keeps for its `)`; Status of the
-    # last command run, ok, fail or unknown; Skip, whether the branch skips the command now read,
-    # and Depth, the groups it is inside while skipping; Failed, a move that failed, kept only to
-    # the end of its and-or list, and FailedIn, the groups open where it failed; Notes, each move
-    # that may not have run or was undone; and Last, the last move, which a subshell's `)` names
-    # (PR #576's review, finding E: every branch holds it, which strict mode reads).
-    $branches = [Collections.Generic.List[hashtable]]::new()
-    $branches.Add(@{ Dir = $Cwd; Lost = $null; Pushed = @(); Saved = @(); Status = 'unknown'; Skip = $false; Depth = 0; Failed = $false; FailedIn = 0; Notes = @(); Last = $null })
-    $copy = { param($b, $with) $c = $b.Clone(); foreach ($k in $with.Keys) { $c[$k] = $with[$k] }; $c }
-    # A result as `!` flips it; one not known stays so. And for each group open, whether a `!`
-    # leads it, which flips its result at its end (#582).
-    $flipped = @{ ok = 'fail'; fail = 'ok'; unknown = 'unknown' }
-    $flips = [Collections.Generic.Stack[bool]]::new()
-    $keep = {
-        param($list)
-        $seen = @{}
-        $kept = [Collections.Generic.List[hashtable]]::new()
-        foreach ($b in $list) {
-            $places = { param($list) (@($list) | ForEach-Object { if ($_) { "$($_.Dir)>$($_.Lost)" } else { '-' } }) -join '|' }
-            $key = ($b.Dir, $b.Lost, (& $places $b.Pushed), (& $places $b.Saved), $b.Status, $b.Skip, $b.Depth, $b.Failed) -join "`t"
-            if (-not $seen.ContainsKey($key)) { $seen[$key] = $true; $kept.Add($b) }
-        }
-        , $kept
-    }
-    # Why a call was judged where it was, naming each move that may not have run or was undone.
-    $tells = { param($b, $lead = 'Judged there because') if ($b.Notes) { " $lead $($b.Notes -join '; and ')." } else { '' } }
-    $segment = [Collections.Generic.List[string]]::new()
-    # Each word of the segment as written where it is a redirection, not quoted, and '' where not
-    # (findings B and J).
-    $redirections = [Collections.Generic.List[string]]::new()
-    $waits = $false
-    # Where the segment's first comment word falls, if it holds one (finding P).
-    $remark = -1
-    foreach ($w in @($words) + @(@{ Op = 'end' })) {
-        if (-not $w.ContainsKey('Op')) {
-            if ($w.Comment -and $remark -lt 0) { $remark = $segment.Count }
-            $segment.Add($w.Word); $redirections.Add($w.Redirection); continue
-        }
-        # Under the Bash tool, a `!` that leads a command flips its result, and the command runs as
-        # without it, each `!` flipping it again (#582); one alone before `(` or `{` flips the
-        # group's, at its end. Under the PowerShell tool `!` is pwsh's `-not`, read as a word. The
-        # shell keywords that lead a command, `time` with its `-p` and `--`, in any order with
-        # `!`, are passed over too, under the Bash tool alone (#588).
-        $bang = 0
-        $keyword = $false
-        $lead = 0
-        while ($GitBash -and $lead -lt $segment.Count) {
-            if ($segment[$lead] -ceq '!') { $bang++ }
-            elseif ($segment[$lead] -cin 'if', 'then', 'else', 'elif', 'while', 'until', 'do', 'time') {
-                $keyword = $true
-                if ($segment[$lead] -ceq 'time' -and $lead + 1 -lt $segment.Count -and $segment[$lead + 1] -ceq '-p') { $lead++ }
-                if ($segment[$lead] -cin 'time', '-p' -and $lead + 1 -lt $segment.Count -and $segment[$lead + 1] -ceq '--') { $lead++ }
-            }
-            else { break }
-            $lead++
-        }
-        $flip = $bang % 2 -eq 1
-        $leadWords = @($segment | Select-Object -First $lead)
-        # The assignments that lead a command, as `MSYS_NO_PATHCONV=1 git ...`; not a later one.
-        # Under the Bash tool, a redirection before the command, among them or not, with its
-        # target (#591): bash runs the command after it. After one, as after an assignment, `!`
-        # and a keyword are words, as bash reads them.
-        while ($lead -lt $segment.Count) {
-            $taken = if ($GitBash -and $redirections[$lead]) { Get-RedirectionWordCount $redirections[$lead] } else { 0 }
-            if ($segment[$lead] -match '^\w+=') { $lead++ }
-            elseif ($taken) { $lead += $taken }
-            else { break }
-        }
-        $s = @($segment | Select-Object -Skip $lead)
-        # Each word of $s as written where it is a redirection, for Remove-Redirection (finding K).
-        $sRedirections = [string[]] @($redirections | Select-Object -Skip $lead)
-        # How many words after the command's name come before a comment.
-        $uncommented = if ($remark -gt $lead) { $remark - $lead - 1 } else { $s.Count }
-        $remark = -1
-        # Whether a command came before the operator, an assignment alone counted (PR #576's
-        # review, finding K).
-        $had = $segment.Count -gt 0
-        $segment.Clear()
-        $redirections.Clear()
-        if ($s) {
-            # The command as a reason names it, a word holding a path quoted: one flat list, or two
-            # words after it are joined as `System.Object[]` (PR #576's review, finding G).
-            $written = (@($leadWords | ForEach-Object { "$_ " }) -join '') + ((@($s[0]) + @(@($s | Select-Object -Skip 1) | ForEach-Object { if ($_ -match '[\\/:]') { "'$_'" } else { $_ } })) -join ' ')
-            $next = [Collections.Generic.List[hashtable]]::new()
-            # The branches that skip the command, whose result `!` does not flip.
-            $passed = [Collections.Generic.HashSet[hashtable]]::new()
-            $judged = @()
-            # Git Bash's `cd`, `pushd` and `popd` are lowercase alone: `CD` is no command there, and
-            # no move (#590).
-            $noBashMove = $GitBash -and $s[0] -in 'cd', 'pushd', 'popd' -and $s[0] -cnotin 'cd', 'pushd', 'popd'
-            foreach ($b in $branches) {
-                if ($b.Skip) {
-                    $null = $passed.Add($b)
-                    # A command skipped is no move, but named as one that may not run, inside a
-                    # group skipped whole too (PR #576's review, finding F); one alone ends the
-                    # skip, a group's `)` ends its.
-                    if ($s[0] -in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location', 'popd', 'Pop-Location' -and -not $noBashMove) { $b.Notes = @($b.Notes) + "``$written``, after ``$($b.SkipBy)``, may not run" }
-                    if ($b.Depth -eq 0) { $b.Skip = $false }
-                    $next.Add($b); continue
-                }
-                # A move Git Bash has no command for fails there, so where a git call after it runs
-                # is not known (PR #564's review, finding J); so is `CD`, so every move test below
-                # sees `cd`, `pushd` and `popd` in lowercase under the Bash tool.
-                if ($noBashMove -or ($GitBash -and $s[0] -in 'chdir', 'sl', 'Set-Location', 'Push-Location', 'Pop-Location')) {
-                    $next.Add((& $copy $b @{ Lost = "``$($s[0])`` is no Git Bash command"; Status = 'unknown'; Notes = @(); Last = $written })); continue
-                }
-                # A pushd with an option, as `-n` or `+1`, or with none, which swaps the top two;
-                # a popd with any; and `cd -` or `cd +`, back or on through the places visited:
-                # where each leaves the shell is not followed, so it is not known, and so is the
-                # stack a pushd or popd leaves (PR #576's review, finding B, route (b)). Its words
-                # are read less a redirection and a comment, a `#` word in quotes no comment
-                # (finding P), and the options end at `--`; under the PowerShell tool, pushd and
-                # popd are Push-Location and Pop-Location, read as before, `-Path` and `-PassThru`
-                # included (finding L). A move with no word the move below takes for its target,
-                # of any kind, as a bare `cd`, `pushd` or `Set-Location`, `pushd -- -n`, or
-                # `pushd # here`, whose `#` opens a comment, is not known either, by name (finding
-                # Q; #582): a bare `cd` in Git Bash goes home, which is not followed. So is a move
-                # after a shell keyword, which is not followed (#588).
-                $rest = @(Remove-Redirection @($s | Select-Object -Skip 1 | Select-Object -First $uncommented) @($sRedirections | Select-Object -Skip 1 | Select-Object -First $uncommented))
-                $dash = [array]::IndexOf([string[]] $rest, '--')
-                $opts = if ($dash -ge 0) { @($rest | Select-Object -First $dash) } else { $rest }
-                $named = if ($dash -ge 0) { @($rest | Select-Object -Skip ($dash + 1)) } else { @($rest -notmatch '^[-+]') }
-                $targets = @($rest | Where-Object { $_ -notlike '-*' })
-                $afterKeyword = $keyword -and $s[0] -in 'cd', 'pushd', 'popd'
-                if ($afterKeyword -or
-                    ($GitBash -and $s[0] -ceq 'pushd' -and (-not $named -or @($opts -match '^[-+]'))) -or ($GitBash -and $s[0] -ceq 'popd' -and $rest) -or
-                    ($s[0] -in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location' -and $targets.Count -eq 0) -or
-                    ($s[0] -in 'cd', 'chdir', 'sl', 'Set-Location' -and @($rest | Where-Object { $_ -in '-', '+' }))) {
-                    $why = if ($afterKeyword) { "``$written`` moves after a shell keyword, which this does not follow" } else { "``$written`` moves where this does not follow" }
-                    $stack = if ($s[0] -in 'pushd', 'popd', 'Push-Location') { , @(@{ Dir = $b.Dir; Lost = $why; Notes = @(); By = $written }) } else { , $b.Pushed }
-                    $next.Add((& $copy $b @{ Lost = $why; Pushed = $stack; Status = 'unknown'; Notes = @(); Last = $written })); continue
-                }
-                # popd returns to where the matching pushd started; with none, where it stands is
-                # not known (#572).
-                if ($s[0] -in 'popd', 'Pop-Location') {
-                    $push = if ($s[0] -ceq 'popd') { 'pushd' } else { 'Push-Location' }
-                    if ($b.Pushed) {
-                        $top = $b.Pushed[-1]
-                        $next.Add((& $copy $b @{ Dir = $top.Dir; Lost = $top.Lost; Pushed = @($b.Pushed | Select-Object -SkipLast 1); Status = 'ok'
-                                    Notes = @($top.Notes) + "``$($s[0])`` returns to where ``$($top.By)`` started"; Last = $written }))
-                    }
-                    else { $next.Add((& $copy $b @{ Lost = "``$($s[0])`` has no ``$push`` before it in the command"; Status = 'unknown'; Notes = @(); Last = $written })) }
-                    continue
-                }
-                # A move to a literal directory lasts for what follows it, where it runs. One to a
-                # whole path says where the session stands again after a lost move; a relative one
-                # does not (PR #564's review, finding N). Where it fails, the shell stays: that
-                # branch is kept for an `||` after it, and dropped at the and-or list's end.
-                if ($s[0] -in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location') {
-                    # A relative move keeps the notes of how the branch got where it moves from; a
-                    # move to a whole path says where it stands, and drops them (finding F).
-                    $moved = & $copy $b @{ Status = 'ok'; Failed = $false }
-                    if ($s[0] -in 'pushd', 'Push-Location') { $moved.Pushed = @($b.Pushed) + @{ Dir = $b.Dir; Lost = $b.Lost; Notes = $b.Notes; By = $written } }
-                    # An empty target, as `cd ''`, leaves the shell where it is.
-                    $target = $targets[0]
-                    if ($target -and $target -notmatch '[$*?%]') {
-                        $nativeTarget = & $native $target
-                        $moved.Dir = [IO.Path]::GetFullPath($nativeTarget, $b.Dir)
-                        if ([IO.Path]::IsPathFullyQualified($nativeTarget)) { $moved.Lost = $null; $moved.Notes = @() }
-                    }
-                    # After `!`, a move made fails, so what follows `||` runs where it moved, and a
-                    # move that failed runs what follows `&&` (#582).
-                    if ($flip) { $moved.Notes = @($moved.Notes) + "``$written`` is read as made, its result flipped by ``!``" }
-                    $moved.Last = $written
-                    $next.Add($moved)
-                    $next.Add((& $copy $b @{ Status = 'fail'; Failed = $true; FailedIn = @($b.Saved).Count; Notes = @($b.Notes) + "``$written``, before ``$(if ($flip) { '&&' } else { '||' })``, may fail" }))
-                    continue
-                }
-                $b.Status = 'unknown'
-                if ($s[0] -match '^(.*[\\/])?git(\.exe)?$') { $judged += $b }
-                $next.Add($b)
-            }
-            if ($flip) { foreach ($b in $next) { if (-not $passed.Contains($b)) { $b.Status = $flipped[$b.Status] } } }
-            if ($judged) {
-                $i = 1
-                $atPath = $null
-                while ($i -lt $s.Count -and $s[$i] -like '-*') {
-                    if ($s[$i] -match '^--(git-dir|work-tree)') { return @{ Unchecked = "``git $($s[$i])`` names its repository, and this reads only the directory a git call runs in" } }
-                    if ($s[$i] -ceq '-C') { $atPath = @($atPath) + (& $native $s[$i + 1]); $i += 2 }
-                    elseif ($s[$i] -ceq '-c') { $i += 2 }
-                    else { $i++ }
-                }
-                $risk = if ($i -lt $s.Count) { Get-GitRisk -Subcommand $s[$i] -Rest @($s | Select-Object -Skip ($i + 1)) -Redirections @($sRedirections | Select-Object -Skip ($i + 1)) }
-                if ($risk) {
-                    $call = "git $(@($s | Select-Object -Skip $i) -join ' ')"
-                    # Only -x deletes the untracked files as well; -X leaves them, so it owes no
-                    # commit. A redirection's target or a pathspec after `--` spelled `-x` is no
-                    # option (PR #575's review, finding O). Nor is -e's pattern: the letters after
-                    # an `e` in a cluster, or the word after one that ends in `e`, or after
-                    # `--exclude` (finding S). The options end at a `--` that is no such pattern:
-                    # `-e --` excludes `--` (finding U).
-                    $options = @(Remove-Redirection @($s | Select-Object -Skip ($i + 1)) @($sRedirections | Select-Object -Skip ($i + 1)))
-                    $deletesUntracked = $false
-                    for ($k = 0; $k -lt $options.Count; $k++) {
-                        if ($options[$k] -ceq '--') { break }
-                        if ($options[$k] -ceq '--exclude') { $k++; continue }
-                        if ($options[$k] -cnotmatch '^-[^-]') { continue }
-                        $cluster = @($options[$k].Substring(1) -csplit 'e', 2)
-                        if ($cluster[0] -cmatch 'x') { $deletesUntracked = $true }
-                        if ($cluster.Count -eq 2 -and $cluster[1] -eq '') { $k++ }
-                    }
-                    $refusal = $unchecked = $null
-                    foreach ($b in $judged) {
-                        $at = $b.Dir
-                        # A whole path after -C says where the call runs, a lost move or not.
-                        $known = -not $b.Lost
-                        foreach ($p in @($atPath | Where-Object { $_ })) {
-                            $at = [IO.Path]::GetFullPath($p, $at)
-                            if ([IO.Path]::IsPathFullyQualified($p)) { $known = $true }
-                        }
-                        if (-not $known) { $unchecked ??= "$($b.Lost), so where ``$call`` runs after it could not be told.$(& $tells $b 'It may run there because')"; continue }
-                        $tree = Get-TreeState $at -Ignored:($risk -eq 'ignored')
-                        if (-not $tree) { $unchecked ??= "git could not read a working tree at $at for ``$call``.$(& $tells $b 'It may run there because')"; continue }
-                        # A refusal names the moves of each branch judged at this place, so a move
-                        # skipped is named beside one that ran (finding F).
-                        $here = @{ Notes = @($judged | Where-Object { $_.Dir -eq $b.Dir -and $_.Lost -eq $b.Lost } | ForEach-Object { $_.Notes } | Select-Object -Unique) }
-                        if ($risk -eq 'ignored' -and ($tree.Untracked -or $tree.Ignored)) {
-                            $refusal = @{ Refuse = "``$call`` would delete the untracked and ignored files in $($tree.Top), which are what it deletes.$(& $tells $here)"; Ignored = $tree.Ignored; Untracked = $tree.Untracked -and $deletesUntracked; Top = $tree.Top }
-                        }
-                        elseif ($risk -eq 'dirty' -and $tree.Dirty) {
-                            $refusal = @{ Refuse = "``$call`` would discard, overwrite or hide uncommitted work in $($tree.Top): a tracked file there has changed, staged or not.$(& $tells $here)" }
-                        }
-                        elseif ($risk -eq 'untracked' -and $tree.Untracked) {
-                            $refusal = @{ Refuse = "``$call`` would delete the untracked files in $($tree.Top), which are what it deletes.$(& $tells $here)" }
-                        }
-                        if ($refusal) { return $refusal }
-                    }
-                    if ($unchecked) { return @{ Unchecked = $unchecked.TrimEnd('.') } }
-                }
-            }
-            $branches = & $keep $next
-        }
-        # What the operator does to each branch. The end of an and-or list drops a failed move's
-        # branch: a move that fails is not read (#572's brief), only an `||` that answers one.
-        $op = $w.Op
-        # A line break straight after `&&` or `||` goes on with the and-or list, in either shell:
-        # it ends no skip (PR #576's review, finding C). One after a command, an assignment alone
-        # too, ends the list (finding K).
-        if ($op -eq "`n" -and -not $had -and $waits) { continue }
-        $waits = $op -in '&&', '||'
-        if ($op -in '(', '{') { $flips.Push($flip) }
-        # A `)` or `}` with none open, which neither shell runs, flips nothing.
-        $flipGroup = $false
-        if ($op -in ')', '}') { $null = $flips.TryPop([ref] $flipGroup) }
-        $next = [Collections.Generic.List[hashtable]]::new()
-        foreach ($b in $branches) {
-            if ($op -in '(', '{') {
-                if ($b.Skip) { $b.Depth++ }
-                elseif ($op -eq '(' -and $GitBash) { $b.Saved = @($b.Saved) + , @{ Dir = $b.Dir; Lost = $b.Lost; Pushed = $b.Pushed; Notes = $b.Notes } }
-                else { $b.Saved = @($b.Saved) + , $null }
-                $next.Add($b); continue
-            }
-            if ($op -in ')', '}') {
-                if ($b.Skip) {
-                    if ($b.Depth -gt 0) { $b.Depth-- }
-                    if ($b.Depth -eq 0) { $b.Skip = $false }
-                    $next.Add($b); continue
-                }
-                # A branch that ran the group has its result flipped by a `!` before it; one that
-                # skipped it whole, above, has not.
-                $open = @($b.Saved).Count
-                if ($flipGroup) {
-                    $b = & $copy $b @{ Status = $flipped[$b.Status] }
-                    # A move that failed in the group is answered by the other operator once the
-                    # group's result is flipped (PR #587's review, finding C); one that failed
-                    # before the group is not (finding J).
-                    if ($b.Failed -and $b.FailedIn -ge $open) {
-                        $n = @($b.Notes)
-                        for ($i = $n.Count - 1; $i -ge 0; $i--) {
-                            if ($n[$i] -match ', before `(&&|\|\|)`, may fail$') {
-                                $other = if ($Matches[1] -eq '&&') { '||' } else { '&&' }
-                                $n[$i] = $n[$i] -replace '`(&&|\|\|)`, may fail$', "``$other``, may fail"
-                                break
-                            }
-                        }
-                        $b.Notes = $n
-                    }
-                }
-                if (@($b.Saved).Count) {
-                    $was = @($b.Saved)[-1]
-                    $b.Saved = @($b.Saved | Select-Object -SkipLast 1)
-                    # A subshell's moves end at its `)`, under the Bash tool (#572), and so does a
-                    # push made in it, which may not move at all (PR #576's review, finding A).
-                    if ($was -and ($was.Dir -ne $b.Dir -or $was.Lost -ne $b.Lost)) {
-                        $note = if ($b.Last) { "``$($b.Last)`` ends with its subshell, at the ``)``" } else { 'a move inside parentheses ends with its subshell, at the `)`' }
-                        $b = & $copy $b @{ Dir = $was.Dir; Lost = $was.Lost; Pushed = $was.Pushed; Notes = @($was.Notes) + $note }
-                    }
-                    elseif ($was) { $b = & $copy $b @{ Pushed = $was.Pushed } }
-                }
-                # A move that failed in the group failed, once it ends, in the group around it.
-                if ($open -and $b.FailedIn -ge $open) { $b = & $copy $b @{ FailedIn = $open - 1 } }
-                $next.Add($b); continue
-            }
-            if ($b.Skip -and $b.Depth -gt 0) { $next.Add($b); continue }
-            if ($op -in '&&', '||') {
-                $runs = if ($op -eq '&&') { 'ok' } else { 'fail' }
-                if ($b.Status -eq 'unknown') {
-                    $next.Add((& $copy $b @{ Status = $runs; Skip = $false }))
-                    $next.Add((& $copy $b @{ Status = $(if ($runs -eq 'ok') { 'fail' } else { 'ok' }); Skip = $true; SkipBy = $op }))
-                }
-                else { $b.Skip = $b.Status -ne $runs; $b.SkipBy = $op; $next.Add($b) }
-                continue
-            }
-            # `;`, `&`, `|` and a line break end the and-or list; the next command runs anyway.
-            if ($b.Failed) { continue }
-            $b.Skip = $false
-            $next.Add($b)
-        }
-        $branches = & $keep $next
-        if (@($branches).Count -gt 64) { return @{ Unchecked = 'its moves branch more ways than this follows' } }
-        if (-not @($branches).Count) { break }
-    }
-    $null
 }
 
 # The JSON that tells the agent a command was let through unchecked, and why.
