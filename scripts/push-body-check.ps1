@@ -22,17 +22,20 @@
     IT MAKES A NETWORK CALL: one for each branch pushed, and one for each run a body cites.
 
     WHAT IT REFUSES, exit 1 and the push stopped: a body citing a run of the check workflow that ran
-    on another commit than the one pushed. Nothing else a body holds is refused here: a cited run
-    on that commit that failed, or is of another workflow, and each other finding, is
+    on another commit than the one pushed. Nothing else a body holds is refused here: a cited run on
+    that commit that failed, or is of another workflow, and each other finding, is
     pr-body-check.ps1's, in the refuse-pr-body.ps1 hook and in CI.
 
     WHAT IT LETS THROUGH, SAYING THE BODY WAS NOT CHECKED: a branch with no open pull request; gh
     not there, not signed in or failing, as with no network; a cited run gh cannot read; and
     anything else it fails on. A push is not stopped by what this could not read.
 
-    WHAT IT CANNOT SEE. Which remote is pushed to: a branch pushed to another remote is held to this
-    repository's pull request from a branch of that name. A body edited after it was read. A run
-    cited in words cited-run-lib.ps1 does not read. And a push with --no-verify, which runs no hook.
+    WHAT IT LETS THROUGH too, saying so: a push given with -RemoteUrl, as the hook gives git's, to a
+    URL that is not one of origin's push URLs, as to a fork or a mirror, whose pull requests are not
+    read. Run without -RemoteUrl, it takes the push to be origin's.
+
+    WHAT IT CANNOT SEE. A body edited after it was read. A run cited in words cited-run-lib.ps1 does
+    not read. And a push with --no-verify, which runs no hook.
 
 .PARAMETER SelfTest
     Run the cases that hold this header, naming each as it runs: the ref lines and the verdict on
@@ -47,7 +50,7 @@
 
 #Requires -Version 7
 [CmdletBinding()]
-param([switch] $SelfTest)
+param([switch] $SelfTest, [string] $RemoteUrl)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -165,6 +168,14 @@ if ($SelfTest) {
             $stopped.Text.Contains("run 222222222, which ran on $second, not on $first") -and $stopped.Text.Contains("passed locally, on $platform, in the pre-push hook")) "$($stopped.Code) $($stopped.Text)"
         $went = & $push 'fresh' '**`check.ps1`:** CI''s run 111111111 passed on every job.'
         & $check 'a push whose body cites a run on the commit pushed, which is not HEAD, goes through, with no body said to be unchecked' ($went.Code -eq 0 -and $went.There -and $went.Text -notmatch 'body was NOT checked') "$($went.Code) $($went.Text)"
+        # The same stale body, pushed to another remote, not origin: its pull request is not read.
+        git init --quiet --bare (Join-Path $temp 'mirror.git')
+        git -C $work remote add mirror (Join-Path $temp 'mirror.git')
+        Set-Content -LiteralPath (Join-Path $bin 'pr.json') -Value (ConvertTo-Json -Compress -InputObject @(@{ number = 12; body = 'run 222222222'; isCrossRepository = $false }))
+        $mirrored = git -C $work push mirror "${first}:refs/heads/stale" 2>&1 | Out-String
+        $mirroredCode = $LASTEXITCODE
+        & $check 'a push to another remote than origin goes through, with a line naming its URL and saying the body was not checked' ($mirroredCode -eq 0 -and
+            $mirrored -match 'mirror\.git, which is not origin''s, so .* NOT checked') "$mirroredCode $mirrored"
         $without = & $push 'without' $null
         & $check 'a push of a branch with no open pull request goes through, with a line saying no body was checked and why' ($without.Code -eq 0 -and $without.There -and $without.Text -match 'without has no open pull request, so .* NOT checked') "$($without.Code) $($without.Text)"
         # A gh that fails, as with no network.
@@ -194,6 +205,11 @@ try {
     if ($loadError) { throw "cited-run-lib.ps1, beside this script, could not be loaded ($loadError)" }
     $top = git rev-parse --show-toplevel
     $origin = git remote get-url origin 2>$null
+    # Git hands pre-push the URL with pushurl and pushInsteadOf applied, as `get-url --push` gives
+    # them (PR #612's review, finding A).
+    if ($PSBoundParameters.ContainsKey('RemoteUrl') -and $RemoteUrl -cnotin @(git remote get-url --push --all origin 2>$null)) {
+        throw "the push goes to $RemoteUrl, which is not origin's"
+    }
     $repo = if ("$origin" -match 'github\.com[/:]([^/]+/[^/]+?)(?:\.git)?/?$') { $Matches[1] } else { '' }
     if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { throw 'gh was not found' }
     $listOpen = { param([string] $Name) Read-GhJson -Arguments @('pr', 'list', '--head', $Name, '--state', 'open', '--json', 'number,body,isCrossRepository') }
