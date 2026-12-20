@@ -2001,7 +2001,7 @@ function Invoke-SelfTest {
             foreach ($r in $other, $none) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
             $other.Code -eq 1 -and $other.Text -match "(?m)^FAILED - revert-run: -Head names $($t.First), but HEAD of .+ is $($t.Second), so no clone was made and no revert was run\." -and
                 $none.Code -eq 1 -and $none.Text -match '(?m)^FAILED - revert-run: -Head no-such-ref is no commit in .+, so no revert was run\.' -and
-                "$($other.Text)$($none.Text)" -notmatch '(?m)^revert-run: R -- ' -and -not @(Get-ChildItem -LiteralPath $parent -Force) -and (& $same) } }
+                "$($other.Text)$($none.Text)" -notmatch '(?m)^revert-run: R -- ' -and -not @(Get-ChildItem -LiteralPath $parent -Force) -and (& $same) -and (& $untouched $t) } }
         @{ Name = '-Head naming a commit other than -Copy''s HEAD fails, exit 1, naming both IDs, and runs no revert (#600)'; Test = {
             $t = & $twoCommits 'head-copy'
             $p = & $list 'head-copy' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
