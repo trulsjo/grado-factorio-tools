@@ -2114,10 +2114,13 @@ function Invoke-SelfTest {
             Write-Host ($refused.Text.TrimEnd() -replace '(?m)^', '    ')
             $made = @(Get-ChildItem -LiteralPath $lie -Directory | ForEach-Object FullName)
             $bad = [regex]::Match($refused.Text, "(?m)^FAILED - revert-run: -Head names $($t.Second), but the clone (.+) holds 0{40} at HEAD, so no revert was run\.\r?$")
-            $last = [regex]::Match($refused.Text, '(?m)^revert-run: the clones are kept at ([^,]+), ([^,]+)\.\r?$')
+            # The output's last line names two clones, the first one made first, then the refused.
+            $first = [regex]::Match($refused.Text, '(?m)^revert-run: no -Copy given: cloned HEAD of .+, [0-9a-f]{40}, into (.+)\.\r?$')
+            $last = [regex]::Match(@($refused.Text.TrimEnd() -split '\r?\n')[-1], '\Arevert-run: the clones are kept at ([^,]+), ([^,]+)\.\z')
             $got.Code -eq 0 -and $said.Count -eq 2 -and @([regex]::Matches($got.Text, '(?m)^revert-run: [RS] -- fails \(exit 1\)')).Count -eq 2 -and
-                $refused.Code -eq 1 -and $bad.Success -and $last.Success -and $made.Count -eq 2 -and
-                $last.Groups[2].Value -ceq $bad.Groups[1].Value -and $made -contains $last.Groups[1].Value -and $made -contains $last.Groups[2].Value -and
+                $refused.Code -eq 1 -and $bad.Success -and $first.Success -and $last.Success -and $made.Count -eq 2 -and
+                $last.Groups[1].Value -ceq $first.Groups[1].Value -and $last.Groups[2].Value -ceq $bad.Groups[1].Value -and
+                $last.Groups[1].Value -cne $last.Groups[2].Value -and $made -contains $last.Groups[1].Value -and $made -contains $last.Groups[2].Value -and
                 $refused.Text -notmatch "(?m)^revert-run: -Parallel: cloned .+ into $([regex]::Escape($bad.Groups[1].Value))\." -and
                 $refused.Text -notmatch '(?m)^revert-run: [RS] -- ' -and (& $same) } }
         @{ Name = 'with -Copy left out, a clone whose checkout fails fails the run, exit 1, and is named as kept, not as cloned (#600)'; Test = {
