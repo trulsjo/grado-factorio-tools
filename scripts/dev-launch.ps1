@@ -14,18 +14,19 @@
     research_all_technologies, are dropped, as about one mod's testing; and it prints the game it
     launched.
 
-    WHAT IT BUILDS. A mod directory holding only the mods given and the bundled mods -With names,
-    with their dependencies. A mod directory is junctioned in, so an edit to a prototype and a
-    restart of the game is the whole edit-test loop: nothing is copied and nothing needs
-    reinstalling. Data-stage changes need a full restart; Factorio has no hot reload for them. The
-    junctions and the copied zips are rebuilt every run, so a mod renamed or removed cannot linger.
-    It writes mod-list.json, and a README-BEFORE-DELETING.txt that says how to remove the directory.
+    WHAT IT BUILDS. A mod directory holding the mods given and the bundled mods -With names, with
+    their dependencies, beside any mod put there by hand, which it keeps (below). A mod directory is
+    junctioned in, so an edit to a prototype and a restart of the game is the whole edit-test loop:
+    nothing is copied and nothing needs reinstalling. Data-stage changes need a full restart;
+    Factorio has no hot reload for them. The junctions and the copied zips are rebuilt every run, so
+    a mod renamed or removed cannot linger. It writes mod-list.json, and a
+    README-BEFORE-DELETING.txt that says how to remove the directory.
 
     NO FOLDER THIS DID NOT MAKE IS USED UNLESS IT IS EMPTY (#423, #434). A run deletes the junctions
-    and zips in -ModDirectory and overwrites its mod-list.json; -Clean deletes it whole. So a run
-    and -Clean alike refuse, exit 1 before anything in it changes, naming it, an existing
-    -ModDirectory that is a file, or a folder that is not empty and does not hold the
-    README-BEFORE-DELETING.txt this writes into every folder it makes, first, before it changes
+    in -ModDirectory, and the zips it lists as its own, and overwrites its mod-list.json; -Clean
+    deletes it whole. So a run and -Clean alike refuse, exit 1 before anything in it changes, naming
+    it, an existing -ModDirectory that is a file, or a folder that is not empty and does not hold
+    the README-BEFORE-DELETING.txt this writes into every folder it makes, first, before it changes
     anything there. A new folder, an empty one and one holding the marker are used, but for one
     exception: a player's mod directory, refused by its path whether it is there, empty or marked
     (#454). Those are the Steam build's %APPDATA%\Factorio\mods and the mods folder at the root of
@@ -153,8 +154,8 @@ $MARKER = 'README-BEFORE-DELETING.txt'
 $COPIED = 'dev-launch-zips.txt'
 
 # Why $Path may not be used as the mod directory, or nothing: it is a file, or a folder that holds
-# anything and not $MARKER, so this did not make it (#423). Its junctions and zips would be
-# deleted and its mod-list.json overwritten, or with -Clean the whole of it.
+# anything and not $MARKER, so this did not make it (#423). Its junctions would be deleted and its
+# mod-list.json overwritten, or with -Clean the whole of it.
 # A folder of $Player, a player's mod directory, is refused first, empty, missing or marked
 # (#454): the game loads its mods from it.
 function Get-ModDirectoryRefusal {
@@ -172,7 +173,7 @@ function Get-ModDirectoryRefusal {
     if ($isFolder -and (Test-Path -LiteralPath (Join-Path $Path $MARKER) -PathType Leaf)) { return }
     if ($isFolder -and -not (Get-ChildItem -LiteralPath $Path -Force | Select-Object -First 1)) { return }
     "Refusing -ModDirectory $Path`: it is $($isFolder ? "a folder that holds files and no $MARKER" : 'a file'), so dev-launch.ps1 did not make it. " +
-        'A run would delete its zips and junctions and overwrite its mod-list.json, and -Clean would delete it. Name a new or empty folder.'
+        'A run would delete its junctions and overwrite its mod-list.json, and -Clean would delete it. Name a new or empty folder.'
 }
 
 # The player's mod directories a run must not take (#454): the Steam build's, under %APPDATA%,
