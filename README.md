@@ -143,7 +143,9 @@ harness's are; `-With` enables bundled mods; `-ModDirectory` says where the dire
 `%TEMP%` unless given, and a folder the script did not make is refused (#423); `-FactorioExe`
 names the game; `-Wait` blocks until it exits. It launches from a directory holding
 `steam_appid.txt`, so a Steam build does not relaunch through Steam and lose the mod directory. It
-runs with the player's own saves and settings.
+runs with the player's own saves and settings. A run deletes only the zips it copied in itself,
+and keeps any other mod put in the mod directory by hand, which the game loads too; before the
+launch it names each (#571).
 
     pwsh -File scripts/dev-launch.ps1 -With space-age ./my-mod
     pwsh -File scripts/dev-launch.ps1 -Clean
