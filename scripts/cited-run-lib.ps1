@@ -44,9 +44,9 @@ function Get-CheckWorkflow {
 
 function Read-GhJson {
     <#  gh run with $Arguments: its stdout parsed as JSON where it exits 0, and where it does not, a
-        string of what it wrote, stderr with stdout. What gh writes to stderr while exiting 0 is
-        not parsed: gh 2.105.0 writes a hint: block there for a run tied to a pull request whose
-        checks are in progress, and the parse of both streams failed on it (#511).  #>
+        string of what it wrote, stderr with stdout. What gh writes to stderr while exiting 0 is not
+        parsed: gh 2.105.0 writes a hint: block there for a run tied to a pull request whose checks
+        are in progress, and the parse of both streams failed on it (#511).  #>
     param([Parameter(Mandatory)] [string[]] $Arguments)
     $said = @(gh @Arguments 2>&1)
     if ($LASTEXITCODE -ne 0) { return (($said | ForEach-Object { "$_" }) -join ' ').Trim() }
@@ -68,12 +68,17 @@ function Get-RunCheck {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "there is no $file, so a cited run cannot be told to be of the check workflow." }
     $wf = Get-CheckWorkflow -Text (Get-Content -LiteralPath $file -Raw)
     $offHead = @(); $unread = @()
+    # A field gh left out is $null, not a throw under StrictMode, so a run without its jobs still
+    # has its commit read (PR #612's review, finding B).
+    $field = { param($Run, [string] $Name) $p = $Run.PSObject.Properties[$Name]; if ($p) { $p.Value } }
     $problems = @(foreach ($id in $ids) {
             $r = & $ReadRun $id
+            if ($r -isnot [string] -and -not (& $field $r 'headSha')) { $r = 'gh gave no commit for it' }
             if ($r -is [string]) { $unread += @{ Id = $id; Why = $r }; "run $id could not be read: $r"; continue }
-            if ($r.workflowName -cne $wf.Workflow) { "run $id is of the workflow $($r.workflowName), not $($wf.Workflow)"; continue }
+            $workflow = & $field $r 'workflowName'
+            if ($workflow -cne $wf.Workflow) { "run $id is of the workflow $workflow, not $($wf.Workflow)"; continue }
             if ($r.headSha -ne $Head) { $offHead += @{ Id = $id; Commit = $r.headSha }; "run $id ran on $($r.headSha), not on the head, $Head" }
-            $jobs = @($r.jobs)
+            $jobs = @(& $field $r 'jobs')
             if (-not $jobs.Count) { "run $id has no job"; continue }
             foreach ($j in $jobs) {
                 $s = @($j.steps | Where-Object { $_.name -ceq $wf.Step })
