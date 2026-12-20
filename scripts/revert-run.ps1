@@ -1994,19 +1994,29 @@ function Invoke-SelfTest {
             $copy.Code -eq 1 -and $copy.Text -match '(?m)^FAILED - revert-run: -Parallel makes a clone of its own for each revert it runs at once, so it takes no -Copy' -and
                 $cap.Code -eq 1 -and $cap.Text -match '(?m)^FAILED - revert-run: -ThrottleLimit caps -Parallel, which is not given\.' -and
                 "$($copy.Text)$($cap.Text)" -notmatch '(?m)^revert-run: R -- ' -and -not @(Get-ChildItem -LiteralPath $parent -Force) -and (& $same) } }
-        @{ Name = '-Head naming a commit other than HEAD, with -Copy left out, fails, exit 1, naming both IDs, before any clone is made; and so does a -Head that is no commit (#600)'; Test = {
+        @{ Name = '-Head naming a commit other than HEAD, with -Copy left out, fails, exit 1, naming both IDs, before any git clone is started; and so does a -Head that is no commit (#600)'; Test = {
             $t = & $twoCommits 'head-other'
             $parent = Join-Path $temp 'head-no-clone'
             New-Item -ItemType Directory -Path $parent | Out-Null
             $p = & $list 'head-other' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
+            $real = @(Get-Command git -CommandType Application)[0].Source
+            $cloned = @{ Count = 0 }
             Push-Location -LiteralPath $t.Dir
             try {
-                $other = & $main @{ List = $p; Head = 'HEAD~1'; CloneParent = $parent }
-                $none = & $main @{ List = $p; Head = 'no-such-ref'; CloneParent = $parent }
+                # A git function, seen by the runs in this scope alone, counting each git clone they
+                # start, one that fails or leaves no folder behind included.
+                $other, $none = & {
+                    function git {
+                        if ($args.Count -and $args[0] -ceq 'clone') { $cloned.Count++ }
+                        & $real @args
+                    }
+                    & $main @{ List = $p; Head = 'HEAD~1'; CloneParent = $parent }
+                    & $main @{ List = $p; Head = 'no-such-ref'; CloneParent = $parent }
+                }
             }
             finally { Pop-Location }
             foreach ($r in $other, $none) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
-            $other.Code -eq 1 -and $other.Text -match "(?m)^FAILED - revert-run: -Head names $($t.First), but HEAD of .+ is $($t.Second), so no clone was made and no revert was run\." -and
+            $cloned.Count -eq 0 -and $other.Code -eq 1 -and $other.Text -match "(?m)^FAILED - revert-run: -Head names $($t.First), but HEAD of .+ is $($t.Second), so no clone was made and no revert was run\." -and
                 $none.Code -eq 1 -and $none.Text -match '(?m)^FAILED - revert-run: -Head no-such-ref is no commit in .+, so no revert was run\.' -and
                 "$($other.Text)$($none.Text)" -notmatch '(?m)^revert-run: R -- ' -and -not @(Get-ChildItem -LiteralPath $parent -Force) -and (& $same) -and (& $untouched $t) } }
         @{ Name = '-Head naming a commit other than -Copy''s HEAD fails, exit 1, naming both IDs, and runs no revert (#600)'; Test = {
