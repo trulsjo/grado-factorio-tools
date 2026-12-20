@@ -770,9 +770,10 @@ push while the branch's open pull request has a body citing a CI run of another 
 pushed (#487): CI would fail the new head for that alone. It names the run and the wording to put
 in its place until CI has passed, which `set-check-evidence.ps1` rewrites the body's line to. It
 reads git's ref lines on stdin and the body through `gh`, and which runs a body cites by
-`scripts/cited-run-lib.ps1`, as `pr-body-check.ps1 -CheckRuns` does. With no open pull request, or
-where `gh` cannot say, the push goes on and a line says the body was not checked. `-SelfTest` pushes
-through the hook in a scratch repository, with `gh` stood in.
+`scripts/cited-run-lib.ps1`, as `pr-body-check.ps1 -CheckRuns` does. The hook gives it the URL
+pushed to as `-RemoteUrl`; a push to one that is not origin's goes on, and a line says the body was
+not checked. With no open pull request, or where `gh` cannot say, the push goes on so too.
+`-SelfTest` pushes through the hook in a scratch repository, with `gh` stood in.
 
 ## Checking the citations in the prose a pull request adds
 
