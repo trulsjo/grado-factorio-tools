@@ -992,8 +992,9 @@ function Invoke-Main {
             if (-not $top) { throw "-Head $Head cannot be resolved: $From is not in a git repository, so no revert was run." }
             # Resolved alone, then peeled: a :/<text> reads to the end, so a suffix joins its text.
             # A set names no commit: --symbolic gives a name back as written, HEAD^@ as HEAD^1 and
-            # HEAD^! as two; ^HEAD, given back, resolves to ^ and an ID, not one bare ID.
-            $alone = "$(git -C $top rev-parse --symbolic --verify --quiet --end-of-options $Head 2>$null)"
+            # HEAD^! as two; ^HEAD, given back, resolves to ^ and an ID, not one bare ID. Its lines
+            # are joined with a newline, so a :/<text> holding a line break is given back whole.
+            $alone = @(git -C $top rev-parse --symbolic --verify --quiet --end-of-options $Head 2>$null) -join "`n"
             $named = if ($alone -ceq "$Head") { "$(git -C $top rev-parse --verify --quiet --end-of-options $Head 2>$null)".Trim() } else { '' }
             if ($named -cmatch '^[0-9a-f]{40}([0-9a-f]{24})?$') { $expect = "$(git -C $top rev-parse --verify --quiet "$named^{commit}" 2>$null)".Trim() }
             if (-not $expect) { throw "-Head $Head is no commit in $top, so no revert was run." }
@@ -2126,12 +2127,14 @@ function Invoke-SelfTest {
             $got.Code -eq 1 -and $got.Text -match "(?m)^FAILED - revert-run: -Head names $($t.First), but the copy .+ holds $($t.Second) at HEAD, so no revert was run\." -and
                 $none.Code -eq 1 -and $none.Text -match '(?m)^FAILED - revert-run: -Head -nosuch is no commit in .+, so no revert was run\.' -and
                 "$($got.Text)$($none.Text)" -notmatch '(?m)^revert-run: R -- ' -and (& $same) -and (& $untouched $t) } }
-        @{ Name = '-Head :/<text> naming the copy''s HEAD by its message lets the run go on; a :/<text> no message holds, a tree, and the sets HEAD^@, ^HEAD and HEAD^!, are no commit (#600)'; Test = {
+        @{ Name = '-Head :/<text> naming the copy''s HEAD by its message lets the run go on, and so does one ending in a line break; a :/<text> no message holds, a tree, and the sets HEAD^@, ^HEAD and HEAD^!, are no commit (#600)'; Test = {
             $t = & $twoCommits 'head-search'
             $p = & $list 'head-search' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
             Push-Location -LiteralPath $t.Dir
             try {
                 $found = & $main @{ Copy = $t.Dir; List = $p; Head = ':/two' }
+                # A text ending in a line break: git gives it back as two lines, the second empty.
+                $broken = & $main @{ Copy = $t.Dir; List = $p; Head = ":/two`n" }
                 $lost = & $main @{ Copy = $t.Dir; List = $p; Head = ':/no such message' }
                 $tree = & $main @{ Copy = $t.Dir; List = $p; Head = 'HEAD^{tree}' }
                 # git resolves HEAD^@ to the second commit's parent, and ^HEAD to ^ and its ID.
@@ -2140,8 +2143,9 @@ function Invoke-SelfTest {
                 $only = & $main @{ Copy = $t.Dir; List = $p; Head = 'HEAD^!' }
             }
             finally { Pop-Location }
-            foreach ($r in $found, $lost, $tree, $parents, $not, $only) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
+            foreach ($r in $found, $broken, $lost, $tree, $parents, $not, $only) { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
             $found.Code -eq 0 -and $found.Text -match "(?m)^revert-run: the copy's HEAD, $($t.Second), is the commit -Head names\." -and
+                $broken.Code -eq 0 -and $broken.Text -match "(?m)^revert-run: the copy's HEAD, $($t.Second), is the commit -Head names\." -and
                 $lost.Code -eq 1 -and $lost.Text -match '(?m)^FAILED - revert-run: -Head :/no such message is no commit in .+, so no revert was run\.' -and
                 $tree.Code -eq 1 -and $tree.Text -match '(?m)^FAILED - revert-run: -Head HEAD\^\{tree\} is no commit in .+, so no revert was run\.' -and
                 $parents.Code -eq 1 -and $parents.Text -match '(?m)^FAILED - revert-run: -Head HEAD\^@ is no commit in .+, so no revert was run\.' -and
