@@ -939,6 +939,10 @@ function New-HeadClone {
     $head = if ($Commit) { $Commit } else { "$(git -C $top rev-parse --verify --quiet 'HEAD^{commit}' 2>$null)".Trim() }
     if ($Expect -and -not $head) { throw "-Head names $Expect, but HEAD of $top is no commit, so no clone was made and no revert was run." }
     if (-not $head) { throw "no -Copy was given, and none could be made: $top has no commit at HEAD." }
+    # A further clone's $Commit is read from the first clone, which $Clones holds first.
+    if ($Expect -and $head -cne $Expect -and $Commit) {
+        throw "-Head names $Expect, but the first clone $($Clones[0]) holds $head at HEAD, so no further clone was made and no revert was run."
+    }
     if ($Expect -and $head -cne $Expect) { throw "-Head names $Expect, but HEAD of $top is $head, so no clone was made and no revert was run." }
     # The run's first line, as #600's brief asks: the commit checked, before the clone is made.
     if ($Expect -and -not $Commit) { Write-Host "revert-run: HEAD of $top, $head, is the commit -Head names." }
@@ -2160,7 +2164,7 @@ function Invoke-SelfTest {
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
             $made = @(Get-ChildItem -LiteralPath $parent -Directory | ForEach-Object FullName)
             $got.Code -eq 1 -and $made.Count -eq 1 -and
-                $got.Text -match "(?m)^FAILED - revert-run: -Head names $($t.Second), but HEAD of .+ is 0{40}, so no clone was made and no revert was run\.\r?$" -and
+                $got.Text -match "(?m)^FAILED - revert-run: -Head names $($t.Second), but the first clone $([regex]::Escape($made[0])) holds 0{40} at HEAD, so no further clone was made and no revert was run\.\r?$" -and
                 $got.Text -notmatch '(?m)^revert-run: -Parallel: cloned ' -and $got.Text.TrimEnd().EndsWith("revert-run: the clone is kept at $($made[0]).") -and
                 $got.Text -notmatch '(?m)^revert-run: [RS] -- ' -and (& $same) -and (& $untouched $t) } }
         @{ Name = 'with -Copy left out, a clone whose checkout fails fails the run, exit 1, and is named as kept, not as cloned (#600)'; Test = {
