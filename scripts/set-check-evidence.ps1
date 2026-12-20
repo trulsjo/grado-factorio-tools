@@ -190,6 +190,9 @@ if ($SelfTest) {
                 # The three platforms of docs/pr-body-convention.md, in their case, and no other.
                 @('the local form on a platform in other case', "- $LEAD passed locally, on windows, in the pre-push hook.", 'line 19 opens with'),
                 @('the local form on another platform', "- $LEAD passed locally, on Solaris, in the pre-push hook.", 'line 19 opens with'),
+                # Read in exact case: the lead, and the words of a form.
+                @('the lead in other case', "- $($local.Replace('check.ps1', 'Check.ps1'))", '0 check.ps1 evidence item(s)'),
+                @('a form in other case', "- $($cites.Replace('CI''s run', 'ci''s run'))", 'line 19 opens with'),
                 @('a bulleted item and a numbered one', "- $local`n1. $cites", '2 check.ps1 evidence item(s) under ## Evidence, on lines 19, 20'),
                 # Ten digits are no list marker, so the line opens with no lead.
                 @('an item after ten digits alone', "1234567890. $local", '0 check.ps1 evidence item(s)')
@@ -198,6 +201,10 @@ if ($SelfTest) {
             $got = & $onFile $before @('-Run', '987654321')
             & $check "a body with $($c[0]) under ## Evidence is refused, exit 1, with what was found, and left as it was" ($got.Code -eq 1 -and $got.Text -ceq $before -and $got.Said.Contains($c[2])) "$($got.Code) $($got.Said)"
         }
+        $before = (& $body "- $local").Replace('## Evidence', '## evidence')
+        $got = & $onFile $before @('-Run', '987654321')
+        & $check 'a body whose heading is `## evidence`, in other case, is refused as holding no item, and left as it was' ($got.Code -eq 1 -and $got.Text -ceq $before -and
+            $got.Said.Contains('0 check.ps1 evidence item(s)')) "$($got.Code) $($got.Said)"
         $before = & $body "- $local"
         # Nine Arabic-Indic digits, which .NET's \d takes.
         foreach ($bad in '', ' ', '12345678', 'abc', (-join [char[]] (0x0661..0x0669))) {
