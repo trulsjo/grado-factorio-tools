@@ -142,11 +142,14 @@ if ($SelfTest) {
         & $check 'a pull request from a fork''s branch of that name is not this push''s' (-not $fork.Refused -and "$($fork.Unchecked)" -ceq 'topic has no open pull request') (& $said $fork)
 
         # Pushes through the hook itself, to a bare repository beside this one. The branch pushed is
-        # at the first commit, and HEAD at the second; scripts/ holds no check.ps1, so the hook
-        # says the self-tests were not run and leaves the verdict to this script.
+        # at the first commit, and HEAD at the second; scripts/check.ps1 is a stand-in that says it
+        # ran, so a case holds that this script runs before it, and that a push refused never
+        # reaches it (PR #612's review, finding C).
         $env:GIT_CONFIG_GLOBAL = Join-Path $temp 'global.gitconfig'
         Set-Content -LiteralPath $env:GIT_CONFIG_GLOBAL -Value "[user]`n`tname = self-test`n`temail = self-test@example.invalid"
         Copy-Item -LiteralPath $PSCommandPath, (Join-Path $PSScriptRoot 'cited-run-lib.ps1') -Destination (Join-Path $work 'scripts')
+        $ran = 'stand-in check.ps1 ran'
+        Set-Content -LiteralPath (Join-Path $work 'scripts/check.ps1') -Value "Write-Host '$ran'"
         git init --quiet --bare (Join-Path $temp 'remote.git')
         git -C $work init --quiet --initial-branch=main; git -C $work add -A; git -C $work commit --quiet -m one
         if ($LASTEXITCODE) { throw 'git commit failed; the self-test needs git.' }
@@ -171,9 +174,9 @@ if ($SelfTest) {
         }
         $stopped = & $push 'stale' '**`check.ps1`:** CI''s run 222222222 passed on every job.'
         & $check 'a push through .githooks/pre-push is stopped, the commit pushed judged and not HEAD, naming the local-run wording with this platform' ($stopped.Code -ne 0 -and -not $stopped.There -and
-            $stopped.Text.Contains("run 222222222, which ran on $second, not on $first") -and $stopped.Text.Contains("passed locally, on $platform, in the pre-push hook")) "$($stopped.Code) $($stopped.Text)"
+            $stopped.Text.Contains("run 222222222, which ran on $second, not on $first") -and $stopped.Text.Contains("passed locally, on $platform, in the pre-push hook") -and -not $stopped.Text.Contains($ran)) "$($stopped.Code) $($stopped.Text)"
         $went = & $push 'fresh' '**`check.ps1`:** CI''s run 111111111 passed on every job.'
-        & $check 'a push whose body cites a run on the commit pushed, which is not HEAD, goes through, with no body said to be unchecked' ($went.Code -eq 0 -and $went.There -and $went.Text -notmatch 'body was NOT checked') "$($went.Code) $($went.Text)"
+        & $check 'a push whose body cites a run on the commit pushed, which is not HEAD, goes through, with no body said to be unchecked' ($went.Code -eq 0 -and $went.There -and $went.Text -notmatch 'body was NOT checked' -and $went.Text.Contains($ran)) "$($went.Code) $($went.Text)"
         # The same stale body, pushed to another remote, not origin: its pull request is not read.
         git init --quiet --bare (Join-Path $temp 'mirror.git')
         git -C $work remote add mirror (Join-Path $temp 'mirror.git')
@@ -191,6 +194,8 @@ if ($SelfTest) {
             $both -match 'reading a-broken failed: .* NOT checked' -and $both.Contains("pull request #13 cites run 222222222, which ran on $second")) "$bothCode $both"
         $without = & $push 'without' $null
         & $check 'a push of a branch with no open pull request goes through, with a line saying no body was checked and why' ($without.Code -eq 0 -and $without.There -and $without.Text -match 'without has no open pull request, so .* NOT checked') "$($without.Code) $($without.Text)"
+        $bodyAt = $without.Text.IndexOf('NOT checked'); $checkAt = $without.Text.IndexOf($ran)
+        & $check 'the hook reads the body before it runs check.ps1' ($bodyAt -ge 0 -and $checkAt -gt $bodyAt) "body line at $bodyAt, check at ${checkAt}: $($without.Text)"
         # A gh that fails, as with no network.
         if ($IsWindows) { Set-Content -LiteralPath (Join-Path $bin 'gh.cmd') -Value "@echo error connecting to api.github.com 1>&2`r`n@exit /b 1" }
         else { Set-Content -LiteralPath (Join-Path $bin 'gh') -Value "#!/bin/sh`necho error connecting to api.github.com >&2`nexit 1" }
