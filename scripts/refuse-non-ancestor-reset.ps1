@@ -189,6 +189,7 @@ if ($SelfTest) {
     # core.hooksPath would run its hooks on each commit here.
     $globalWas = $env:GIT_CONFIG_GLOBAL
     $projectWas = $env:CLAUDE_PROJECT_DIR
+    $pathWas = $env:PATH
     try {
         $env:GIT_CONFIG_GLOBAL = Join-Path $temp 'global.gitconfig'
         Set-Content -LiteralPath $env:GIT_CONFIG_GLOBAL -Value "[user]`n`tname = self-test`n`temail = self-test@example.invalid"
@@ -276,6 +277,8 @@ if ($SelfTest) {
         # The wiring: the first example's command, and the settings file's.
         $form = [regex]::Match((Get-Content -LiteralPath $PSCommandPath -Raw), 'i=\$\(cat\).*?esac').Value
         $sh = (Get-Command sh -ErrorAction SilentlyContinue)?.Source ?? (Join-Path (git --exec-path) '../../../usr/bin/sh.exe')
+        # The wired line runs `cat`, beside Git for Windows' sh, which a PATH without it lacks.
+        $env:PATH = "$(Split-Path $sh)$([IO.Path]::PathSeparator)$env:PATH"
         $wire = {
             param([string] $Project, [string] $Command, [string] $Line)
             $env:CLAUDE_PROJECT_DIR = $Project
@@ -307,6 +310,7 @@ if ($SelfTest) {
     finally {
         $env:GIT_CONFIG_GLOBAL = $globalWas
         $env:CLAUDE_PROJECT_DIR = $projectWas
+        $env:PATH = $pathWas
         Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
     }
     Write-Host ''
