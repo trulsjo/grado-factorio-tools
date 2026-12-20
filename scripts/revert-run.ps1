@@ -2084,7 +2084,7 @@ function Invoke-SelfTest {
                 $cloned.Text -match '(?m)^revert-run: R -- fails \(exit 1\)' -and
                 $copied.Code -eq 0 -and $copied.Text -match "\Arevert-run: the copy's HEAD, $($t.Second), is the commit -Head names\.\n" -and
                 $copied.Text -match '(?m)^revert-run: R -- fails \(exit 1\)' -and (& $same) -and (& $untouched $t) } }
-        @{ Name = '-Head with -Parallel compares each clone once it is checked out, saying so for each, and a clone whose HEAD is another commit is refused, never said to be cloned, and named on the last line with the clones kept (#600)'; Test = {
+        @{ Name = '-Head with -Parallel says the commit checked once, on the first line, compares each clone once it is checked out, saying so for each, and a clone whose HEAD is another commit is refused, never said to be cloned, and named on the last line with the clones kept (#600)'; Test = {
             $t = & $twoCommits 'head-parallel'
             $parent = Join-Path $temp 'head-parallel-clones'
             New-Item -ItemType Directory -Path $parent | Out-Null
@@ -2117,7 +2117,10 @@ function Invoke-SelfTest {
             # The output's last line names two clones, the first one made first, then the refused.
             $first = [regex]::Match($refused.Text, '(?m)^revert-run: no -Copy given: cloned HEAD of .+, [0-9a-f]{40}, into (.+)\.\r?$')
             $last = [regex]::Match(@($refused.Text.TrimEnd() -split '\r?\n')[-1], '\Arevert-run: the clones are kept at ([^,]+), ([^,]+)\.\z')
+            # The run's first line, on the repository's HEAD, is said once, not for each clone.
+            $checked = @([regex]::Matches($got.Text, "(?m)^revert-run: HEAD of .+, $($t.Second), is the commit -Head names\.\r?$"))
             $got.Code -eq 0 -and $said.Count -eq 2 -and @([regex]::Matches($got.Text, '(?m)^revert-run: [RS] -- fails \(exit 1\)')).Count -eq 2 -and
+                $checked.Count -eq 1 -and $got.Text -match "\Arevert-run: HEAD of .+, $($t.Second), is the commit -Head names\.\r?\n" -and
                 $refused.Code -eq 1 -and $bad.Success -and $first.Success -and $last.Success -and $made.Count -eq 2 -and
                 $last.Groups[1].Value -ceq $first.Groups[1].Value -and $last.Groups[2].Value -ceq $bad.Groups[1].Value -and
                 $last.Groups[1].Value -cne $last.Groups[2].Value -and $made -contains $last.Groups[1].Value -and $made -contains $last.Groups[2].Value -and
