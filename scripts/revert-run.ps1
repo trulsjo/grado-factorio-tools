@@ -927,21 +927,24 @@ function Read-RevertList {
 # in no repository or the clone fails. git rev-parse prints nothing where it fails, so an empty
 # answer is the test of each. With $Commit, a further clone for -Parallel (#599): of that commit,
 # not of HEAD, which may have moved since the first, and with the caller's tree not named again.
-# With $Expect, -Head's full ID (#600): a HEAD at another commit is refused before the clone, and
-# the clone, once checked out, is compared before it is said to be made. Each clone is added to
-# $Clones as soon as git has made it, so one whose checkout fails, or that is refused, is named as
-# kept.
+# With $Expect, -Head's full ID (#600): a HEAD at another commit is refused before the first clone,
+# and each clone, once checked out, is compared before it is said to be made. Each clone is added
+# to $Clones as soon as git has made it, so one whose checkout fails, or that is refused, is named
+# as kept.
 function New-HeadClone {
     param([Parameter(Mandatory)] [string] $From, [Parameter(Mandatory)] [string] $Parent, [string] $Commit = '', [string] $Expect = '',
         [Parameter(Mandatory)] [AllowEmptyCollection()] [System.Collections.Generic.List[string]] $Clones)
     $top = "$(git -C $From rev-parse --show-toplevel 2>$null)".Trim()
     if (-not $top) { throw "no -Copy was given, and none could be made: $From is not in a git repository." }
     $head = if ($Commit) { $Commit } else { "$(git -C $top rev-parse --verify --quiet 'HEAD^{commit}' 2>$null)".Trim() }
-    if ($Expect -and -not $head) { throw "-Head names $Expect, but HEAD of $top is no commit, so no clone was made and no revert was run." }
+    # A further clone's $Commit is the first clone's HEAD, already held to $Expect: not compared
+    # again before it is made, only once it is checked out.
+    $first = $Expect -and -not $Commit
+    if ($first -and -not $head) { throw "-Head names $Expect, but HEAD of $top is no commit, so no clone was made and no revert was run." }
     if (-not $head) { throw "no -Copy was given, and none could be made: $top has no commit at HEAD." }
-    if ($Expect -and $head -cne $Expect) { throw "-Head names $Expect, but HEAD of $top is $head, so no clone was made and no revert was run." }
+    if ($first -and $head -cne $Expect) { throw "-Head names $Expect, but HEAD of $top is $head, so no clone was made and no revert was run." }
     # The run's first line, as #600's brief asks: the commit checked, before the clone is made.
-    if ($Expect -and -not $Commit) { Write-Host "revert-run: HEAD of $top, $head, is the commit -Head names." }
+    if ($first) { Write-Host "revert-run: HEAD of $top, $head, is the commit -Head names." }
     $clone = Join-Path $Parent "revert-run-copy-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     # A clone takes a detached HEAD's commit as well as the branches, so HEAD is checked out by SHA.
     foreach ($step in @(@('clone', '--quiet', '--no-checkout', $top, $clone),
