@@ -16,7 +16,13 @@
 #
 #     git config core.hooksPath .githooks
 #
-# It checks the working tree, not the commits being pushed, so it reads nothing git hands it.
+# The check reads the working tree, not the commits being pushed. Before it, scripts/
+# push-body-check.ps1 is given what git hands this hook on stdin, a line for each ref pushed, and
+# refuses the push where the branch's open pull request has a body citing a CI run of another
+# commit than the one pushed (grado-factorio-tools#487): the body is to say the check passed
+# locally until CI has passed on the new head. That is a network call, through gh. Where it cannot
+# read the pull request or its runs, as with no gh, no network or no pull request, the push goes
+# on and a line says the body was not checked. Its header says what else it cannot see.
 #
 # A working tree that is gone stops the push, exit 1, before anything else is tried (#445): git
 # runs a hook from the working tree's root, and with no .git there the push cannot succeed, and
@@ -31,19 +37,29 @@ fi
 # The posture on a missing pwsh or a missing check is commit-msg's, for commit-msg's reason: a
 # machine that was never going to run the gates is told so and not blocked.
 if ! command -v pwsh >/dev/null 2>&1; then
-    echo "pre-push: pwsh not found, so the self-tests were NOT run." >&2
+    echo "pre-push: pwsh not found, so the self-tests were NOT run and the pull request's body was NOT checked." >&2
     exit 0
 fi
 
-CHECK="$(git rev-parse --show-toplevel)/scripts/check.ps1"
-if [ ! -f "$CHECK" ]; then
-    echo "pre-push: $CHECK not found, so the self-tests were NOT run." >&2
-    exit 0
-fi
+TOP="$(git rev-parse --show-toplevel)"
 
 # Git can hand a hook GIT_DIR and its kin, and they outrank `git -C`. pack-mods.ps1's self-test
 # builds a scratch repository with `git -C`, so with GIT_DIR set it would stage its fixtures into
 # this repository's index. Cleared here, after the last git call this hook makes for itself.
 unset $(git rev-parse --local-env-vars)
+
+# First, as it takes seconds and the check can take minutes.
+BODY="$TOP/scripts/push-body-check.ps1"
+if [ -f "$BODY" ]; then
+    pwsh -NoProfile -File "$BODY" || exit 1
+else
+    echo "pre-push: $BODY not found, so the pull request's body was NOT checked." >&2
+fi
+
+CHECK="$TOP/scripts/check.ps1"
+if [ ! -f "$CHECK" ]; then
+    echo "pre-push: $CHECK not found, so the self-tests were NOT run." >&2
+    exit 0
+fi
 
 exec pwsh -NoProfile -File "$CHECK" -SkipIfPassed

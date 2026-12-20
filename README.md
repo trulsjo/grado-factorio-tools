@@ -763,6 +763,17 @@ or with more than one, is refused and left as it was. It does not read the run: 
 the head and passed is `pr-body-check.ps1 -CheckRuns`'s to say. `-SelfTest` proves both rewrites,
 what is kept and what is refused.
 
+## Holding a push to its pull request's body
+
+`scripts/push-body-check.ps1`, which `.githooks/pre-push` runs before `scripts/check.ps1`, refuses a
+push while the branch's open pull request has a body citing a CI run of another commit than the one
+pushed (#487): CI would fail the new head for that alone. It names the run and the wording to put
+in its place until CI has passed, which `set-check-evidence.ps1` rewrites the body's line to. It
+reads git's ref lines on stdin and the body through `gh`, and which runs a body cites by
+`scripts/cited-run-lib.ps1`, as `pr-body-check.ps1 -CheckRuns` does. With no open pull request, or
+where `gh` cannot say, the push goes on and a line says the body was not checked. `-SelfTest` pushes
+through the hook in a scratch repository, with `gh` stood in.
+
 ## Checking the citations in the prose a pull request adds
 
 `scripts/cite-check.ps1` holds the Markdown lines a range adds to the rule `-CiteSiblings`
@@ -1076,6 +1087,8 @@ scripts/     PowerShell entry points, one job each, and the libraries they
              the same two share,
              cite-lib.ps1, the rule pr-body-check.ps1 -CiteSiblings holds a body to,
              which cite-check.ps1 holds a range's added Markdown lines to,
+             cited-run-lib.ps1, the reading of the CI runs a body cites, which
+             pr-body-check.ps1 and push-body-check.ps1 share,
              self-test-halves.ps1, the runner a -SelfTest hands its halves to,
              and hook-matcher.ps1, which reads a session hook's matcher, a Git Bash
              path, /c/..., for refuse-git-discard.ps1, refuse-pr-body.ps1 and

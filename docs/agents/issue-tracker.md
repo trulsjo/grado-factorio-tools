@@ -144,7 +144,8 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
   Both are written as the one line the shared page's
   [*The check.ps1 evidence item*](../pr-body-convention.md#the-checkps1-evidence-item) declares,
   which `scripts/set-check-evidence.ps1` rewrites (#486): `<body file>` alone gives the local-run
-  form, before a push, and `<body file> -Run <id>` cites the run, once it has passed.
+  form, before a push, and `<body file> -Run <id>` cites the run, once it has passed. The pre-push
+  hook refuses a push while the body cites a run of another commit than the one pushed (#487).
   The body does not recount the review on the pull request, which posts its findings as one
   comment there, by the rule in [`code-review.md`](code-review.md). The one exception is the
   review inside `/implement` and `/implement-spec`: the body lists the findings of that review
