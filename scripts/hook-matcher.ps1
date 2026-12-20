@@ -411,7 +411,12 @@ function Get-GitCallVerdict {
             if ($judged) {
                 $i = 1
                 $atPath = $null
-                while ($i -lt $s.Count -and $s[$i] -like '-*') {
+                # A redirection among git's options, with its target, is the shell's, as in
+                # `git 2>/dev/null reset` (PR #610's review, finding C).
+                while ($i -lt $s.Count) {
+                    $taken = if ($i -lt $sRedirections.Count -and $sRedirections[$i]) { Get-RedirectionWordCount $sRedirections[$i] } else { 0 }
+                    if ($taken) { $i += $taken; continue }
+                    if ($s[$i] -notlike '-*') { break }
                     if ($s[$i] -match '^--(git-dir|work-tree)') { $pending ??= "``git $($s[$i])`` names its repository, and this reads only the directory a git call runs in"; $i = $s.Count; break }
                     if ($s[$i] -ceq '-C') { $atPath = @($atPath) + (& $native $s[$i + 1]); $i += 2 }
                     elseif ($s[$i] -ceq '-c') { $i += 2 }
