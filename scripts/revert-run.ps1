@@ -39,7 +39,8 @@
     too. Each clone, the first and under -Parallel each further one, is compared again once it is
     checked out, and refused so where its HEAD is another commit. Where they match, the run's first
     line says the repository's HEAD, without -Copy, or the copy's, is the commit -Head names, and a
-    line after each clone says so of the clone's.
+    line says so of each clone's before the clone is said to be made. A clone refused, or whose
+    checkout fails, with -Head or without, is named on the last line with the clones kept.
     Without -Head, nothing is checked. A -Head given empty or blank is refused, exit 1 and no revert
     run, as the step that was to name the commit may have failed. -Head cannot see what a caller
     did not name: after a commit a hook refused, HEAD is the commit before, so a -Head naming HEAD
@@ -926,11 +927,13 @@ function Read-RevertList {
 # in no repository or the clone fails. git rev-parse prints nothing where it fails, so an empty
 # answer is the test of each. With $Commit, a further clone for -Parallel (#599): of that commit,
 # not of HEAD, which may have moved since the first, and with the caller's tree not named again.
-# With $Expect, -Head's full ID (#600): a HEAD at another commit is refused before the clone. The
-# caller compares the clone once it is checked out, after recording it, so a clone refused then is
-# named as kept.
+# With $Expect, -Head's full ID (#600): a HEAD at another commit is refused before the clone, and
+# the clone, once checked out, is compared before it is said to be made. Each clone is added to
+# $Clones as soon as git has made it, so one whose checkout fails, or that is refused, is named as
+# kept.
 function New-HeadClone {
-    param([Parameter(Mandatory)] [string] $From, [Parameter(Mandatory)] [string] $Parent, [string] $Commit = '', [string] $Expect = '')
+    param([Parameter(Mandatory)] [string] $From, [Parameter(Mandatory)] [string] $Parent, [string] $Commit = '', [string] $Expect = '',
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [System.Collections.Generic.List[string]] $Clones)
     $top = "$(git -C $From rev-parse --show-toplevel 2>$null)".Trim()
     if (-not $top) { throw "no -Copy was given, and none could be made: $From is not in a git repository." }
     $head = if ($Commit) { $Commit } else { "$(git -C $top rev-parse --verify --quiet 'HEAD^{commit}' 2>$null)".Trim() }
@@ -944,8 +947,14 @@ function New-HeadClone {
     foreach ($step in @(@('clone', '--quiet', '--no-checkout', $top, $clone),
             @('-C', $clone, '-c', 'advice.detachedHead=false', 'checkout', '--quiet', '--detach', $head))) {
         $said = & git @step 2>&1
-        if ($LASTEXITCODE) { throw "no -Copy was given, and none could be made: git $($step -join ' ') failed: $($said -join ' ')" }
+        $made = $step[0] -ceq 'clone'
+        if ($LASTEXITCODE) {
+            $what = if ($made) { 'none could be made' } else { "the clone $clone could not be checked out" }
+            throw "no -Copy was given, and ${what}: git $($step -join ' ') failed: $($said -join ' ')"
+        }
+        if ($made) { $Clones.Add($clone) }
     }
+    if ($Expect) { Assert-HeadAt -Root $clone -Expect $Expect -Kind 'clone' }
     if ($Commit) { Write-Host "revert-run: -Parallel: cloned $head again, from $top, into $clone." }
     else { Write-Host "revert-run: no -Copy given: cloned HEAD of $top, $head, into $clone." }
     if ($Commit) { return $clone }
@@ -1005,17 +1014,14 @@ function Invoke-Main {
             if ($expect) { Assert-HeadAt -Root $root -Expect $expect -Kind 'copy' }
         }
         else {
-            # Each clone is recorded before it is compared, so one refused is named as kept.
-            $root = New-HeadClone -From $From -Parent $CloneParent -Expect $expect; $clones.Add($root)
-            if ($expect) { Assert-HeadAt -Root $root -Expect $expect -Kind 'clone' }
+            $root = New-HeadClone -From $From -Parent $CloneParent -Expect $expect -Clones $clones
         }
         $set = Get-RevertSet -Root $root -Listed $listed -Defaults $Defaults -Conditions $Conditions -Since $Base
         if ($Parallel) {
             $cap = if ($ThrottleLimit) { $ThrottleLimit } else { $DEFAULT_THROTTLE }
             $commit = "$(git -C $root rev-parse HEAD)".Trim()
             while ($clones.Count -lt [Math]::Min($cap, $set.All.Count)) {
-                $more = New-HeadClone -From $From -Parent $CloneParent -Commit $commit -Expect $expect; $clones.Add($more)
-                if ($expect) { Assert-HeadAt -Root $more -Expect $expect -Kind 'clone' }
+                $null = New-HeadClone -From $From -Parent $CloneParent -Commit $commit -Expect $expect -Clones $clones
             }
             $rows = @(Invoke-ParallelRevertSet -Roots $clones.ToArray() -All $set.All -Tracked $set.Tracked -TimeoutSeconds $TimeoutSeconds)
         }
@@ -2078,7 +2084,7 @@ function Invoke-SelfTest {
                 $cloned.Text -match '(?m)^revert-run: R -- fails \(exit 1\)' -and
                 $copied.Code -eq 0 -and $copied.Text -match "\Arevert-run: the copy's HEAD, $($t.Second), is the commit -Head names\.\n" -and
                 $copied.Text -match '(?m)^revert-run: R -- fails \(exit 1\)' -and (& $same) -and (& $untouched $t) } }
-        @{ Name = '-Head with -Parallel compares each clone once it is checked out, saying so for each, and a clone whose HEAD is another commit is refused, and named on the last line with the clones kept (#600)'; Test = {
+        @{ Name = '-Head with -Parallel compares each clone once it is checked out, saying so for each, and a clone whose HEAD is another commit is refused, never said to be cloned, and named on the last line with the clones kept (#600)'; Test = {
             $t = & $twoCommits 'head-parallel'
             $parent = Join-Path $temp 'head-parallel-clones'
             New-Item -ItemType Directory -Path $parent | Out-Null
@@ -2112,7 +2118,31 @@ function Invoke-SelfTest {
             $got.Code -eq 0 -and $said.Count -eq 2 -and @([regex]::Matches($got.Text, '(?m)^revert-run: [RS] -- fails \(exit 1\)')).Count -eq 2 -and
                 $refused.Code -eq 1 -and $bad.Success -and $last.Success -and $made.Count -eq 2 -and
                 $last.Groups[2].Value -ceq $bad.Groups[1].Value -and $made -contains $last.Groups[1].Value -and $made -contains $last.Groups[2].Value -and
+                $refused.Text -notmatch "(?m)^revert-run: -Parallel: cloned .+ into $([regex]::Escape($bad.Groups[1].Value))\." -and
                 $refused.Text -notmatch '(?m)^revert-run: [RS] -- ' -and (& $same) } }
+        @{ Name = 'with -Copy left out, a clone whose checkout fails fails the run, exit 1, and is named as kept, not as cloned (#600)'; Test = {
+            $parent = Join-Path $temp 'checkout-fails'
+            New-Item -ItemType Directory -Path $parent | Out-Null
+            $p = & $list 'checkout-fails' "@{ Reverts = @( $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
+            $real = @(Get-Command git -CommandType Application)[0].Source
+            Push-Location -LiteralPath $repo
+            try {
+                # A git function, seen by the run in this scope alone, failing the checkout.
+                $got = & {
+                    function git {
+                        if ("$args" -match 'revert-run-copy-\S+ .*checkout') { 'checkout refused by the self-test'; $global:LASTEXITCODE = 1; return }
+                        & $real @args
+                    }
+                    & $main @{ List = $p; CloneParent = $parent }
+                }
+            }
+            finally { Pop-Location }
+            Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
+            $made = @(Get-ChildItem -LiteralPath $parent -Directory | ForEach-Object FullName)
+            $bad = [regex]::Match($got.Text, '(?m)^FAILED - revert-run: no -Copy was given, and the clone (.+) could not be checked out: git -C \1 .*checkout .+ failed: checkout refused by the self-test\r?$')
+            $got.Code -eq 1 -and $bad.Success -and $made.Count -eq 1 -and $made[0] -ceq $bad.Groups[1].Value -and
+                $got.Text.TrimEnd().EndsWith("revert-run: the clone is kept at $($made[0]).") -and
+                $got.Text -notmatch '(?m)^revert-run: no -Copy given: cloned ' -and $got.Text -notmatch '(?m)^revert-run: R -- ' -and (& $same) } }
         @{ Name = '-Head naming a ref that starts with -, -x at the first commit, is read as a revision, not an option, and refused against a copy at the second; -nosuch, which names nothing, is no commit (#600)'; Test = {
             $t = & $twoCommits 'head-dash'
             git -C $t.Dir update-ref refs/heads/-x $t.First
