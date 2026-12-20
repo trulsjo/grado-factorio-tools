@@ -236,6 +236,10 @@ if ($SelfTest) {
         & $both 'an unpaired quote around a git call' 'git reset "main' $repo 'unchecked' 'its quotes could not be paired'
         & $both 'a call that holds no command' ' ' $repo 'unchecked' 'held no command'
         & $both 'a reset after a move this does not follow' 'cd -; git reset main' $repo 'unchecked' 'moves where this does not follow'
+        # A call that cannot be checked does not end the reading: one after it is judged.
+        & $both 'a reset onto main after one whose target does not resolve' 'git reset --soft nowhere || git reset --soft main' $repo 'refused' 'git reset --soft main'
+        & $both 'a reset onto main after a call naming --git-dir' "git --git-dir=$repo/.git status; git reset --soft main" $repo 'refused' 'git reset --soft main'
+        & $both 'a reset onto an ancestor after one whose target does not resolve' 'git reset --soft nowhere; git reset --soft HEAD~1' $repo 'unchecked' 'git could not resolve'
 
         & $both '`git -C` into the repository, from outside it' "git -C `"$repo`" reset --soft main" $outside 'refused' $repo
         & $both '`git -C` out of the repository' "git -C `"$outside`" reset --soft main" $repo 'unchecked' $outside
