@@ -311,8 +311,9 @@ if ($SelfTest) {
             }
         }
         else { & $check "the command $Settings wires refuses with exit 2 and a reason, and passes a plain command" $false "$Settings wires no command that names this script" }
-        $unstarted = @(Get-UnstartedShellTool -Entry $read.Entries)
-        & $check 'the matchers of the entries that wire the hook start it for the Bash tool and for the PowerShell tool' (-not $unstarted) "the matcher $(Get-EntryMatcher $read.Entries) does not start the hook for $($unstarted -join ' or ')"
+        # Where no entry wires the hook, the case fails saying so, not on reading an empty list.
+        $unstarted = @(if ($read.Entries) { Get-UnstartedShellTool -Entry $read.Entries })
+        & $check 'the matchers of the entries that wire the hook start it for the Bash tool and for the PowerShell tool' ($read.Entries -and -not $unstarted) $(if ($read.Entries) { "the matcher $(Get-EntryMatcher $read.Entries) does not start the hook for $($unstarted -join ' or ')" } else { "$Settings wires no entry that names this script" })
     }
     finally {
         $env:GIT_CONFIG_GLOBAL = $globalWas
