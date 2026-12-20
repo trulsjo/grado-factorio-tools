@@ -231,6 +231,9 @@ function Get-GitCallVerdict {
         if ($Command -match '\bgit\b') { return @{ Unchecked = 'its quotes could not be paired, so its git calls could not be read' } }
         return $null
     }
+    # The first call that could not be checked, said once the whole command is read: a call after it
+    # that $Judge refuses is refused all the same (PR #610's review, finding A).
+    $pending = $null
     # Where the shell may stand, one branch each (#572): Dir, or Lost, why it is not known; Pushed,
     # the places a pushd saved; Saved, the places a subshell's `(` keeps for its `)`; Status of the
     # last command run, ok, fail or unknown; Skip, whether the branch skips the command now read,
@@ -409,7 +412,7 @@ function Get-GitCallVerdict {
                 $i = 1
                 $atPath = $null
                 while ($i -lt $s.Count -and $s[$i] -like '-*') {
-                    if ($s[$i] -match '^--(git-dir|work-tree)') { return @{ Unchecked = "``git $($s[$i])`` names its repository, and this reads only the directory a git call runs in" } }
+                    if ($s[$i] -match '^--(git-dir|work-tree)') { $pending ??= "``git $($s[$i])`` names its repository, and this reads only the directory a git call runs in"; $i = $s.Count; break }
                     if ($s[$i] -ceq '-C') { $atPath = @($atPath) + (& $native $s[$i + 1]); $i += 2 }
                     elseif ($s[$i] -ceq '-c') { $i += 2 }
                     else { $i++ }
@@ -446,7 +449,7 @@ function Get-GitCallVerdict {
                         $got.Refuse += & $tells $here
                         return $got
                     }
-                    if ($unchecked) { return @{ Unchecked = $unchecked.TrimEnd('.') } }
+                    if ($unchecked) { $pending ??= $unchecked.TrimEnd('.') }
                 }
             }
             $branches = & $keep $next
@@ -531,7 +534,7 @@ function Get-GitCallVerdict {
         if (@($branches).Count -gt 64) { return @{ Unchecked = 'its moves branch more ways than this follows' } }
         if (-not @($branches).Count) { break }
     }
-    $null
+    if ($pending) { @{ Unchecked = $pending } } else { $null }
 }
 
 # Only when run as a script. Dot-sourced, InvocationName is '.', and a caller's own -SelfTest is
