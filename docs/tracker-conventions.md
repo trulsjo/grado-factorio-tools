@@ -180,7 +180,9 @@ for a session closing a ticket in a repository that has trulsjo/grado-factorio-t
    is history and is left.
 3. Where the closing makes such a cell false or incomplete, as one that does not say the work
    landed, file a ticket in trulsjo/grado-factorio-tools in the same pass as the closing. It names
-   the rows, the ticket, how it closed and when, and the commit that landed it. One ticket holds
+   the rows, the ticket, how it closed and when, and the commit that landed it; for a ticket
+   closed with nothing landed, as a duplicate or not planned, what happened instead and why, with
+   the ticket that does the work where there is one. One ticket holds
    all the rows of one closing. Where there is no such cell, nothing is filed and nothing is said.
 
 Such a cell goes stale with no pull request in trulsjo/grado-factorio-tools to show it. At the
