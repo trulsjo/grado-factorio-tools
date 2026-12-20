@@ -156,8 +156,8 @@ comments and the briefs of #336 to #341, #335 closed by PR #367 and those ticket
 and none of the lifts #342 to #363 held it. It now stands on that repository's
 `docs/extraction-plan.md`, *From the map of shared agent practices*.
 
-**Find the grado-factorio-tools table cells that name the ticket for the work**, and file a ticket
-there for each the closing makes false or incomplete (Truls, 2026-12-20, at the triage of
+**Find the grado-factorio-tools table cells that name the ticket for the work**, and file one ticket
+there for those the closing makes false or incomplete (Truls, 2026-12-20, at the triage of
 [#478](https://github.com/trulsjo/grado-factorio-tools/issues/478#issuecomment-7891989962)). The step is
 for a session closing a ticket in a repository that has trulsjo/grado-factorio-tools as its
 `vendor/grado-factorio-tools` submodule:
