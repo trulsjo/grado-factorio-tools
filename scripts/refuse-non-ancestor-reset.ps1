@@ -30,7 +30,10 @@
     pulled, is refused too.
 
     WHAT IT LETS THROUGH, in silence. A reset onto an ancestor of HEAD, as
-    `git reset --soft HEAD~2`, or onto HEAD; `git reset` with no commit; one with paths, as
+    `git reset --soft HEAD~2`, or onto HEAD; one onto any commit whose files the tracked files
+    already are, and for `--soft` whose files the index already holds too (`git diff --quiet <rev>`
+    and `git diff --cached --quiet <rev>`), as `git reset --soft ORIG_HEAD` undoing a fold, which
+    leaves nothing to undo the target's work; `git reset` with no commit; one with paths, as
     `git reset -- <path>`, `git reset <rev> -- <path>` or `git reset <path>`, or with `-p` or
     `--pathspec-from-file`, which moves no HEAD; `--hard`, `--merge` and `--keep`, which move the
     tree with HEAD and are refuse-git-discard.ps1's on a dirty tree; and every other command.
@@ -147,10 +150,18 @@ function Get-ResetRefusal {
             return @{ Unchecked = "git could not resolve ``$target`` to a commit in $At for ``$($Git.Call)``." }
         }
         git -C $At merge-base --is-ancestor $onto $head 2>$null
-        if ($LASTEXITCODE -eq 1) {
+        $ancestry = $LASTEXITCODE
+        if ($ancestry -eq 1) {
+            # Where the tracked files, and for --soft the index too, are already the target's, as
+            # in the undoing of a fold with ORIG_HEAD, the reset leaves nothing to undo the target's
+            # work (PR #610's review, finding I).
+            git -C $At diff --quiet $onto -- 2>$null
+            $same = $LASTEXITCODE -eq 0
+            if ($same -and $Reset.Soft) { git -C $At diff --cached --quiet $onto -- 2>$null; $same = $LASTEXITCODE -eq 0 }
+            if ($same) { return }
             @{ Refuse = "``$($Git.Call)`` in $At would move HEAD from $head onto $onto, ``$target``, which HEAD does not descend from. The working tree would stay at HEAD's files under the target's history, so a commit made from it undoes what the target gained." }
         }
-        elseif ($LASTEXITCODE) { @{ Unchecked = "git could not say in $At whether HEAD descends from ``$target`` for ``$($Git.Call)``." } }
+        elseif ($ancestry) { @{ Unchecked = "git could not say in $At whether HEAD descends from ``$target`` for ``$($Git.Call)``." } }
     }
 }
 
@@ -229,6 +240,21 @@ if ($SelfTest) {
         git -C $repo switch --quiet --detach 'main~1'
         & $both 'a reset forward, onto a commit that descends from HEAD' 'git reset main' $repo 'refused'
         git -C $repo switch --quiet work
+        # A fold undone: after `git reset --soft HEAD~1` the files and the index are ORIG_HEAD's.
+        git -C $repo reset --quiet --soft 'HEAD~1'
+        & $both 'a fold undone, `git reset --soft ORIG_HEAD`, the files and the index ORIG_HEAD''s' 'git reset --soft ORIG_HEAD' $repo 'through'
+        & $both 'a fold undone by a mixed reset, `git reset ORIG_HEAD`' 'git reset ORIG_HEAD' $repo 'through'
+        & $both 'a reset onto main, whose files the tree is not, after the fold' 'git reset --soft main' $repo 'refused'
+        # The index moved back to HEAD~1, the files still the fold's top's, named by its commit, as
+        # this reset moved ORIG_HEAD: a soft reset keeps that index under the top, and is refused; a
+        # mixed one resets it, and passes.
+        git -C $repo reset --quiet
+        & $both 'a soft reset onto the fold''s top, whose files the tree is and the index is not' "git reset --soft $head" $repo 'refused'
+        & $both 'a mixed reset onto the fold''s top, whose files the tree is and the index is not' "git reset $head" $repo 'through'
+        # A tracked file changed: the tree is the top's no more.
+        & $write 'doc.md' 'changed'
+        & $both 'a mixed reset onto the fold''s top, a tracked file changed since' "git reset $head" $repo 'refused'
+        git -C $repo reset --quiet --hard $head
 
         foreach ($c in 'git reset --soft nowhere', 'git reset $base', 'git reset --soft "$(git merge-base HEAD main)"', 'git reset --soft doc.md') {
             & $both "``$c``, a target that does not resolve" $c $repo 'unchecked' 'git could not resolve'
