@@ -156,6 +156,47 @@ comments and the briefs of #336 to #341, #335 closed by PR #367 and those ticket
 and none of the lifts #342 to #363 held it. It now stands on that repository's
 `docs/extraction-plan.md`, *From the map of shared agent practices*.
 
+**Find the grado-factorio-tools table cells that name the ticket for the work**, and file a ticket
+there for each the closing makes false or incomplete (Truls, 2026-12-20, at the triage of
+[#478](https://github.com/trulsjo/grado-factorio-tools/issues/478#issuecomment-7891989962)). The step is
+for a session closing a ticket in a repository that has trulsjo/grado-factorio-tools as its
+`vendor/grado-factorio-tools` submodule:
+
+1. Fetch the submodule's `origin` and search its `origin/main`, with `<repo>` the name of the
+   repository whose ticket `<n>` is. The pin is not moved:
+
+   ```sh
+   git -C vendor/grado-factorio-tools fetch origin
+   git -C vendor/grado-factorio-tools grep -n -E "<repo>(#|/issues/)<n>\b" origin/main -- docs
+   ```
+
+2. Of the matches, read those in a table's *Contraction* or *Move* cell that name the ticket as the
+   one doing the work. A citation elsewhere, as in `docs/research/` or an account of an incident,
+   is history and is left.
+3. Where the closing makes such a cell false or incomplete, as one that does not say the work
+   landed, file a ticket in trulsjo/grado-factorio-tools in the same pass as the closing. It names
+   the rows, the ticket, how it closed and when, and the commit that landed it. One ticket holds
+   all the rows of one closing. Where there is no such cell, nothing is filed and nothing is said.
+
+Such a cell goes stale with no pull request in trulsjo/grado-factorio-tools to show it. At the
+triage of #478, 16 cells did not say that the ticket they name had landed
+([#606](https://github.com/trulsjo/grado-factorio-tools/issues/606)). The step does not reach a
+session in trulsjo/grado-factorio-tools itself, which has no such submodule, nor that repository's
+own tickets.
+
+## When triage narrows a ticket
+
+**Run the same step, *Before closing*'s last, when triage narrows a ticket's scope**: the fetch,
+the search, and a ticket in trulsjo/grado-factorio-tools. A *Contraction* or *Move* cell is false
+here where it credits the ticket with work its new scope drops, and the ticket filed names the
+rows, the narrowed ticket, the date and the work dropped, with the ticket or the commit that did
+that work where there is one.
+
+trulsjo/grado-factorio-modpack#418 was filed to delete five copies, and five *Contraction* cells
+named it. Its triage scoped it to the fifth on 2026-11-15, the other four having been deleted under
+other tickets, and the cells stood until a session filing a ticket on another row found them by
+chance ([#475](https://github.com/trulsjo/grado-factorio-tools/issues/475)).
+
 ## The bar for a follow-up ticket
 
 Ruled by Truls on 2026-10-06 for trulsjo/grado-factorio-tools, and spread on 2026-11-06 to every
