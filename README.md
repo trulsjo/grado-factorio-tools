@@ -406,6 +406,25 @@ fails a wiring whose `matcher` would not start the hook for both shell tools. Wh
 is in its header: an alias, a script that runs git itself, and both shells' quoting, read
 roughly.
 
+## Keeping an agent session from resetting onto another line
+
+A session folded its branch's commits by `git reset --soft origin/main` after `origin/main` had
+moved on, so the working tree stayed at the branch's older files, and the next commit undid
+`main`'s own change to one of them (#482, on PR #477's branch).
+`scripts/refuse-non-ancestor-reset.ps1` is a hook that refuses, exit 2, `git reset --soft <rev>`
+and a mixed `git reset <rev>` onto a commit that is not an ancestor of `HEAD`, by Truls's ruling on
+that ticket, and says to run `git rebase origin/main` first. A reset onto an ancestor, as
+`HEAD~2`, onto `HEAD`, with no commit or with paths passes, and so does `--hard`, which is the
+discard hook's. It finds a git call in a command, and the repository it runs in, by the reading it
+shares with the discard hook, in `hook-matcher.ps1`.
+
+This repository wires it in its tracked `.claude/settings.json`. A consumer's line is the first
+`.EXAMPLE` in [the script's header](scripts/refuse-non-ancestor-reset.ps1). Where it cannot tell,
+as with a target in a variable, it lets the command run and tells the agent it was NOT checked, as
+the discard hook does. `-SelfTest` holds each form in a scratch repository and runs the wiring;
+`-SelfTest -Settings .claude/settings.json` runs a consumer's. What it cannot see is in its
+header: a commit an earlier part of the same command fetches or rebases onto is one.
+
 ## Keeping an agent session from writing its settings from the shell
 
 A session once wrote a tracked `.claude/settings.json` with a script run through the Bash tool,
@@ -1043,9 +1062,10 @@ scripts/     PowerShell entry points, one job each, and the libraries they
              cite-lib.ps1, the rule pr-body-check.ps1 -CiteSiblings holds a body to,
              which cite-check.ps1 holds a range's added Markdown lines to,
              self-test-halves.ps1, the runner a -SelfTest hands its halves to,
-             and hook-matcher.ps1, which reads a session hook's matcher, and a Git Bash
+             and hook-matcher.ps1, which reads a session hook's matcher, a Git Bash
              path, /c/..., for refuse-git-discard.ps1, refuse-pr-body.ps1 and
-             refuse-cd-into-mod-cache.ps1;
+             refuse-cd-into-mod-cache.ps1, and a command's git calls for
+             refuse-git-discard.ps1 and refuse-non-ancestor-reset.ps1;
              grado-count/, the counting mod count-resources.ps1 loads;
              strict-list-check/, the fixtures strict-list-check.ps1 -SelfTest reads;
              commonmark-examples.json, CommonMark's examples, which
@@ -1057,7 +1077,9 @@ scripts/     PowerShell entry points, one job each, and the libraries they
              or push skipping those, one Python run from a heredoc, one a
              pull request body the check fails, one a Bash command bash
              would run a backtick span in, one a download of a program, one
-             a Bash command that hangs, and one a shell write to a settings file
+             a Bash command that hangs, one a git command that discards
+             uncommitted work, one a reset onto another line than HEAD's, and
+             one a shell write to a settings file
 .github/     the workflow that runs scripts/check.ps1 on pull requests and main
 docs/        the commit convention, the ADRs, the notes agents read, the
              extraction record — what moved, from where, and why — and

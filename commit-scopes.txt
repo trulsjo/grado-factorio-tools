@@ -31,6 +31,7 @@ heredoc-hook
 pin-measure
 pin-hook
 discard-hook
+reset-hook
 download-hook
 pr-body-hook
 backtick-hook
