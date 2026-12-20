@@ -302,6 +302,13 @@ if ($SelfTest) {
             $sRefused = & $wire $project 'git reset --soft main' $read.Command
             $sPlain = & $wire $project 'git status' $read.Command
             & $check "the command $Settings wires refuses with exit 2 and a reason, and passes a plain command" ($sRefused.Code -eq 2 -and $sRefused.Text -match 'Refused: ' -and $sPlain.Code -eq 0 -and -not $sPlain.Text.Trim()) "refused: $($sRefused.Code) $($sRefused.Text) | plain: $($sPlain.Code) $($sPlain.Text)"
+            # A consumer's line, which runs the vendored copy, says so where that copy is not there
+            # (ADR 0004); this repository's own runs its own script, always there.
+            if ($read.Command -match 'vendor/grado-factorio-tools/') {
+                $sAbsent = & $wire $outside 'git reset --soft main' $read.Command
+                & $check "the command $Settings wires, run where the vendored script is not there, exits 0 and names the missing path to the agent" ($sAbsent.Code -eq 0 -and
+                    "$(& $told $sAbsent)" -match 'refuse-non-ancestor-reset\.ps1 was not found') "absent: $($sAbsent.Code) $($sAbsent.Text)"
+            }
         }
         else { & $check "the command $Settings wires refuses with exit 2 and a reason, and passes a plain command" $false "$Settings wires no command that names this script" }
         $unstarted = @(Get-UnstartedShellTool -Entry $read.Entries)
