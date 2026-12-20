@@ -208,7 +208,7 @@ function Get-CopiedZip {
     param([Parameter(Mandatory)] [string] $ModDirectory)
     $list = Join-Path $ModDirectory $COPIED
     if (-not (Test-Path -LiteralPath $list -PathType Leaf)) { return }
-    Get-Content -LiteralPath $list | Where-Object { $_ -match '\A[^\\/:*?"<>|]+\.zip\z' -and $_ -notmatch '\A\.+\z' }
+    Get-Content -LiteralPath $list | Where-Object { $_ -match '\A[^\\/:*?"<>|]+\.zip\z' }
 }
 
 if ($SelfTest) {
