@@ -133,9 +133,11 @@ if ($SelfTest) {
         $unread = & $verdict 'run 999999999'
         & $check 'a run gh cannot read is not refused, and is said to be unread, with why' (-not $unread.Refused -and "$($unread.Unchecked)" -match 'run 999999999, which gh could not read: no such run') (& $said $unread)
         # A run gh gives without its commit, and one without its jobs (PR #612's review, finding B).
-        $runs['555555555'] = [pscustomobject]@{ workflowName = 'check'; jobs = @() }
+        # A throw is a verdict here, so a case fails on it and the cases after it run.
+        $runs['555555555'] = [pscustomobject]@{ headSha = $null; workflowName = 'check'; jobs = @() }
         $runs['666666666'] = [pscustomobject]@{ headSha = $b; workflowName = 'check' }
-        $blank = & $verdict 'run 555555555'; $jobless = & $verdict 'run 666666666'
+        $caught = { param([string] $Body) try { & $verdict $Body } catch { @{ Refused = @(); Unchecked = @("threw: $($_.Exception.Message)") } } }
+        $blank = & $caught 'run 555555555'; $jobless = & $caught 'run 666666666'
         & $check 'a run gh gives no commit for is not refused, and is said to be unread' (-not $blank.Refused -and "$($blank.Unchecked)" -match 'run 555555555, which gh could not read: gh gave no commit for it') (& $said $blank)
         & $check 'a run of another commit that gh gives no jobs for is refused on its commit' ("$($jobless.Refused)" -match "run 666666666, which ran on $b, not on $a") (& $said $jobless)
         $fork = & $verdict 'run 222222222' $true
