@@ -25,6 +25,7 @@ strict-list-check
 revert-run
 pr-body-check
 check-evidence
+push-check
 cd-hook
 hanging-hook
 hook-skip
