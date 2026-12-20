@@ -177,7 +177,9 @@ for a session closing a ticket in a repository that has trulsjo/grado-factorio-t
 
 2. Of the matches, read those in a table's *Contraction* or *Move* cell that name the ticket as the
    one doing the work. A citation elsewhere, as in `docs/research/` or an account of an incident,
-   is history and is left.
+   is history and is left. The search finds a ticket written `<repo>#<n>` or as a link to it; a
+   bare `#<n>` in a cell whose repository another column names is missed, and no *Contraction* or
+   *Move* cell held one on 2026-12-20.
 3. Where the closing makes such a cell false or incomplete, as one that does not say the work
    landed, file a ticket in trulsjo/grado-factorio-tools in the same pass as the closing. It names
    the rows, the ticket, how it closed and when, and the commit that landed it; for a ticket
