@@ -74,17 +74,20 @@ that a script finds it without reading prose (#486; Truls, 2026-12-20, at its tr
 list item, and nothing else stands on the line:
 
 ```markdown
-- **`check.ps1`:** CI's run 123456789 passed on every job.
+- **`check.ps1`:** CI's run <id> passed on every job.
 - **`check.ps1`:** passed locally, on Windows, in the pre-push hook.
 ```
 
-The first cites CI's run, in words `-CheckRuns` reads as a cited run. The second stands until CI
-has passed on the head, and names the platform the check ran on: `Windows`, `Linux` or `macOS`.
+The first cites CI's run, its id nine digits or more, in words `-CheckRuns` reads as a cited run.
+The second stands until CI has passed on the head, and names the platform the check ran on:
+`Windows`, `Linux` or `macOS`.
 
 `scripts/set-check-evidence.ps1 <body file>` rewrites the item to the second form, for the platform
 it runs on, and with `-Run <id>` to the first. A body with no such item, or with more than one, it
-refuses and leaves as it was. `pr-body-check.ps1` does not ask for the item: a body without one
-passes. When each form is due is each repository's own rule, in its `docs/agents/issue-tracker.md`.
+refuses and leaves as it was. It edits that line alone: any other run the body names, in a fenced
+block too, `-CheckRuns` still reads as cited, and holds to the head. `pr-body-check.ps1` does not
+ask for the item: a body without one passes. When each form is due is each repository's own rule, in
+its `docs/agents/issue-tracker.md`.
 
 ## Naming a branch commit
 
