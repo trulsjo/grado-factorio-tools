@@ -461,13 +461,17 @@ if ($SelfTest) {
             Set-Content -LiteralPath (Join-Path $folder 'mod-settings.dat') -Value 'x'
             $got = & $run $folder @('-FactorioExe', $exe, $zip)
             $got.Said.Contains("mod dir    : $folder") -and $got.Said -cnotmatch 'also loads' } }
-        @{ Name = 'a junction to a mod folder is not named, a symbolic link to one, tried off Windows, is, and so is a folder whatever its name (#571)'; Test = {
+        @{ Name = 'a run deletes a junction put there by hand and does not name it, keeps and names a symbolic link to a folder, tried off Windows, and names a folder whatever its name (#571)'; Test = {
+            $exe = & $fakeGame; $zip = & $modZip 'beside-links'
             $folder = Join-Path $temp 'linked'; $source = Join-Path $temp 'linked-source'; $link = Join-Path $folder 'linked-mod'
             New-Item -ItemType Directory -Path $folder, $source, (Join-Path $folder 'base') | Out-Null
+            Set-Content -LiteralPath (Join-Path $folder $MARKER) -Value 'made by dev-launch.ps1'
             New-Item -ItemType $(if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }) -Path $link -Target $source | Out-Null
-            $got = @(Get-UnnamedMod -ModDirectory $folder)
-            Remove-Item -LiteralPath $link -Force
-            ($got -join ',') -ceq ((@('base') + @(if (-not $IsWindows) { 'linked-mod' })) -join ',') } }
+            $got = & $run $folder @('-FactorioExe', $exe, $zip)
+            $left = Test-Path -LiteralPath $link
+            if ($left) { Remove-Item -LiteralPath $link -Force }
+            $left -eq (-not $IsWindows) -and (Test-Path -LiteralPath $source) -and
+                $got.Said.Contains("also loads : $((@('base') + @(if (-not $IsWindows) { 'linked-mod' })) -join ', ') (") } }
     )
     $failures = 0
     $n = 0
