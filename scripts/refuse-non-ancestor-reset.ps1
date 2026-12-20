@@ -227,7 +227,7 @@ if ($SelfTest) {
             & $both "``$c``" $c $repo 'refused'
         }
         foreach ($c in 'git reset --soft HEAD~1', 'git reset HEAD~2', 'git reset --mixed HEAD~1', 'git reset --soft HEAD', 'git reset HEAD', "git reset $head",
-            'git reset', 'git reset -q', 'git reset # main', 'git reset -- doc.md', 'git reset main -- doc.md', 'git reset main doc.md', 'git reset doc.md', 'git reset -p main', 'git reset -qp main',
+            'git reset', 'git reset -q', 'git reset # main', 'git reset -- doc.md', 'git reset main -- doc.md', 'git reset main doc.md', 'git reset doc.md', 'git reset -p main', 'git reset -qp main', 'git reset --patch main', 'git reset -- main',
             'git reset --pathspec-from-file=list main', 'git reset --hard main', 'git reset --merge main', 'git reset --keep main', 'git reset --soft --hard main',
             'git log main', 'echo git reset main', "git '2>x' reset --soft main", 'git commit -m "git reset --soft main"') {
             & $both "``$c``" $c $repo 'through'
