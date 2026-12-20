@@ -748,6 +748,21 @@ the body of every pull request here, and again when the body is edited. A word t
 commit in the clone, such as a commit of a sibling, is said to be unchecked and passes. What else
 it cannot see is in its header. `-SelfTest` proves it can fail.
 
+## Rewriting a body's check.ps1 evidence item
+
+`scripts/set-check-evidence.ps1` rewrites the one line under a body's `## Evidence` that says where
+`scripts/check.ps1` passed (#486), in the two forms
+[`docs/pr-body-convention.md`](docs/pr-body-convention.md) declares. Before a push it says the check
+passed locally, on the platform it runs on; with `-Run <id>` it cites CI's run:
+
+    pwsh -File scripts/set-check-evidence.ps1 ../scratch/body.md
+    pwsh -File scripts/set-check-evidence.ps1 ../scratch/body.md -Run 123456789
+
+It edits the file alone, every other byte as it was, and posts nothing. A body with no such line,
+or with more than one, is refused and left as it was. It does not read the run: whether it is on
+the head and passed is `pr-body-check.ps1 -CheckRuns`'s to say. `-SelfTest` proves both rewrites,
+what is kept and what is refused.
+
 ## Checking the citations in the prose a pull request adds
 
 `scripts/cite-check.ps1` holds the Markdown lines a range adds to the rule `-CiteSiblings`

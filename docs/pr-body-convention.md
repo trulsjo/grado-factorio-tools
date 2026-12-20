@@ -67,6 +67,25 @@ A run with `-Fragment`, below, checks the first three alone.
 **The switches are each repository's choice** (ruling 4). A repository turns one on in its own CI
 line and its own hook line.
 
+## The check.ps1 evidence item
+
+**One line under `## Evidence` says where `scripts/check.ps1` passed**, in one of two forms, so
+that a script finds it without reading prose (#486; Truls, 2026-12-20, at its triage). It may be a
+list item, and nothing else stands on the line:
+
+```markdown
+- **`check.ps1`:** CI's run 123456789 passed on every job.
+- **`check.ps1`:** passed locally, on Windows, in the pre-push hook.
+```
+
+The first cites CI's run, in words `-CheckRuns` reads as a cited run. The second stands until CI
+has passed on the head, and names the platform the check ran on: `Windows`, `Linux` or `macOS`.
+
+`scripts/set-check-evidence.ps1 <body file>` rewrites the item to the second form, for the platform
+it runs on, and with `-Run <id>` to the first. A body with no such item, or with more than one, it
+refuses and leaves as it was. `pr-body-check.ps1` does not ask for the item: a body without one
+passes. When each form is due is each repository's own rule, in its `docs/agents/issue-tracker.md`.
+
 ## Naming a branch commit
 
 **Never by its hash; by its hash once it is on `main`.** Any of three ways names a branch commit,

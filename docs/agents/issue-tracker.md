@@ -141,6 +141,10 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
   run is not on the head, or whose `check.ps1` step did not pass on every job, so after a push
   the body is edited to cite the new run once its `check.ps1` steps have passed (#455). A run of
   an earlier commit is not cited beside it: every cited run is held to the head.
+  Both are written as the one line the shared page's
+  [*The check.ps1 evidence item*](../pr-body-convention.md#the-checkps1-evidence-item) declares,
+  which `scripts/set-check-evidence.ps1` rewrites (#486): `<body file>` alone gives the local-run
+  form, before a push, and `<body file> -Run <id>` cites the run, once it has passed.
   The body does not recount the review on the pull request, which posts its findings as one
   comment there, by the rule in [`code-review.md`](code-review.md). The one exception is the
   review inside `/implement` and `/implement-spec`: the body lists the findings of that review
