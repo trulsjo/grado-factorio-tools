@@ -132,6 +132,12 @@ if ($SelfTest) {
         & $check 'a run on the commit pushed that failed, and one of another workflow on another commit, are not refused here' (-not $failed.Refused -and -not $other.Refused) "$(& $said $failed) / $(& $said $other)"
         $unread = & $verdict 'run 999999999'
         & $check 'a run gh cannot read is not refused, and is said to be unread, with why' (-not $unread.Refused -and "$($unread.Unchecked)" -match 'run 999999999, which gh could not read: no such run') (& $said $unread)
+        # A run gh gives without its commit, and one without its jobs (PR #612's review, finding B).
+        $runs['555555555'] = [pscustomobject]@{ workflowName = 'check'; jobs = @() }
+        $runs['666666666'] = [pscustomobject]@{ headSha = $b; workflowName = 'check' }
+        $blank = & $verdict 'run 555555555'; $jobless = & $verdict 'run 666666666'
+        & $check 'a run gh gives no commit for is not refused, and is said to be unread' (-not $blank.Refused -and "$($blank.Unchecked)" -match 'run 555555555, which gh could not read: gh gave no commit for it') (& $said $blank)
+        & $check 'a run of another commit that gh gives no jobs for is refused on its commit' ("$($jobless.Refused)" -match "run 666666666, which ran on $b, not on $a") (& $said $jobless)
         $fork = & $verdict 'run 222222222' $true
         & $check 'a pull request from a fork''s branch of that name is not this push''s' (-not $fork.Refused -and "$($fork.Unchecked)" -ceq 'topic has no open pull request') (& $said $fork)
 
@@ -151,14 +157,14 @@ if ($SelfTest) {
         git -C $work config core.hooksPath ((Join-Path (Split-Path $PSScriptRoot -Parent) '.githooks') -replace '\\', '/')
         (& $fakeRun $first | ConvertTo-Json -Depth 6 -Compress) | Set-Content -LiteralPath (Join-Path $bin 'run-111111111.json')
         (& $fakeRun $second | ConvertTo-Json -Depth 6 -Compress) | Set-Content -LiteralPath (Join-Path $bin 'run-222222222.json')
-        if ($IsWindows) { Set-Content -LiteralPath (Join-Path $bin 'gh.cmd') -Value "@if `"%1`"==`"pr`" (type `"%~dp0pr.json`") else (type `"%~dp0run-%3.json`")" }
-        else { Set-Content -LiteralPath (Join-Path $bin 'gh') -Value "#!/bin/sh`nd=`$(dirname `"`$0`")`nif [ `"`$1`" = pr ]; then cat `"`$d/pr.json`"; else cat `"`$d/run-`$3.json`"; fi"; chmod +x (Join-Path $bin 'gh') }
+        if ($IsWindows) { Set-Content -LiteralPath (Join-Path $bin 'gh.cmd') -Value "@if `"%1`"==`"pr`" (type `"%~dp0pr-%4.json`") else (type `"%~dp0run-%3.json`")" }
+        else { Set-Content -LiteralPath (Join-Path $bin 'gh') -Value "#!/bin/sh`nd=`$(dirname `"`$0`")`nif [ `"`$1`" = pr ]; then cat `"`$d/pr-`$4.json`"; else cat `"`$d/run-`$3.json`"; fi"; chmod +x (Join-Path $bin 'gh') }
         $env:PATH = "$bin$([IO.Path]::PathSeparator)$env:PATH"
         # A push of the first commit to $Branch, its pull request's body $Body, $null for none.
         $push = {
             param([string] $Branch, $Body)
             $listed = if ($null -eq $Body) { '[]' } else { ConvertTo-Json -Compress -InputObject @(@{ number = 12; body = $Body; isCrossRepository = $false }) }
-            Set-Content -LiteralPath (Join-Path $bin 'pr.json') -Value $listed
+            Set-Content -LiteralPath (Join-Path $bin "pr-$Branch.json") -Value $listed
             $text = git -C $work push origin "${first}:refs/heads/$Branch" 2>&1 | Out-String
             $code = $LASTEXITCODE
             @{ Code = $code; Text = $text; There = [bool] (git -C $work ls-remote origin "refs/heads/$Branch") }
@@ -171,11 +177,18 @@ if ($SelfTest) {
         # The same stale body, pushed to another remote, not origin: its pull request is not read.
         git init --quiet --bare (Join-Path $temp 'mirror.git')
         git -C $work remote add mirror (Join-Path $temp 'mirror.git')
-        Set-Content -LiteralPath (Join-Path $bin 'pr.json') -Value (ConvertTo-Json -Compress -InputObject @(@{ number = 12; body = 'run 222222222'; isCrossRepository = $false }))
+        Set-Content -LiteralPath (Join-Path $bin 'pr-stale.json') -Value (ConvertTo-Json -Compress -InputObject @(@{ number = 12; body = 'run 222222222'; isCrossRepository = $false }))
         $mirrored = git -C $work push mirror "${first}:refs/heads/stale" 2>&1 | Out-String
         $mirroredCode = $LASTEXITCODE
         & $check 'a push to another remote than origin goes through, with a line naming its URL and saying the body was not checked' ($mirroredCode -eq 0 -and
             $mirrored -match 'mirror\.git, which is not origin''s, so .* NOT checked') "$mirroredCode $mirrored"
+        # Two branches in one push, the first's answer no JSON: the second's verdict is still read.
+        Set-Content -LiteralPath (Join-Path $bin 'pr-a-broken.json') -Value '{not json'
+        Set-Content -LiteralPath (Join-Path $bin 'pr-z-stale.json') -Value (ConvertTo-Json -Compress -InputObject @(@{ number = 13; body = 'run 222222222'; isCrossRepository = $false }))
+        $both = git -C $work push origin "${first}:refs/heads/a-broken" "${first}:refs/heads/z-stale" 2>&1 | Out-String
+        $bothCode = $LASTEXITCODE
+        & $check 'a push of two branches, one whose pull request cannot be read, is stopped for the other, naming the one that failed' ($bothCode -ne 0 -and
+            $both -match 'reading a-broken failed: .* NOT checked' -and $both.Contains("pull request #13 cites run 222222222, which ran on $second")) "$bothCode $both"
         $without = & $push 'without' $null
         & $check 'a push of a branch with no open pull request goes through, with a line saying no body was checked and why' ($without.Code -eq 0 -and $without.There -and $without.Text -match 'without has no open pull request, so .* NOT checked') "$($without.Code) $($without.Text)"
         # A gh that fails, as with no network.
@@ -214,9 +227,13 @@ try {
     if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { throw 'gh was not found' }
     $listOpen = { param([string] $Name) Read-GhJson -Arguments @('pr', 'list', '--head', $Name, '--state', 'open', '--json', 'number,body,isCrossRepository') }
     $readRun = { param([string] $Id) Read-GhJson -Arguments @('run', 'view', $Id, '--json', 'headSha,workflowName,jobs') }
+    # Each branch in a try of its own, so one that fails leaves the others' verdicts read.
     foreach ($p in $branches) {
-        $got = Get-PushProblem -Branch $p.Branch -Commit $p.Commit -Top $top -Repo $repo -ListOpen $listOpen -ReadRun $readRun
-        $refused += $got.Refused; $unchecked += $got.Unchecked
+        try {
+            $got = Get-PushProblem -Branch $p.Branch -Commit $p.Commit -Top $top -Repo $repo -ListOpen $listOpen -ReadRun $readRun
+            $refused += $got.Refused; $unchecked += $got.Unchecked
+        }
+        catch { $unchecked += "reading $($p.Branch) failed: $($_.Exception.Message)" }
     }
 }
 catch { $unchecked += $_.Exception.Message }
