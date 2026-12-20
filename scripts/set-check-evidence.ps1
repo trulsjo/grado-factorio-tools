@@ -19,7 +19,10 @@
 
     The line is read in exact case. The section runs from a line that is `## Evidence` to the next
     that begins `## `, and a line in a fenced block is not read, by the fence rule of
-    pr-body-check.ps1. What leads the item, as `- ` and its indent, is kept.
+    pr-body-check.ps1: a line that opens with three backticks or three tildes opens or closes a
+    block, whatever its length, and an indented code block is read as text, as that script reads
+    them. The item may be a bullet or a numbered item of up to nine digits, `1.` or `1)`. What leads
+    the item, as `- ` or `3. ` and its indent, is kept.
 
     WHAT IT REFUSES, exit 1 and the file unchanged, saying what it found: a body with no item, or
     with more than one; and one where a line opens **`check.ps1`:** there in neither form, which it
@@ -91,7 +94,9 @@ function Find-EvidenceItem {
         if ($said -match '^\s*(```|~~~)') { $fenced = -not $fenced; continue }
         if ($fenced) { continue }
         if ($said -match '^## ') { $inside = $said.TrimEnd() -ceq '## Evidence'; continue }
-        if (-not $inside -or $said -cnotmatch "^(\s*(?:[-*+]\s+)?)($([regex]::Escape($LEAD)).*?)\s*$") { continue }
+        # A bullet, or a numbered item of up to nine digits, as Markdown reads one (PR #611's
+        # review, finding B).
+        if (-not $inside -or $said -cnotmatch "^(\s*(?:(?:[-*+]|[0-9]{1,9}[.)])\s+)?)($([regex]::Escape($LEAD)).*?)\s*$") { continue }
         $item = $Matches[2]; $at = $m.Index + $Matches[1].Length
         $ok = $item -cmatch "^$([regex]::Escape($LEAD)) (?:CI's run [0-9]{9,} passed on every job|passed locally, on \w+, in the pre-push hook)\.$"
         @{ Line = $line; Index = $at; Text = $item; Ok = $ok }
@@ -148,6 +153,8 @@ if ($SelfTest) {
         & $check 'given a run, a local-run item is rewritten to cite it, the rest of the body as it was, and both are printed' ($got.Code -eq 0 -and $got.Text -ceq (& $body "- $cites") -and $got.Said.Contains($local) -and $got.Said.Contains($cites)) "$($got.Code) $($got.Said)"
         $got = & $onFile (& $body "  * $($cites.Replace('123456789', '987654321012'))")
         & $check 'given none, an item citing a run is rewritten to the local-run wording with this platform' ($got.Code -eq 0 -and $got.Text -ceq (& $body "  * $local")) "$($got.Code) $($got.Said)"
+        $got = & $onFile (& $body "3) $local") @('-Run', '123456789')
+        & $check 'a numbered item is rewritten, its number kept' ($got.Code -eq 0 -and $got.Text -ceq (& $body "3) $cites")) "$($got.Code) $($got.Said)"
         $got = & $onFile (& $body $local)
         & $check 'an item that says it already, with no list marker, is left so, exit 0' ($got.Code -eq 0 -and $got.Text -ceq (& $body $local)) "$($got.Code) $($got.Said)"
         # CRLF, a byte-order mark, and no line break at the end: compared as bytes.
@@ -161,7 +168,10 @@ if ($SelfTest) {
                 @('two items', "- $local`n- $cites", '2 check.ps1 evidence item(s) under ## Evidence, on lines 19, 20'),
                 @('the lead in neither form', "- $LEAD passed, as run 123456789 shows ø.", 'line 19 opens with **`check.ps1`:** and is in neither form: **`check.ps1`:** passed, as run 123456789 shows'),
                 @('an item and the lead again in neither form', "- $local`n- $LEAD passed.", '1 check.ps1 evidence item(s) under ## Evidence, on lines 19, where there must be one and no other line that opens so; line 20 opens with'),
-                @('a form with more after it on the line', "- $cites Locally too.", 'line 19 opens with')
+                @('a form with more after it on the line', "- $cites Locally too.", 'line 19 opens with'),
+                @('a bulleted item and a numbered one', "- $local`n1. $cites", '2 check.ps1 evidence item(s) under ## Evidence, on lines 19, 20'),
+                # Ten digits are no list marker, so the line opens with no lead.
+                @('an item after ten digits alone', "1234567890. $local", '0 check.ps1 evidence item(s)')
             )) {
             $before = & $body $c[1]
             $got = & $onFile $before @('-Run', '987654321')
