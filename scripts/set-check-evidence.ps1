@@ -17,12 +17,13 @@
         **`check.ps1`:** CI's run 123456789 passed on every job.
         **`check.ps1`:** passed locally, on Windows, in the pre-push hook.
 
-    The line is read in exact case. The section runs from a line that is `## Evidence` to the next
-    that begins `## `, and a line in a fenced block is not read, by the fence rule of
-    pr-body-check.ps1: a line that opens with three backticks or three tildes opens or closes a
-    block, whatever its length, and an indented code block is read as text, as that script reads
-    them. The item may be a bullet or a numbered item of up to nine digits, `1.` or `1)`. What leads
-    the item, as `- ` or `3. ` and its indent, is kept.
+    The line is read in exact case. What may follow the item is ASCII whitespace, spaces and tabs: a
+    no-break space there, as any other character, puts the line in neither form. The section runs
+    from a line that is `## Evidence` to the next that begins `## `, and a line in a fenced block is
+    not read, by the fence rule of pr-body-check.ps1: a line that opens with three backticks or
+    three tildes opens or closes a block, whatever its length, and an indented code block is read as
+    text, as that script reads them. The item may be a bullet or a numbered item of up to nine
+    digits, `1.` or `1)`. What leads the item, as `- ` or `3. ` and its indent, is kept.
 
     WHAT IT REFUSES, exit 1 and the file unchanged, saying what it found: a body with no item, or
     with more than one; and one where a line opens **`check.ps1`:** there in neither form, which it
