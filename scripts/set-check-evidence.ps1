@@ -104,7 +104,7 @@ function Find-EvidenceItem {
         # review, finding B).
         if (-not $inside -or $said -cnotmatch "^(\s*(?:(?:[-*+]|[0-9]{1,9}[.)])\s+)?)($([regex]::Escape($LEAD)).*?)\s*$") { continue }
         $item = $Matches[2]; $at = $m.Index + $skip + $Matches[1].Length
-        $ok = $item -cmatch "^$([regex]::Escape($LEAD)) (?:CI's run [0-9]{9,} passed on every job|passed locally, on \w+, in the pre-push hook)\.$"
+        $ok = $item -cmatch "^$([regex]::Escape($LEAD)) (?:CI's run [0-9]{9,} passed on every job|passed locally, on (?:Windows|Linux|macOS), in the pre-push hook)\.$"
         @{ Line = $line; Index = $at; Text = $item; Ok = $ok }
     }
 }
@@ -183,6 +183,9 @@ if ($SelfTest) {
                 @('the lead in neither form', "- $LEAD passed, as run 123456789 shows ø.", 'line 19 opens with **`check.ps1`:** and is in neither form: **`check.ps1`:** passed, as run 123456789 shows'),
                 @('an item and the lead again in neither form', "- $local`n- $LEAD passed.", '1 check.ps1 evidence item(s) under ## Evidence, on lines 19, where there must be one and no other line that opens so; line 20 opens with'),
                 @('a form with more after it on the line', "- $cites Locally too.", 'line 19 opens with'),
+                # The three platforms of docs/pr-body-convention.md, in their case, and no other.
+                @('the local form on a platform in other case', "- $LEAD passed locally, on windows, in the pre-push hook.", 'line 19 opens with'),
+                @('the local form on another platform', "- $LEAD passed locally, on Solaris, in the pre-push hook.", 'line 19 opens with'),
                 @('a bulleted item and a numbered one', "- $local`n1. $cites", '2 check.ps1 evidence item(s) under ## Evidence, on lines 19, 20'),
                 # Ten digits are no list marker, so the line opens with no lead.
                 @('an item after ten digits alone', "1234567890. $local", '0 check.ps1 evidence item(s)')
