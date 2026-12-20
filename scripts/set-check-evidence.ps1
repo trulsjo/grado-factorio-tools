@@ -73,6 +73,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $LEAD = '**`check.ps1`:**'
+# UTF-8's byte-order mark as Latin-1 reads it.
+$BOM = -join [char[]] (0xEF, 0xBB, 0xBF)
 
 # The item's text: citing CI's run $Id, or with none the local-run wording.
 function Get-EvidenceItem {
@@ -91,13 +93,17 @@ function Find-EvidenceItem {
     foreach ($m in [regex]::Matches($Text, '(?<text>[^\r\n]*)(?:\r\n|\r|\n|\z)')) {
         $line++
         $said = $m.Groups['text'].Value
+        # A UTF-8 byte-order mark, three characters in Latin-1, is read past on the first line, so a
+        # heading or a fence there is seen; its bytes are kept (PR #611's review, finding C).
+        $skip = if ($m.Index -eq 0 -and $said.StartsWith($BOM)) { $BOM.Length } else { 0 }
+        $said = $said.Substring($skip)
         if ($said -match '^\s*(```|~~~)') { $fenced = -not $fenced; continue }
         if ($fenced) { continue }
         if ($said -match '^## ') { $inside = $said.TrimEnd() -ceq '## Evidence'; continue }
         # A bullet, or a numbered item of up to nine digits, as Markdown reads one (PR #611's
         # review, finding B).
         if (-not $inside -or $said -cnotmatch "^(\s*(?:(?:[-*+]|[0-9]{1,9}[.)])\s+)?)($([regex]::Escape($LEAD)).*?)\s*$") { continue }
-        $item = $Matches[2]; $at = $m.Index + $Matches[1].Length
+        $item = $Matches[2]; $at = $m.Index + $skip + $Matches[1].Length
         $ok = $item -cmatch "^$([regex]::Escape($LEAD)) (?:CI's run [0-9]{9,} passed on every job|passed locally, on \w+, in the pre-push hook)\.$"
         @{ Line = $line; Index = $at; Text = $item; Ok = $ok }
     }
@@ -163,6 +169,14 @@ if ($SelfTest) {
         $bytes = [IO.File]::ReadAllBytes($file)
         $want = $utf8.GetBytes($was.Replace("- $local", "- $cites"))
         & $check 'a CRLF file keeps its line endings, its byte-order mark and each byte but the item''s' ([Convert]::ToHexString($bytes) -ceq [Convert]::ToHexString($want)) "$($bytes.Length) bytes, $($want.Length) wanted"
+        # A byte-order mark before a heading, and before a fence, on the first line.
+        $marked = [char] 0xFEFF + "## Evidence`n`n- $local`n"
+        $got = & $onFile $marked @('-Run', '123456789')
+        $headed = $got.Code -eq 0 -and [Convert]::ToHexString([IO.File]::ReadAllBytes($file)) -ceq [Convert]::ToHexString($utf8.GetBytes($marked.Replace($local, $cites)))
+        $fencedFirst = [char] 0xFEFF + "``````text`n## Evidence`n`n- $cites`n```````n`n## Evidence`n`n- $local`n"
+        $got = & $onFile $fencedFirst @('-Run', '123456789')
+        & $check 'a byte-order mark on the first line hides neither a heading nor a fence there, and is kept' ($headed -and $got.Code -eq 0 -and
+            $got.Text -ceq $fencedFirst.Replace("- $local", "- $cites")) "$headed | $($got.Code) $($got.Said)"
         foreach ($c in @(
                 @('no item', '**After:** none', '0 check.ps1 evidence item(s)'),
                 @('two items', "- $local`n- $cites", '2 check.ps1 evidence item(s) under ## Evidence, on lines 19, 20'),
