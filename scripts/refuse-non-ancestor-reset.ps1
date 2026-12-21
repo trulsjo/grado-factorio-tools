@@ -57,19 +57,22 @@
 
     WHAT IT CANNOT SEE. A person's own command, and CI. Any other way a tree comes to sit on another
     line than HEAD, as `git checkout <older commit> -- .`, `git checkout -B`, `git branch -f` or
-    `git update-ref`. What an earlier part of the same command changes: HEAD and the target are read
-    before any of it runs, so `git fetch && git reset --soft origin/main` is judged by origin/main
-    as it stood, and `git rebase origin/main && git reset --soft origin/main` is refused. An option
-    cut short, which git takes for the whole: `--har`, read as none of `--hard`, `--merge` and
-    `--keep`, so refused as mixed, and `--pat`, read as no `--patch`, so `git reset --pat main` is
-    refused. A git call this does not see as one, which passes in silence: `command git …` and
-    `env git …`, and one whose git option before the subcommand takes a word apart, as
-    `git --namespace x reset --soft main`, where `x` is read as the subcommand. In a shallow clone,
-    an ancestor past the cut, which reads as none. A command whose JSON does not hold `reset` whole,
-    as `git re''set --soft main`, which bash runs as `git reset`: the wired `case` does not start
-    this script for it, as each hook wired by ADR 0004's form reads the raw text so. And what
-    refuse-git-discard.ps1's header lists of the shared reading: an alias, a variable, a function or
-    a script that runs git, some of the shell's keywords, and both shells' quoting, read roughly.
+    `git update-ref`. What an earlier part of the same command changes: HEAD, the target, the
+    tracked files and the index are read before any of it runs, so
+    `git fetch && git reset --soft origin/main` is judged by origin/main as it stood,
+    `git rebase origin/main && git reset --soft origin/main` is refused, and
+    `git restore --source HEAD --staged --worktree . && git reset --soft main` on files and an index
+    already main's passes, though the reset then runs on HEAD's. An option cut short, which git
+    takes for the whole: `--har`, read as none of `--hard`, `--merge` and `--keep`, so refused as
+    mixed, and `--pat`, read as no `--patch`, so `git reset --pat main` is refused. A git call this
+    does not see as one, which passes in silence: `command git …` and `env git …`, and one whose git
+    option before the subcommand takes a word apart, as `git --namespace x reset --soft main`, where
+    `x` is read as the subcommand. In a shallow clone, an ancestor past the cut, which reads as
+    none. A command whose JSON does not hold `reset` whole, as `git re''set --soft main`, which bash
+    runs as `git reset`: the wired `case` does not start this script for it, as each hook wired by
+    ADR 0004's form reads the raw text so. And what refuse-git-discard.ps1's header lists of the
+    shared reading: an alias, a variable, a function or a script that runs git, some of the shell's
+    keywords, and both shells' quoting, read roughly.
 
 .PARAMETER SelfTest
     Build a scratch repository whose branch began before main's last commit, and prove, each under
