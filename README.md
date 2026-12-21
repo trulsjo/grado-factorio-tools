@@ -144,8 +144,9 @@ harness's are; `-With` enables bundled mods; `-ModDirectory` says where the dire
 names the game; `-Wait` blocks until it exits. It launches from a directory holding
 `steam_appid.txt`, so a Steam build does not relaunch through Steam and lose the mod directory. It
 runs with the player's own saves and settings. A run deletes the junctions in the mod directory
-and the zips it copied in itself, and keeps any other zip or folder put there by hand, which the
-game loads too; before the launch it names each (#571).
+and the zips it copied in itself, and keeps any other zip or folder put there by hand. Before the
+launch it names each folder, and each zip named `<name>_<version>.zip`, as the game loads those
+too (#571).
 
     pwsh -File scripts/dev-launch.ps1 -With space-age ./my-mod
     pwsh -File scripts/dev-launch.ps1 -Clean
