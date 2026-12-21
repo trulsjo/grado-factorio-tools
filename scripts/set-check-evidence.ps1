@@ -28,7 +28,8 @@
     WHAT IT REFUSES, exit 1 and the file unchanged, saying what it found: a body with no item, or
     with more than one; and one where a line opens **`check.ps1`:** there in neither form, which it
     will not guess at and names. A -Run given empty, as from a step that failed, or that is not nine
-    ASCII digits or more, which pr-body-check.ps1 would not read as a cited run.
+    ASCII digits or more: GitHub gives a run id so, and the file is written as Latin-1, where a
+    digit of another script, which pr-body-check.ps1's \d would read, is written as `?`.
 
     THE FILE IS WRITTEN BACK BYTE FOR BYTE but for the item, its line endings, a byte-order mark and
     a last line with no line break included.
