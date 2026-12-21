@@ -210,6 +210,13 @@ if ($SelfTest) {
         $got = & $onFile $before @('-Run', '987654321')
         & $check 'a body whose heading is `## evidence`, in other case, is refused as holding no item, and left as it was' ($got.Code -eq 1 -and $got.Text -ceq $before -and
             $got.Said.Contains('0 check.ps1 evidence item(s)')) "$($got.Code) $($got.Said)"
+        # A path that is no file: none there, and a folder, each refused and nothing made.
+        $missing = Join-Path $temp 'no-body.md'
+        $said = & pwsh -NoProfile -File $PSCommandPath $missing -Run 987654321 2>&1 | Out-String
+        & $check 'a path with no file is refused, exit 1, naming it, and no file is made' ($LASTEXITCODE -eq 1 -and $said.Contains("there is no file $missing") -and -not (Test-Path -LiteralPath $missing)) "$LASTEXITCODE $said"
+        $folder = Join-Path $temp 'a-folder'; New-Item -ItemType Directory -Path $folder | Out-Null
+        $said = & pwsh -NoProfile -File $PSCommandPath $folder -Run 987654321 2>&1 | Out-String
+        & $check 'a folder is refused as no file, exit 1, and left empty' ($LASTEXITCODE -eq 1 -and $said.Contains("there is no file $folder") -and -not (Get-ChildItem -LiteralPath $folder -Force)) "$LASTEXITCODE $said"
         $before = & $body "- $local"
         # Nine Arabic-Indic digits, which .NET's \d takes.
         foreach ($bad in '', ' ', '12345678', 'abc', (-join [char[]] (0x0661..0x0669))) {
