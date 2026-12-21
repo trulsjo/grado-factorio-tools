@@ -495,7 +495,8 @@ if ($SelfTest) {
             New-Item -ItemType Directory -Path $folder | Out-Null
             Set-Content -LiteralPath (Join-Path $folder $MARKER) -Value 'made by dev-launch.ps1'
             $there = Join-Path $folder 'softmod_1.0.0.zip'; Set-Content -LiteralPath $there -Value 'by hand'
-            Set-Content -LiteralPath (Join-Path $folder $COPIED) -Value "SOFT$([char]0xAD)MOD_1.0.0.zip"
+            # In the file's own case, so the soft hyphen alone sets them apart.
+            Set-Content -LiteralPath (Join-Path $folder $COPIED) -Value "soft$([char]0xAD)mod_1.0.0.zip"
             $got = & $run $folder @('-FactorioExe', $exe, $zip)
             (& $refused $got 'it holds softmod_1.0.0.zip, which dev-launch.ps1 did not copy there') -and
                 (Get-Content -LiteralPath $there -Raw) -match '^by hand' } }
