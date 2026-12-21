@@ -35,8 +35,10 @@
     WHAT IT LETS THROUGH too, saying so: a push given with -RemoteUrl, as the hook gives git's, to a
     URL that names none of the repositories origin's push URLs name, as a fork or a mirror, whose
     pull requests are not read. A GitHub URL names its repository by owner and name, in any case, so
-    its HTTPS and SSH spellings are one, the scheme's default port written or not; any other is read
-    as written. Run without -RemoteUrl, it takes the push to be origin's.
+    its HTTPS and SSH spellings are one, the scheme's default port written or not. That port is
+    known only as `:22` for SSH and `:443` for HTTPS: written otherwise, as `:022`, it reads as
+    another port, and the push is let through so. Any other URL is read as written. Run without
+    -RemoteUrl, it takes the push to be origin's.
 
     WHAT IT CANNOT SEE. A body edited after it was read. A run cited in words cited-run-lib.ps1 does
     not read. An origin whose push URL names another repository than its fetch URL: gh, given no
