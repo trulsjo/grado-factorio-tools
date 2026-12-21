@@ -232,10 +232,15 @@ if ($SelfTest) {
     New-Item -ItemType Directory -Path $temp | Out-Null
     # This script run on $Folder with $Arguments; its exit code, what it wrote to stdout and to
     # stderr apart (#429), and both in the order written. A line the child wrote to stderr reaches
-    # this as an ErrorRecord, and one it wrote to stdout as a string.
+    # this as an ErrorRecord, and one it wrote to stdout as a string. Both are read as UTF-8, which
+    # the child starts in as it shares this console, so a name past the console's code page
+    # reaches this whole and a case matches it whole (PR #607's review, turn 6, Codex 14).
     $run = {
         param([string] $Folder, [string[]] $Arguments)
-        $lines = @(& pwsh -NoProfile -File $PSCommandPath -ModDirectory $Folder @Arguments 2>&1)
+        $was = [Console]::OutputEncoding
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        try { $lines = @(& pwsh -NoProfile -File $PSCommandPath -ModDirectory $Folder @Arguments 2>&1) }
+        finally { [Console]::OutputEncoding = $was }
         $code = $LASTEXITCODE
         $isErr = { $args[0] -is [Management.Automation.ErrorRecord] }
         @{ Code = $code; Said = ($lines | ForEach-Object { "$_" } | Out-String)
@@ -477,9 +482,7 @@ if ($SelfTest) {
             $there = Join-Path $folder "mod-$([char]0x1E60)_1.0.0.zip"; Set-Content -LiteralPath $there -Value 'by hand'
             Set-Content -LiteralPath (Join-Path $folder $COPIED) -Value "mod-$([char]0x1E9B)_1.0.0.zip" -Encoding utf8
             $got = & $run $folder @('-FactorioExe', $exe, $zip)
-            # The child's stderr reaches this run in the console's code page, where the letter can
-            # read as ?, so the refusal is matched past it.
-            (& $refused $got '_1.0.0.zip, which dev-launch.ps1 did not copy there') -and
+            (& $refused $got "it holds mod-$([char]0x1E60)_1.0.0.zip, which dev-launch.ps1 did not copy there") -and
                 (Get-Content -LiteralPath $there -Raw) -match '^by hand' } }
         @{ Name = 'a list line in other case does not delete the zip by hand under its own case, which is kept and named (#571)'; Test = {
             $exe = & $fakeGame; $zip = & $modZip 'beside-mod'
@@ -513,9 +516,7 @@ if ($SelfTest) {
             $dot = Join-Path $folder "mod-$([char]0x1E60)_1.0.0.zip"; Set-Content -LiteralPath $dot -Value 'by hand, dot'
             $folds = Test-Path -LiteralPath (Join-Path $folder "mod-$([char]0x1E9B)_1.0.0.zip")
             $got = & $run $folder @('-FactorioExe', $exe, $zip)
-            # The child's stderr reaches this run in the console's code page, where the letter can
-            # read as ?, so the refusal is matched past it.
-            $said = if ($folds) { & $refused $got '_1.0.0.zip reaches, spelled otherwise there, which dev-launch.ps1 did not copy there' }
+            $said = if ($folds) { & $refused $got "it holds a file the name mod-$([char]0x1E9B)_1.0.0.zip reaches, spelled otherwise there, which dev-launch.ps1 did not copy there" }
                 else { $got.Said.Contains("mod dir    : $folder") }
             $said -and (Get-Content -LiteralPath $upper -Raw) -match '^by hand, upper' -and (Get-Content -LiteralPath $dot -Raw) -match '^by hand, dot' } }
         @{ Name = 'a list line holding a soft hyphen does not name the zip without one, so the zip by hand under that name is refused, not overwritten (#571)'; Test = {
