@@ -146,6 +146,10 @@ if ($SelfTest) {
         $blank = & $caught 'run 555555555'; $jobless = & $caught 'run 666666666'
         & $check 'a run gh gives no commit for is not refused, and is said to be unread' (-not $blank.Refused -and "$($blank.Unchecked)" -match 'run 555555555, which gh could not read: gh gave no commit for it') (& $said $blank)
         & $check 'a run of another commit that gh gives no jobs for is refused on its commit' ("$($jobless.Refused)" -match "run 666666666, which ran on $b, not on $a") (& $said $jobless)
+        $runs['121212121'] = [pscustomobject]@{ headSha = $b; jobs = @() }
+        $nameless = & $caught 'run 121212121'
+        & $check 'a run of another commit gh gives no workflow name for is not refused, and is said to be unread' (-not $nameless.Refused -and
+            "$($nameless.Unchecked)" -match 'run 121212121, which gh could not read: gh gave no workflow name for it') (& $said $nameless)
         # A run whose job has no steps, one whose reading throws, as on gh's JSON broken, and a null
         # in gh's list (PR #612's review, turn 2, finding B): each said, the rest still judged.
         $runs['777777777'] = [pscustomobject]@{ headSha = $b; workflowName = 'check'; jobs = @([pscustomobject]@{ name = 'windows-latest' }) }
