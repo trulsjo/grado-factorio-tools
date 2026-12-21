@@ -70,8 +70,9 @@
     Windows and macOS. Where a zip it did not copy has the file name of one it is to copy, and other
     bytes, the run refuses, exit 1, before anything there changes, naming the file: it would
     overwrite it. With the same bytes, as a zip there given as its own source, it is left as it is,
-    neither copied nor listed, so it stays. -Clean still deletes the whole directory, these zips
-    too.
+    neither copied nor listed, so it stays. A zip the list names, given as its own source, is not:
+    the run deletes it as its own, then fails to copy it, so give such a zip from outside the
+    folder. -Clean still deletes the whole directory, these zips too.
 
     THE GAME VERSION. -FactorioExe, else $env:FACTORIO_EXE, else the Steam path Resolve-FactorioExe
     names. Steam updates on its own, so a run without either changes version silently (#321 ruling
