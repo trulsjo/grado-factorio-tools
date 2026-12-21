@@ -35,8 +35,8 @@
     WHAT IT LETS THROUGH too, saying so: a push given with -RemoteUrl, as the hook gives git's, to a
     URL that names none of the repositories origin's push URLs name, as a fork or a mirror, whose
     pull requests are not read. A GitHub URL names its repository by owner and name, in any case, so
-    its HTTPS and SSH spellings are one; any other is read as written. Run without -RemoteUrl, it
-    takes the push to be origin's.
+    its HTTPS and SSH spellings are one, the scheme's default port written or not; any other is read
+    as written. Run without -RemoteUrl, it takes the push to be origin's.
 
     WHAT IT CANNOT SEE. A body edited after it was read. A run cited in words cited-run-lib.ps1 does
     not read. An origin whose push URL names another repository than its fetch URL: gh, given no
@@ -75,11 +75,16 @@ function Get-PushedBranch {
 }
 
 # Whether $Url names one of $Urls' repositories: on GitHub, by owner and name in any case, so the
-# HTTPS and SSH spellings of one repository match (PR #612's review, turn 2, Codex 6); elsewhere, as
-# written.
+# HTTPS and SSH spellings of one repository match (PR #612's review, turn 2, Codex 6), with the
+# scheme's default port written or not, 22 for SSH and 443 for HTTPS (turn 3, Codex 7); elsewhere,
+# as written.
 function Test-SameRemote {
     param([string] $Url, [string[]] $Urls)
-    $id = { param([string] $u) if ($u -match '\Agit@github\.com:|\A(?:https|ssh)://(?:[^@/]+@)?github\.com/') { if ($u -match 'github\.com[/:]([^/]+/[^/]+?)(?:\.git)?/?\z') { $Matches[1] } } }
+    $id = {
+        param([string] $u)
+        $u = $u -replace '\A(ssh://(?:[^@/]+@)?github\.com):22/', '$1/' -replace '\A(https://(?:[^@/]+@)?github\.com):443/', '$1/'
+        if ($u -match '\Agit@github\.com:|\A(?:https|ssh)://(?:[^@/]+@)?github\.com/') { if ($u -match 'github\.com[/:]([^/]+/[^/]+?)(?:\.git)?/?\z') { $Matches[1] } }
+    }
     $want = & $id $Url
     foreach ($u in $Urls) {
         $got = & $id $u
@@ -136,9 +141,9 @@ if ($SelfTest) {
         & $check 'a tag is not read' (-not ($pushed -like '*v1*')) ($pushed -join ' | ')
 
         $https = 'https://github.com/octo/repo.git'
-        $same = @(@('git@github.com:octo/repo.git', 'ssh://git@github.com/octo/repo', 'https://github.com/Octo/Repo/') | Where-Object { Test-SameRemote $_ @($https) })
-        $apart = @(@('git@github.com:octo/other.git', 'https://github.com/fork/repo.git', 'https://gitlab.com/octo/repo.git', 'https://github.com.evil/octo/repo.git') | Where-Object { Test-SameRemote $_ @($https) })
-        & $check 'a push URL names origin''s GitHub repository in any of its spellings and case, and no other repository or host' ($same.Count -eq 3 -and $apart.Count -eq 0) "same: $same; apart: $apart"
+        $same = @(@('git@github.com:octo/repo.git', 'ssh://git@github.com/octo/repo', 'https://github.com/Octo/Repo/', 'ssh://git@github.com:22/octo/repo.git', 'https://github.com:443/octo/repo.git') | Where-Object { Test-SameRemote $_ @($https) })
+        $apart = @(@('git@github.com:octo/other.git', 'https://github.com/fork/repo.git', 'https://gitlab.com/octo/repo.git', 'https://github.com.evil/octo/repo.git', 'ssh://git@github.com:2222/octo/repo.git', 'https://github.com:22/octo/repo.git') | Where-Object { Test-SameRemote $_ @($https) })
+        & $check 'a push URL names origin''s GitHub repository in any of its spellings and case, its default port written or not, and no other repository, host or port' ($same.Count -eq 5 -and $apart.Count -eq 0) "same: $same; apart: $apart"
         & $check 'a URL off GitHub is origin''s only as written' ((Test-SameRemote '/srv/r.git' @('/srv/r.git')) -and -not (Test-SameRemote '/srv/R.git' @('/srv/r.git'))) ''
 
         # Runs as gh gives them, each with the check.ps1 step's conclusion, by id.
@@ -247,6 +252,20 @@ if ($SelfTest) {
         git -C $work remote set-url origin (Join-Path $temp 'remote.git')
         & $check 'a push to an origin whose URL is a POSIX path is read as origin''s, and its stale body stopped' ($posixPush.Code -ne 0 -and
             $posixPush.Text.Contains("run 222222222, which ran on $second")) "$posix $($posixPush.Code) $($posixPush.Text)"
+        # Origin on GitHub, run as the hook runs it with the URL git gives: its SSH spelling with
+        # port 22 written is origin's, and the stale body is refused; with another port it is read
+        # as written, another remote's (PR #612's review, turn 3, Codex 7).
+        git -C $work remote set-url origin 'https://github.com/octo/repo.git'
+        $byUrl = {
+            param([string] $Url)
+            $text = "refs/heads/stale $first refs/heads/stale $('0' * 40)" | pwsh -NoProfile -WorkingDirectory $work -File $PSCommandPath -RemoteUrl $Url 2>&1 | Out-String
+            @{ Code = $LASTEXITCODE; Text = $text }
+        }
+        $port22 = & $byUrl 'ssh://git@github.com:22/octo/repo.git'
+        $port2222 = & $byUrl 'ssh://git@github.com:2222/octo/repo.git'
+        git -C $work remote set-url origin (Join-Path $temp 'remote.git')
+        & $check 'origin''s GitHub repository given as an SSH URL with port 22 is read as origin''s, its stale body refused; with port 2222, as another remote''s' ($port22.Code -eq 1 -and
+            $port22.Text.Contains("run 222222222, which ran on $second") -and $port2222.Code -eq 0 -and $port2222.Text -match "which is not origin's, so .* NOT checked") "22: $($port22.Code) $($port22.Text) 2222: $($port2222.Code) $($port2222.Text)"
         # Two branches in one push, the first's answer no JSON: the second's verdict is still read.
         Set-Content -LiteralPath (Join-Path $bin 'pr-a-broken.json') -Value '{not json'
         Set-Content -LiteralPath (Join-Path $bin 'pr-z-stale.json') -Value (ConvertTo-Json -Compress -InputObject @(@{ number = 13; body = 'run 222222222'; isCrossRepository = $false }))
