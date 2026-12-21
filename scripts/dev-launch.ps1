@@ -459,6 +459,15 @@ if ($SelfTest) {
             $overwritten = (Get-FileHash -LiteralPath (Join-Path $folder 'case-mod_1.0.0.zip')).Hash -eq (Get-FileHash -LiteralPath $zip).Hash
             $IsLinux ? ((& $refused $got 'it holds case-mod_1.0.0.zip, which dev-launch.ps1 did not copy there') -and -not $overwritten) :
                 ($got.Said.Contains("mod dir    : $folder") -and $overwritten -and $got.Said -cnotmatch 'also loads') } }
+        @{ Name = 'a zip by hand of a mod given, with its bytes and its file name in other case, is that mod on Windows and macOS and not named, and on Linux a zip beside it, named (#571)'; Test = {
+            $exe = & $fakeGame; $zip = & $modZip 'upper-mod'
+            $folder = Join-Path $temp 'upper'
+            New-Item -ItemType Directory -Path $folder | Out-Null
+            Set-Content -LiteralPath (Join-Path $folder $MARKER) -Value 'made by dev-launch.ps1'
+            Copy-Item -LiteralPath $zip -Destination (Join-Path $folder 'UPPER-MOD_1.0.0.zip')
+            $got = & $run $folder @('-FactorioExe', $exe, $zip)
+            $got.Said.Contains("mod dir    : $folder") -and
+                ($IsLinux ? $got.Said.Contains('also loads : UPPER-MOD_1.0.0.zip (') : $got.Said -cnotmatch 'also loads') } }
         @{ Name = 'a list line holding a soft hyphen does not name the zip without one, so the zip by hand under that name is refused, not overwritten (#571)'; Test = {
             $exe = & $fakeGame; $zip = & $modZip 'softmod'
             $folder = Join-Path $temp 'soft'
