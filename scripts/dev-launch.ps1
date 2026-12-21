@@ -499,9 +499,25 @@ if ($SelfTest) {
             Set-Content -LiteralPath (Join-Path $folder $COPIED) -Value 'fold-mod_1.0.0.zip'
             $folds = Test-Path -LiteralPath (Join-Path $folder 'fold-mod_1.0.0.zip')
             $got = & $run $folder @('-FactorioExe', $exe, $zip)
-            $said = if ($folds) { & $refused $got 'it holds FOLD-MOD_1.0.0.zip, which dev-launch.ps1 did not copy there' }
+            $said = if ($folds) { & $refused $got 'it holds a file the name fold-mod_1.0.0.zip reaches, spelled otherwise there, which dev-launch.ps1 did not copy there' }
                 else { $got.Said.Contains('also loads : FOLD-MOD_1.0.0.zip (') }
             $said -and (Get-Content -LiteralPath $there -Raw) -match '^by hand' } }
+        @{ Name = 'a refusal names no file a .NET fold guesses: given mod-<U+1E9B> beside MOD-<U+1E9B> and mod-<U+1E60> by hand, it names the given name, and both keep their bytes (#571)'; Test = {
+            # OrdinalIgnoreCase takes all three names for one; NTFS takes the given one for
+            # MOD-<U+1E9B> alone.
+            $exe = & $fakeGame; $zip = & $modZip "mod-$([char]0x1E9B)"
+            $folder = Join-Path $temp 'fold-guess'
+            New-Item -ItemType Directory -Path $folder | Out-Null
+            Set-Content -LiteralPath (Join-Path $folder $MARKER) -Value 'made by dev-launch.ps1'
+            $upper = Join-Path $folder "MOD-$([char]0x1E9B)_1.0.0.zip"; Set-Content -LiteralPath $upper -Value 'by hand, upper'
+            $dot = Join-Path $folder "mod-$([char]0x1E60)_1.0.0.zip"; Set-Content -LiteralPath $dot -Value 'by hand, dot'
+            $folds = Test-Path -LiteralPath (Join-Path $folder "mod-$([char]0x1E9B)_1.0.0.zip")
+            $got = & $run $folder @('-FactorioExe', $exe, $zip)
+            # The child's stderr reaches this run in the console's code page, where the letter can
+            # read as ?, so the refusal is matched past it.
+            $said = if ($folds) { & $refused $got '_1.0.0.zip reaches, spelled otherwise there, which dev-launch.ps1 did not copy there' }
+                else { $got.Said.Contains("mod dir    : $folder") }
+            $said -and (Get-Content -LiteralPath $upper -Raw) -match '^by hand, upper' -and (Get-Content -LiteralPath $dot -Raw) -match '^by hand, dot' } }
         @{ Name = 'a list line holding a soft hyphen does not name the zip without one, so the zip by hand under that name is refused, not overwritten (#571)'; Test = {
             $exe = & $fakeGame; $zip = & $modZip 'softmod'
             $folder = Join-Path $temp 'soft'
@@ -597,8 +613,9 @@ if (Test-Path -LiteralPath $ModDirectory -PathType Container) {
         $there = Join-Path $ModDirectory $file
         if (-not (Test-Path -LiteralPath $there -PathType Leaf)) { continue }
         if ((Test-FileNameIn $file $ours) -and (Test-FileNameIn $file $present)) { continue }
-        $held = @($present | Where-Object { [string]::Equals($_, $file, [StringComparison]::OrdinalIgnoreCase) })
-        $name = if ($file -cin $held -or -not $held) { $file } else { $held[0] }
+        # A file reached under another spelling is not named: which entry the file system folds to
+        # is its own to say, and a .NET fold can name another (PR #607's review, turn 5, Codex 13).
+        $name = if (Test-FileNameIn $file $present) { $file } else { "a file the name $file reaches, spelled otherwise there" }
         if ((Get-FileHash -LiteralPath $there).Hash -ne (Get-FileHash -LiteralPath $copies[$file]).Hash) {
             [Console]::Error.WriteLine("Refusing -ModDirectory $ModDirectory`: it holds $name, which dev-launch.ps1 did not copy there, and the run would overwrite it with $($copies[$file]). Move it out of the folder, or give it as a mod. A folder an earlier dev-launch.ps1 built, before it listed its zips in $COPIED, holds its copies unlisted: delete those, or run -Clean.")
             exit 1
