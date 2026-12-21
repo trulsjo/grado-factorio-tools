@@ -118,13 +118,14 @@
     scratch %APPDATA% (#454); the use of one it made, a new one and an empty one; and the marker a
     run writes into the folder it builds; the mods it did not put there kept and named, a zip it
     copied deleted by the next run, a zip by hand it would overwrite refused, one with the same
-    bytes left unlisted, each zip listed once copied, a list line naming no file but one that
-    differs by a soft hyphen, and no line where there is none (#571); in folders under the temp
-    directory; and the runner's own verdict on a case. A run is refused, or cleans, or builds its
-    folder from a mod zip for a game whose Factorio.exe is text: it is cut short by a copy that
-    fails, or it writes steam_appid.txt into %TEMP%\dev-launch, as every run does, and fails at the
-    launch it attempts, as no system starts a text file. So no game is needed or started. Not run: a
-    launch that starts, a run given a mod directory, which it would junction in, a bundled mod.
+    bytes left unlisted, each zip listed once copied, a list line naming no file but its exact name,
+    not one that differs in case, by a soft hyphen or by a letter .NET folds and NTFS does not, and
+    no line where there is none (#571); in folders under the temp directory; and the runner's own
+    verdict on a case. A run is refused, or cleans, or builds its folder from a mod zip for a game
+    whose Factorio.exe is text: it is cut short by a copy that fails, or it writes steam_appid.txt
+    into %TEMP%\dev-launch, as every run does, and fails at the launch it attempts, as no system
+    starts a text file. So no game is needed or started. Not run: a launch that starts, a run given
+    a mod directory, which it would junction in, a bundled mod.
 
 .EXAMPLE
     pwsh -File vendor/grado-factorio-tools/scripts/dev-launch.ps1 ./my-mod ./my-mod-assets
@@ -206,14 +207,14 @@ function Get-UnnamedMod {
     }
 }
 
-# Whether $Names holds $Name as the file system compares file names: in any case on Windows and
-# macOS, whose file systems ignore case by default, so a list line in other case names the file it
-# deletes; in exact case on Linux. Compared ordinally, character by character: -in compares by the
-# culture, which skips a soft hyphen, so GIV<U+00AD>EN_1.0.0.zip matched given_1.0.0.zip.
+# Whether $Names holds $Name exactly, character by character, on every system. A file system's
+# own folding is not .NET's: NTFS keeps mod-<U+1E9B>_1.0.0.zip and mod-<U+1E60>_1.0.0.zip apart,
+# which OrdinalIgnoreCase takes for one name, and -in, by the culture, skips a soft hyphen. So a
+# list line names only the file under its exact name, and a mod whose file name changed only in
+# case since the run that listed it is refused, or named, as a zip by hand.
 function Test-FileNameIn {
     param([string] $Name, [string[]] $Names)
-    $how = $IsLinux ? [StringComparison]::Ordinal : [StringComparison]::OrdinalIgnoreCase
-    foreach ($n in $Names) { if ([string]::Equals($Name, $n, $how)) { return $true } }
+    foreach ($n in $Names) { if ([string]::Equals($Name, $n, [StringComparison]::Ordinal)) { return $true } }
     $false
 }
 
@@ -448,7 +449,7 @@ if ($SelfTest) {
             $folder = Join-Path $temp 'listed-once'
             $got = & $run $folder @('-FactorioExe', $exe, $good, $bad)
             $got.Code -ne 0 -and ((Get-Content -LiteralPath (Join-Path $folder $COPIED)) -join ',') -ceq 'good-mod_1.0.0.zip' } }
-        @{ Name = 'a list line in other case names the zip there on Windows and macOS, so its rebuilt mod is copied over it, and not on Linux, where it is refused (#571)'; Test = {
+        @{ Name = 'a list line in other case does not name the zip there, so its rebuilt mod is refused, not copied over it, on every system (#571)'; Test = {
             $exe = & $fakeGame; $zip = & $modZip 'case-mod'
             $folder = Join-Path $temp 'case'
             $null = & $run $folder @('-FactorioExe', $exe, $zip)
@@ -456,18 +457,38 @@ if ($SelfTest) {
             # The mod rebuilt: other bytes, under the same file name.
             $archive = [IO.Compression.ZipFile]::Open($zip, 'Update'); $null = $archive.CreateEntry('mod/rebuilt.txt'); $archive.Dispose()
             $got = & $run $folder @('-FactorioExe', $exe, $zip)
-            $overwritten = (Get-FileHash -LiteralPath (Join-Path $folder 'case-mod_1.0.0.zip')).Hash -eq (Get-FileHash -LiteralPath $zip).Hash
-            $IsLinux ? ((& $refused $got 'it holds case-mod_1.0.0.zip, which dev-launch.ps1 did not copy there') -and -not $overwritten) :
-                ($got.Said.Contains("mod dir    : $folder") -and $overwritten -and $got.Said -cnotmatch 'also loads') } }
-        @{ Name = 'a zip by hand of a mod given, with its bytes and its file name in other case, is that mod on Windows and macOS and not named, and on Linux a zip beside it, named (#571)'; Test = {
+            (& $refused $got 'it holds case-mod_1.0.0.zip, which dev-launch.ps1 did not copy there') -and
+                (Get-FileHash -LiteralPath (Join-Path $folder 'case-mod_1.0.0.zip')).Hash -ne (Get-FileHash -LiteralPath $zip).Hash } }
+        @{ Name = 'a zip by hand of a mod given, with its bytes and its file name in other case, is left and named, on every system (#571)'; Test = {
             $exe = & $fakeGame; $zip = & $modZip 'upper-mod'
             $folder = Join-Path $temp 'upper'
             New-Item -ItemType Directory -Path $folder | Out-Null
             Set-Content -LiteralPath (Join-Path $folder $MARKER) -Value 'made by dev-launch.ps1'
             Copy-Item -LiteralPath $zip -Destination (Join-Path $folder 'UPPER-MOD_1.0.0.zip')
             $got = & $run $folder @('-FactorioExe', $exe, $zip)
-            $got.Said.Contains("mod dir    : $folder") -and
-                ($IsLinux ? $got.Said.Contains('also loads : UPPER-MOD_1.0.0.zip (') : $got.Said -cnotmatch 'also loads') } }
+            $got.Said.Contains("mod dir    : $folder") -and $got.Said.Contains('also loads : UPPER-MOD_1.0.0.zip (') } }
+        @{ Name = 'a list line a letter .NET folds and NTFS does not apart does not name the zip by hand, which is refused, not overwritten (#571)'; Test = {
+            # mod-<U+1E9B> and mod-<U+1E60>: one name to OrdinalIgnoreCase, two files on NTFS.
+            $exe = & $fakeGame; $zip = & $modZip "mod-$([char]0x1E60)"
+            $folder = Join-Path $temp 'fold'
+            New-Item -ItemType Directory -Path $folder | Out-Null
+            Set-Content -LiteralPath (Join-Path $folder $MARKER) -Value 'made by dev-launch.ps1'
+            $there = Join-Path $folder "mod-$([char]0x1E60)_1.0.0.zip"; Set-Content -LiteralPath $there -Value 'by hand'
+            Set-Content -LiteralPath (Join-Path $folder $COPIED) -Value "mod-$([char]0x1E9B)_1.0.0.zip" -Encoding utf8
+            $got = & $run $folder @('-FactorioExe', $exe, $zip)
+            # The child's stderr reaches this run in the console's code page, where the letter can
+            # read as ?, so the refusal is matched past it.
+            (& $refused $got '_1.0.0.zip, which dev-launch.ps1 did not copy there') -and
+                (Get-Content -LiteralPath $there -Raw) -match '^by hand' } }
+        @{ Name = 'a list line in other case does not delete the zip by hand under its own case, which is kept and named (#571)'; Test = {
+            $exe = & $fakeGame; $zip = & $modZip 'beside-mod'
+            $folder = Join-Path $temp 'keep-case'
+            New-Item -ItemType Directory -Path $folder | Out-Null
+            Set-Content -LiteralPath (Join-Path $folder $MARKER) -Value 'made by dev-launch.ps1'
+            $there = Join-Path $folder 'keep-mod_1.0.0.zip'; Set-Content -LiteralPath $there -Value 'by hand'
+            Set-Content -LiteralPath (Join-Path $folder $COPIED) -Value 'KEEP-MOD_1.0.0.zip'
+            $got = & $run $folder @('-FactorioExe', $exe, $zip)
+            $got.Said.Contains('also loads : keep-mod_1.0.0.zip (') -and (Get-Content -LiteralPath $there -Raw) -match '^by hand' } }
         @{ Name = 'a list line holding a soft hyphen does not name the zip without one, so the zip by hand under that name is refused, not overwritten (#571)'; Test = {
             $exe = & $fakeGame; $zip = & $modZip 'softmod'
             $folder = Join-Path $temp 'soft'
@@ -583,11 +604,12 @@ To remove it safely:
 "@ | Set-Content -LiteralPath (Join-Path $ModDirectory $MARKER) -Encoding utf8
 
 # Rebuilt every run, so a mod renamed or removed cannot linger as a stale link or zip; a zip is
-# deleted only where the list says a run copied it.
+# deleted only where the list says a run copied it, under its exact name: a list line's path, on
+# Windows, would reach a file whose name differs in case.
 Remove-ModJunctions -ModDirectory $ModDirectory
-foreach ($file in @(Get-CopiedZip -ModDirectory $ModDirectory)) {
-    $there = Join-Path $ModDirectory $file
-    if (Test-Path -LiteralPath $there -PathType Leaf) { Remove-Item -LiteralPath $there -Force }
+$ours = @(Get-CopiedZip -ModDirectory $ModDirectory)
+foreach ($onDisk in @(Get-ChildItem -LiteralPath $ModDirectory -File -Force)) {
+    if (Test-FileNameIn $onDisk.Name $ours) { Remove-Item -LiteralPath $onDisk.FullName -Force }
 }
 # Each zip is listed once copied, so the list names no file the run did not put there, a run cut
 # short among the copies too.
