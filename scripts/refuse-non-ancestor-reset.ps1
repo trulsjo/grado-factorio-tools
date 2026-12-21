@@ -229,7 +229,8 @@ if ($SelfTest) {
         foreach ($c in 'git reset --soft main', 'git reset main', 'git reset --mixed main', 'git reset -q main', 'git reset main -q',
             "git reset --soft $main", 'git reset --soft main --', 'git reset --hard --soft main', "git reset '@{u}'",
             'git status && git reset main', 'git reset main # fold', 'git reset --soft main 2>/dev/null',
-            'git 2>/dev/null reset --soft main', 'git 2> /dev/null reset --soft main', 'git -C . 2>/dev/null reset main') {
+            'git 2>/dev/null reset --soft main', 'git 2> /dev/null reset --soft main', 'git -C . 2>/dev/null reset main',
+            'git -C 2>/dev/null . reset --soft main', 'git -c 2> /dev/null core.quotepath=off reset main') {
             & $both "``$c``" $c $repo 'refused'
         }
         foreach ($c in 'git reset --soft HEAD~1', 'git reset HEAD~2', 'git reset --mixed HEAD~1', 'git reset --soft HEAD', 'git reset HEAD', "git reset $head",

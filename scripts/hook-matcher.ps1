@@ -418,9 +418,13 @@ function Get-GitCallVerdict {
                     if ($taken) { $i += $taken; continue }
                     if ($s[$i] -notlike '-*') { break }
                     if ($s[$i] -match '^--(git-dir|work-tree)') { $pending ??= "``git $($s[$i])`` names its repository, and this reads only the directory a git call runs in"; $i = $s.Count; break }
-                    if ($s[$i] -ceq '-C') { $atPath = @($atPath) + (& $native $s[$i + 1]); $i += 2 }
-                    elseif ($s[$i] -ceq '-c') { $i += 2 }
-                    else { $i++ }
+                    if ($s[$i] -cnotin '-C', '-c') { $i++; continue }
+                    # The operand of -C or -c is the next word that is no redirection, as in
+                    # `git -C 2>/dev/null . reset` (PR #610's review, turn 2, Codex 6).
+                    $operand = $i + 1
+                    while ($operand -lt $sRedirections.Count -and $sRedirections[$operand]) { $operand += Get-RedirectionWordCount $sRedirections[$operand] }
+                    if ($s[$i] -ceq '-C' -and $operand -lt $s.Count) { $atPath = @($atPath) + (& $native $s[$operand]) }
+                    $i = $operand + 1
                 }
                 $git = $feared = $null
                 if ($i -lt $s.Count) {
