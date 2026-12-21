@@ -103,7 +103,7 @@ function Find-EvidenceItem {
         if ($said -match '^## ') { $inside = $said.TrimEnd() -ceq '## Evidence'; continue }
         # A bullet, or a numbered item of up to nine digits, as Markdown reads one (PR #611's
         # review, finding B).
-        if (-not $inside -or $said -cnotmatch "^(\s*(?:(?:[-*+]|[0-9]{1,9}[.)])\s+)?)($([regex]::Escape($LEAD)).*?)\s*$") { continue }
+        if (-not $inside -or $said -cnotmatch "^(\s*(?:(?:[-*+]|[0-9]{1,9}[.)])\s+)?)($([regex]::Escape($LEAD)).*?)[ `t]*$") { continue }
         $item = $Matches[2]; $at = $m.Index + $skip + $Matches[1].Length
         $ok = $item -cmatch "^$([regex]::Escape($LEAD)) (?:CI's run [0-9]{9,} passed on every job|passed locally, on (?:Windows|Linux|macOS), in the pre-push hook)\.$"
         @{ Line = $line; Index = $at; Text = $item; Ok = $ok }
@@ -217,6 +217,12 @@ if ($SelfTest) {
         $folder = Join-Path $temp 'a-folder'; New-Item -ItemType Directory -Path $folder | Out-Null
         $said = & pwsh -NoProfile -File $PSCommandPath $folder -Run 987654321 2>&1 | Out-String
         & $check 'a folder is refused as no file, exit 1, and left empty' ($LASTEXITCODE -eq 1 -and $said.Contains("there is no file $folder") -and -not (Get-ChildItem -LiteralPath $folder -Force)) "$LASTEXITCODE $said"
+        # After the item, a tab and a space are kept; a vertical tab puts the line in neither form.
+        $got = & $onFile (& $body "- $local`t ") @('-Run', '123456789')
+        & $check 'an item followed by a tab and a space is rewritten, both kept' ($got.Code -eq 0 -and $got.Text -ceq (& $body "- $cites`t ")) "$($got.Code) $($got.Said)"
+        $before = & $body "- $local$([char] 0x0B)"
+        $got = & $onFile $before @('-Run', '123456789')
+        & $check 'an item followed by a vertical tab is refused as in neither form, and left as it was' ($got.Code -eq 1 -and $got.Text -ceq $before -and $got.Said.Contains('is in neither form')) "$($got.Code) $($got.Said)"
         $before = & $body "- $local"
         # Nine Arabic-Indic digits, which .NET's \d takes.
         foreach ($bad in '', ' ', '12345678', 'abc', (-join [char[]] (0x0661..0x0669))) {
