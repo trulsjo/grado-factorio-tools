@@ -39,7 +39,10 @@
     takes the push to be origin's.
 
     WHAT IT CANNOT SEE. A body edited after it was read. A run cited in words cited-run-lib.ps1 does
-    not read. And a push with --no-verify, which runs no hook.
+    not read. An origin whose push URL names another repository than its fetch URL: gh, given no
+    repository, lists the pull requests of the one it resolves from the remotes' fetch URLs, so the
+    body read is not the pushed repository's, and a push may be refused on it. And a push with
+    --no-verify, which runs no hook.
 
 .PARAMETER SelfTest
     Run the cases that hold this header, naming each as it runs: the ref lines and the verdict on
