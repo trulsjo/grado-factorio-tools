@@ -59,7 +59,7 @@ function Get-RunCheck {
         of what went wrong, and held to the check workflow at $Top, to $Head, and to its check.ps1
         step's success on every job. With no $Head, none is read. Two of the problems are given
         apart too: OffHead, each run of the check workflow on another commit, as @{ Id; Commit },
-        and Unread, each $ReadRun could not read, as @{ Id; Why }.  #>
+        and Unread, each $ReadRun could not read or whose reading threw, as @{ Id; Why }.  #>
     param([Parameter(Mandatory)] [AllowEmptyString()] [string] $Text, [string] $Head, [Parameter(Mandatory)] [string] $Top,
         [string] $Repo, [Parameter(Mandatory)] [scriptblock] $ReadRun)
     $ids = @(Get-CitedRun -Text $Text -Repo $Repo)
@@ -71,19 +71,28 @@ function Get-RunCheck {
     # A field gh left out is $null, not a throw under StrictMode, so a run without its jobs still
     # has its commit read (PR #612's review, finding B).
     $field = { param($Run, [string] $Name) $p = $Run.PSObject.Properties[$Name]; if ($p) { $p.Value } }
+    # Each run is read in a try of its own: one whose reading throws, as on gh's JSON broken or a
+    # job without its steps, is unread, and what was found of it before, as its commit, stays
+    # (PR #612's review, turn 2, finding B).
     $problems = @(foreach ($id in $ids) {
-            $r = & $ReadRun $id
-            if ($r -isnot [string] -and -not (& $field $r 'headSha')) { $r = 'gh gave no commit for it' }
-            if ($r -is [string]) { $unread += @{ Id = $id; Why = $r }; "run $id could not be read: $r"; continue }
-            $workflow = & $field $r 'workflowName'
-            if ($workflow -cne $wf.Workflow) { "run $id is of the workflow $workflow, not $($wf.Workflow)"; continue }
-            if ($r.headSha -ne $Head) { $offHead += @{ Id = $id; Commit = $r.headSha }; "run $id ran on $($r.headSha), not on the head, $Head" }
-            $jobs = @(& $field $r 'jobs')
-            if (-not $jobs.Count) { "run $id has no job"; continue }
-            foreach ($j in $jobs) {
-                $s = @($j.steps | Where-Object { $_.name -ceq $wf.Step })
-                $said = if ($s.Count) { $s[0].conclusion } else { 'nothing, having no such step,' }
-                if ($said -cne 'success') { "run $id's step `"$($wf.Step)`" concluded $(if ($said) { $said } else { 'nothing yet' }) on $($j.name)" }
+            try {
+                $r = & $ReadRun $id
+                if ($r -isnot [string] -and -not (& $field $r 'headSha')) { $r = 'gh gave no commit for it' }
+                if ($r -is [string]) { $unread += @{ Id = $id; Why = $r }; "run $id could not be read: $r"; continue }
+                $workflow = & $field $r 'workflowName'
+                if ($workflow -cne $wf.Workflow) { "run $id is of the workflow $workflow, not $($wf.Workflow)"; continue }
+                if ($r.headSha -ne $Head) { $offHead += @{ Id = $id; Commit = $r.headSha }; "run $id ran on $($r.headSha), not on the head, $Head" }
+                $jobs = @(& $field $r 'jobs')
+                if (-not $jobs.Count) { "run $id has no job"; continue }
+                foreach ($j in $jobs) {
+                    $s = @($j.steps | Where-Object { $_.name -ceq $wf.Step })
+                    $said = if ($s.Count) { $s[0].conclusion } else { 'nothing, having no such step,' }
+                    if ($said -cne 'success') { "run $id's step `"$($wf.Step)`" concluded $(if ($said) { $said } else { 'nothing yet' }) on $($j.name)" }
+                }
+            }
+            catch {
+                $why = "reading it failed: $($_.Exception.Message)"
+                $unread += @{ Id = $id; Why = $why }; "run $id could not be read: $why"
             }
         })
     @{ Ids = $ids; Problems = $problems; OffHead = $offHead; Unread = $unread }
