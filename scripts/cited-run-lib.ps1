@@ -78,6 +78,9 @@ function Get-RunCheck {
             try {
                 $r = & $ReadRun $id
                 if ($r -isnot [string] -and -not (& $field $r 'headSha')) { $r = 'gh gave no commit for it' }
+                # With no workflow name the run may be of any workflow, so it is unread, not taken
+                # for another workflow's (PR #612's review, turn 2, Codex 5).
+                if ($r -isnot [string] -and -not (& $field $r 'workflowName')) { $r = 'gh gave no workflow name for it' }
                 if ($r -is [string]) { $unread += @{ Id = $id; Why = $r }; "run $id could not be read: $r"; continue }
                 $workflow = & $field $r 'workflowName'
                 if ($workflow -cne $wf.Workflow) { "run $id is of the workflow $workflow, not $($wf.Workflow)"; continue }
