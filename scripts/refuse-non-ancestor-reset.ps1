@@ -60,7 +60,9 @@
     `git update-ref`. What an earlier part of the same command changes: HEAD, the target, the
     tracked files and the index are read before any of it runs, so
     `git fetch && git reset --soft origin/main` is judged by origin/main as it stood,
-    `git rebase origin/main && git reset --soft origin/main` is refused, and
+    `git rebase origin/main && git reset --soft origin/main`, on a HEAD that is no ancestor of
+    origin/main, is refused where the files or the index as they stood differ from origin/main's,
+    and passes where they are already origin/main's, and
     `git restore --source HEAD --staged --worktree . && git reset --soft main` on files and an index
     already main's passes, though the reset then runs on HEAD's. An option cut short, which git
     takes for the whole: `--har`, read as none of `--hard`, `--merge` and `--keep`, so refused as
