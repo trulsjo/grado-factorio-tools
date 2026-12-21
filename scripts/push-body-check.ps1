@@ -235,6 +235,14 @@ if ($SelfTest) {
         $mirroredCode = $LASTEXITCODE
         & $check 'a push to another remote than origin goes through, with a line naming its URL and saying the body was not checked' ($mirroredCode -eq 0 -and
             $mirrored -match 'mirror\.git, which is not origin''s, so .* NOT checked') "$mirroredCode $mirrored"
+        # Origin's URL a POSIX path, as Git for Windows' sh would rewrite it unless told not to: the
+        # push is origin's, and its stale body stopped (PR #612's review, turn 2, Fable 5).
+        $posix = if ($IsWindows) { '/' + $temp.Substring(0, 1).ToLowerInvariant() + $temp.Substring(2).Replace('\', '/') + '/remote.git' } else { Join-Path $temp 'remote.git' }
+        git -C $work remote set-url origin $posix
+        $posixPush = & $push 'posix' 'run 222222222'
+        git -C $work remote set-url origin (Join-Path $temp 'remote.git')
+        & $check 'a push to an origin whose URL is a POSIX path is read as origin''s, and its stale body stopped' ($posixPush.Code -ne 0 -and
+            $posixPush.Text.Contains("run 222222222, which ran on $second")) "$posix $($posixPush.Code) $($posixPush.Text)"
         # Two branches in one push, the first's answer no JSON: the second's verdict is still read.
         Set-Content -LiteralPath (Join-Path $bin 'pr-a-broken.json') -Value '{not json'
         Set-Content -LiteralPath (Join-Path $bin 'pr-z-stale.json') -Value (ConvertTo-Json -Compress -InputObject @(@{ number = 13; body = 'run 222222222'; isCrossRepository = $false }))
