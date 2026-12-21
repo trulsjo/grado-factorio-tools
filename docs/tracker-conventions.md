@@ -167,7 +167,10 @@ for a session closing a ticket in a repository that has trulsjo/grado-factorio-t
    submodule is checked out: it prints a path ending in `vendor/grado-factorio-tools`. In a clone
    where it is not, git reads the parent repository there instead, whose fetch succeeds and whose
    search finds nothing, which reads as no cell; run
-   `git submodule update --init vendor/grado-factorio-tools` first.
+   `git submodule update --init vendor/grado-factorio-tools` first. A fetch that fails, exit other
+   than 0, stops the step there: the search would read the `origin/main` of an earlier fetch, which
+   may not hold the cell. Fetch again once it is fixed; until then the closing says the cells were
+   not searched.
 
    ```sh
    git -C vendor/grado-factorio-tools rev-parse --show-toplevel
