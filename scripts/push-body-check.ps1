@@ -27,8 +27,10 @@
     pr-body-check.ps1's, in the refuse-pr-body.ps1 hook and in CI.
 
     WHAT IT LETS THROUGH, SAYING THE BODY WAS NOT CHECKED: a branch with no open pull request; gh
-    not there, not signed in or failing, as with no network; a cited run gh cannot read; and
-    anything else it fails on. A push is not stopped by what this could not read.
+    not there, not signed in or failing, as with no network; a cited run gh cannot read, or whose
+    reading fails, as on its JSON broken or a job without its steps, the body's other runs still
+    judged; an entry in gh's list of pull requests that is none, as a null, the others still judged;
+    and anything else it fails on. A push is not stopped by what this could not read.
 
     WHAT IT LETS THROUGH too, saying so: a push given with -RemoteUrl, as the hook gives git's, to a
     URL that is not one of origin's push URLs, as to a fork or a mirror, whose pull requests are not
@@ -75,9 +77,13 @@ function Get-PushProblem {
         [string] $Repo, [Parameter(Mandatory)] [scriptblock] $ListOpen, [Parameter(Mandatory)] [scriptblock] $ReadRun)
     $open = @(& $ListOpen $Branch)
     if ($open.Count -eq 1 -and $open[0] -is [string]) { return @{ Refused = @(); Unchecked = @("gh could not list the open pull requests of ${Branch}: $($open[0])") } }
-    $own = @($open | Where-Object { -not $_.isCrossRepository })
-    if (-not $own) { return @{ Refused = @(); Unchecked = @("$Branch has no open pull request") } }
+    # Only objects are pull requests: an entry that is none, as a null, is said and left (PR #612's
+    # review, turn 2, finding B).
+    $prs = @($open | Where-Object { $_ -is [Management.Automation.PSCustomObject] })
     $refused = @(); $unchecked = @()
+    if ($prs.Count -lt $open.Count) { $unchecked += "gh's list of the open pull requests of $Branch held $($open.Count - $prs.Count) entry or entries that are no pull request" }
+    $own = @($prs | Where-Object { -not $_.PSObject.Properties['isCrossRepository']?.Value })
+    if (-not $own) { return @{ Refused = @(); Unchecked = @($unchecked) + "$Branch has no open pull request" } }
     foreach ($pr in $own) {
         $read = Get-RunCheck -Text "$($pr.body)" -Head $Commit -Top $Top -Repo $Repo -ReadRun $ReadRun
         $refused += @($read.OffHead | ForEach-Object { "the body of pull request #$($pr.number) cites run $($_.Id), which ran on $($_.Commit), not on $Commit, the commit pushed to $Branch" })
@@ -140,6 +146,22 @@ if ($SelfTest) {
         $blank = & $caught 'run 555555555'; $jobless = & $caught 'run 666666666'
         & $check 'a run gh gives no commit for is not refused, and is said to be unread' (-not $blank.Refused -and "$($blank.Unchecked)" -match 'run 555555555, which gh could not read: gh gave no commit for it') (& $said $blank)
         & $check 'a run of another commit that gh gives no jobs for is refused on its commit' ("$($jobless.Refused)" -match "run 666666666, which ran on $b, not on $a") (& $said $jobless)
+        # A run whose job has no steps, one whose reading throws, as on gh's JSON broken, and a null
+        # in gh's list (PR #612's review, turn 2, finding B): each said, the rest still judged.
+        $runs['777777777'] = [pscustomobject]@{ headSha = $b; workflowName = 'check'; jobs = @([pscustomobject]@{ name = 'windows-latest' }) }
+        $stepless = & $caught 'run 777777777'
+        & $check 'a run of another commit whose job gh gives no steps for is refused on its commit, and said to be unread' ("$($stepless.Refused)" -match "run 777777777, which ran on $b, not on $a" -and
+            "$($stepless.Unchecked)" -match 'run 777777777, which gh could not read: reading it failed') (& $said $stepless)
+        $readRunWas = $readRun
+        $readRun = { param([string] $Id) if ($Id -ceq '888888888') { throw 'Conversion from JSON failed' } else { & $readRunWas $Id } }
+        $broken = & $caught 'run 888888888, then run 222222222'
+        $readRun = $readRunWas
+        & $check 'a body citing a run whose reading throws, then a run of another commit, is refused for the second, the first said to be unread' ("$($broken.Refused)" -match 'run 222222222, which ran on' -and
+            "$($broken.Unchecked)" -match 'run 888888888, which gh could not read: reading it failed: Conversion from JSON failed') (& $said $broken)
+        $nulled = try { Get-PushProblem -Branch 'topic' -Commit $a -Top $work -Repo 'octo/repo' -ReadRun $readRun -ListOpen { $null; [pscustomobject]@{ number = 7; body = 'run 222222222'; isCrossRepository = $false } } }
+        catch { @{ Refused = @(); Unchecked = @("threw: $($_.Exception.Message)") } }
+        & $check 'a null in gh''s list of pull requests is said and left, and the pull request beside it judged' ("$($nulled.Refused)" -match 'pull request #7 cites run 222222222' -and
+            "$($nulled.Unchecked)" -match 'held 1 entry or entries that are no pull request') (& $said $nulled)
         $fork = & $verdict 'run 222222222' $true
         & $check 'a pull request from a fork''s branch of that name is not this push''s' (-not $fork.Refused -and "$($fork.Unchecked)" -ceq 'topic has no open pull request') (& $said $fork)
 
