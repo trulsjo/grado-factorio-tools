@@ -33,8 +33,10 @@
     and anything else it fails on. A push is not stopped by what this could not read.
 
     WHAT IT LETS THROUGH too, saying so: a push given with -RemoteUrl, as the hook gives git's, to a
-    URL that is not one of origin's push URLs, as to a fork or a mirror, whose pull requests are not
-    read. Run without -RemoteUrl, it takes the push to be origin's.
+    URL that names none of the repositories origin's push URLs name, as a fork or a mirror, whose
+    pull requests are not read. A GitHub URL names its repository by owner and name, in any case, so
+    its HTTPS and SSH spellings are one; any other is read as written. Run without -RemoteUrl, it
+    takes the push to be origin's.
 
     WHAT IT CANNOT SEE. A body edited after it was read. A run cited in words cited-run-lib.ps1 does
     not read. And a push with --no-verify, which runs no hook.
@@ -67,6 +69,20 @@ function Get-PushedBranch {
     foreach ($line in $Lines) {
         if ($line -cmatch '^.+ ([0-9a-f]+) refs/heads/(\S+) [0-9a-f]+\s*$' -and $Matches[1] -notmatch '^0+$') { @{ Branch = $Matches[2]; Commit = $Matches[1] } }
     }
+}
+
+# Whether $Url names one of $Urls' repositories: on GitHub, by owner and name in any case, so the
+# HTTPS and SSH spellings of one repository match (PR #612's review, turn 2, Codex 6); elsewhere, as
+# written.
+function Test-SameRemote {
+    param([string] $Url, [string[]] $Urls)
+    $id = { param([string] $u) if ($u -match '\Agit@github\.com:|\A(?:https|ssh)://(?:[^@/]+@)?github\.com/') { if ($u -match 'github\.com[/:]([^/]+/[^/]+?)(?:\.git)?/?\z') { $Matches[1] } } }
+    $want = & $id $Url
+    foreach ($u in $Urls) {
+        $got = & $id $u
+        if (($want -and $got) ? ($want -eq $got) : ($Url -ceq $u)) { return $true }
+    }
+    $false
 }
 
 # What the open pull requests from $Branch say of a push of $Commit to it, as @{ Refused; Unchecked
@@ -115,6 +131,12 @@ if ($SelfTest) {
         & $check 'each branch pushed is read, with the commit pushed to it, and nothing else' ($pushed.Count -eq 2 -and "$pushed" -ceq "topic/one $a two $b") ($pushed -join ' | ')
         & $check 'a deletion is not read' (-not ($pushed -like 'gone *')) ($pushed -join ' | ')
         & $check 'a tag is not read' (-not ($pushed -like '*v1*')) ($pushed -join ' | ')
+
+        $https = 'https://github.com/octo/repo.git'
+        $same = @(@('git@github.com:octo/repo.git', 'ssh://git@github.com/octo/repo', 'https://github.com/Octo/Repo/') | Where-Object { Test-SameRemote $_ @($https) })
+        $apart = @(@('git@github.com:octo/other.git', 'https://github.com/fork/repo.git', 'https://gitlab.com/octo/repo.git', 'https://github.com.evil/octo/repo.git') | Where-Object { Test-SameRemote $_ @($https) })
+        & $check 'a push URL names origin''s GitHub repository in any of its spellings and case, and no other repository or host' ($same.Count -eq 3 -and $apart.Count -eq 0) "same: $same; apart: $apart"
+        & $check 'a URL off GitHub is origin''s only as written' ((Test-SameRemote '/srv/r.git' @('/srv/r.git')) -and -not (Test-SameRemote '/srv/R.git' @('/srv/r.git'))) ''
 
         # Runs as gh gives them, each with the check.ps1 step's conclusion, by id.
         $fakeRun = { param([string] $Commit, [string] $Conclusion = 'success', [string] $Workflow = 'check')
@@ -273,7 +295,7 @@ try {
     $origin = git remote get-url origin 2>$null
     # Git hands pre-push the URL with pushurl and pushInsteadOf applied, as `get-url --push` gives
     # them (PR #612's review, finding A).
-    if ($PSBoundParameters.ContainsKey('RemoteUrl') -and $RemoteUrl -cnotin @(git remote get-url --push --all origin 2>$null)) {
+    if ($PSBoundParameters.ContainsKey('RemoteUrl') -and -not (Test-SameRemote $RemoteUrl @(git remote get-url --push --all origin 2>$null))) {
         throw "the push goes to $RemoteUrl, which is not origin's"
     }
     $repo = if ("$origin" -match 'github\.com[/:]([^/]+/[^/]+?)(?:\.git)?/?$') { $Matches[1] } else { '' }
