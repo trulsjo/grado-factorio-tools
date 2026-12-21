@@ -404,14 +404,15 @@ if ($SelfTest) {
             $lines.Count -eq 1 -and $lines[0].StartsWith('also loads : dated_mod_1.2.3, EditorExtensions_2.5.2.zip, flib_0.16.5.zip, flib_0.17.0.zip, FNEI_0.4.6.zip, given-mod, helmod_2.2.14.zip, plain-mod (') -and
                 $kept.Count -eq 4 -and (Test-Path -LiteralPath (Join-Path $folder 'given-mod_1.0.0.zip')) -and
                 (Test-Path -LiteralPath (Join-Path $folder 'plain-mod') -PathType Container) } }
-        @{ Name = 'a zip a run copied is deleted by the next run, which was not given it, and a list line naming a file outside the folder deletes nothing (#571)'; Test = {
+        @{ Name = 'a zip a run copied is deleted by the next run, which was not given it, and a list line naming a file outside the folder, or a file there no zip, deletes nothing (#571)'; Test = {
             $exe = & $fakeGame; $first = & $modZip 'first-mod'; $second = & $modZip 'second-mod'
             $folder = Join-Path $temp 'two-runs'
             $null = & $run $folder @('-FactorioExe', $exe, $first)
             $outside = Join-Path $temp 'outside_1.0.0.zip'; Set-Content -LiteralPath $outside -Value 'x'
-            Add-Content -LiteralPath (Join-Path $folder $COPIED) -Value '..\outside_1.0.0.zip', '../outside_1.0.0.zip', $outside
+            Add-Content -LiteralPath (Join-Path $folder $COPIED) -Value '..\outside_1.0.0.zip', '../outside_1.0.0.zip', $outside, $MARKER
             $got = & $run $folder @('-FactorioExe', $exe, $second)
             $got.Said.Contains("mod dir    : $folder") -and $got.Said -cnotmatch 'also loads' -and
+                (Test-Path -LiteralPath (Join-Path $folder $MARKER)) -and
                 -not (Test-Path -LiteralPath (Join-Path $folder 'first-mod_1.0.0.zip')) -and
                 (Test-Path -LiteralPath (Join-Path $folder 'second-mod_1.0.0.zip')) -and (Test-Path -LiteralPath $outside) -and
                 ((Get-Content -LiteralPath (Join-Path $folder $COPIED)) -join ',') -ceq 'second-mod_1.0.0.zip' } }
