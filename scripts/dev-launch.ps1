@@ -117,13 +117,13 @@
     scratch %APPDATA% (#454); the use of one it made, a new one and an empty one; and the marker a
     run writes into the folder it builds; the mods it did not put there kept and named, a zip it
     copied deleted by the next run, a zip by hand it would overwrite refused, one with the same
-    bytes left unlisted, each zip listed once copied, and no line where there is none (#571); in
-    folders under the temp directory; and the runner's own verdict on a case. A run is refused, or
-    cleans, or builds its folder from a mod zip for a game whose Factorio.exe is text: it is cut
-    short by a copy that fails, or it writes steam_appid.txt into %TEMP%\dev-launch, as every run
-    does, and fails at the launch it attempts, as no system starts a text file. So no game is needed
-    or started. Not run: a launch that starts, a run given a mod directory, which it would junction
-    in, a bundled mod.
+    bytes left unlisted, each zip listed once copied, a list line naming no file but one that
+    differs by a soft hyphen, and no line where there is none (#571); in folders under the temp
+    directory; and the runner's own verdict on a case. A run is refused, or cleans, or builds its
+    folder from a mod zip for a game whose Factorio.exe is text: it is cut short by a copy that
+    fails, or it writes steam_appid.txt into %TEMP%\dev-launch, as every run does, and fails at the
+    launch it attempts, as no system starts a text file. So no game is needed or started. Not run: a
+    launch that starts, a run given a mod directory, which it would junction in, a bundled mod.
 
 .EXAMPLE
     pwsh -File vendor/grado-factorio-tools/scripts/dev-launch.ps1 ./my-mod ./my-mod-assets
@@ -207,10 +207,13 @@ function Get-UnnamedMod {
 
 # Whether $Names holds $Name as the file system compares file names: in any case on Windows and
 # macOS, whose file systems ignore case by default, so a list line in other case names the file it
-# deletes; in exact case on Linux.
+# deletes; in exact case on Linux. Compared ordinally, character by character: -in compares by the
+# culture, which skips a soft hyphen, so GIV<U+00AD>EN_1.0.0.zip matched given_1.0.0.zip.
 function Test-FileNameIn {
     param([string] $Name, [string[]] $Names)
-    if ($IsLinux) { $Name -cin $Names } else { $Name -in $Names }
+    $how = $IsLinux ? [StringComparison]::Ordinal : [StringComparison]::OrdinalIgnoreCase
+    foreach ($n in $Names) { if ([string]::Equals($Name, $n, $how)) { return $true } }
+    $false
 }
 
 # The file names of the zips $ModDirectory's list says a run copied there: a bare name ending .zip,
@@ -455,6 +458,16 @@ if ($SelfTest) {
             $overwritten = (Get-FileHash -LiteralPath (Join-Path $folder 'case-mod_1.0.0.zip')).Hash -eq (Get-FileHash -LiteralPath $zip).Hash
             $IsLinux ? ((& $refused $got 'it holds case-mod_1.0.0.zip, which dev-launch.ps1 did not copy there') -and -not $overwritten) :
                 ($got.Said.Contains("mod dir    : $folder") -and $overwritten -and $got.Said -cnotmatch 'also loads') } }
+        @{ Name = 'a list line holding a soft hyphen does not name the zip without one, so the zip by hand under that name is refused, not overwritten (#571)'; Test = {
+            $exe = & $fakeGame; $zip = & $modZip 'softmod'
+            $folder = Join-Path $temp 'soft'
+            New-Item -ItemType Directory -Path $folder | Out-Null
+            Set-Content -LiteralPath (Join-Path $folder $MARKER) -Value 'made by dev-launch.ps1'
+            $there = Join-Path $folder 'softmod_1.0.0.zip'; Set-Content -LiteralPath $there -Value 'by hand'
+            Set-Content -LiteralPath (Join-Path $folder $COPIED) -Value "SOFT$([char]0xAD)MOD_1.0.0.zip"
+            $got = & $run $folder @('-FactorioExe', $exe, $zip)
+            (& $refused $got 'it holds softmod_1.0.0.zip, which dev-launch.ps1 did not copy there') -and
+                (Get-Content -LiteralPath $there -Raw) -match '^by hand' } }
         @{ Name = 'a run prints no such line where the folder holds only the mod given, its own zip of the run before and the files the script and the game write (#571)'; Test = {
             $exe = & $fakeGame; $zip = & $modZip 'our-mod'
             $folder = Join-Path $temp 'only-ours'
