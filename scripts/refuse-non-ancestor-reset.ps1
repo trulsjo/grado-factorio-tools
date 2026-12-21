@@ -49,10 +49,11 @@
     IT FAILS OPEN, LOUDLY. Where it cannot tell, it lets the command run and prints, on stdout, JSON
     whose additionalContext tells the agent the command was NOT checked: a target git cannot resolve
     to a commit, as one through a variable or a substitution, which is not expanded; a reset where
-    git can read no HEAD, as outside a repository; a git call that names its repository with
-    `--git-dir` or `--work-tree`; a move it does not follow before the reset; a command whose quotes
-    it cannot pair; a call that holds no command; and any call where hook-matcher.ps1, beside it,
-    cannot be loaded.
+    git can read no HEAD, as outside a repository; a reset onto a commit HEAD does not descend from
+    where git cannot compare the files with it, as on an index it cannot read; a git call that names
+    its repository with `--git-dir` or `--work-tree`; a move it does not follow before the reset; a
+    command whose quotes it cannot pair; a call that holds no command; and any call where
+    hook-matcher.ps1, beside it, cannot be loaded.
 
     WHAT IT CANNOT SEE. A person's own command, and CI. Any other way a tree comes to sit on another
     line than HEAD, as `git checkout <older commit> -- .`, `git checkout -B`, `git branch -f` or
@@ -160,11 +161,16 @@ function Get-ResetRefusal {
         if ($ancestry -eq 1) {
             # Where the tracked files, and for --soft the index too, are already the target's, as
             # in the undoing of a fold with ORIG_HEAD, the reset leaves nothing to undo the target's
-            # work (PR #610's review, finding I).
-            git -C $At diff --quiet $onto -- 2>$null
-            $same = $LASTEXITCODE -eq 0
-            if ($same -and $Reset.Soft) { git -C $At diff --cached --quiet $onto -- 2>$null; $same = $LASTEXITCODE -eq 0 }
-            if ($same) { return }
+            # work (PR #610's review, finding I). git diff --quiet exits 1 on a difference, and
+            # above 1 where it could not compare, as on an index it cannot read: that is said as
+            # NOT checked, not taken for a difference (PR #610's review, turn 2, Codex 7).
+            $compares = @('diff') + @(if ($Reset.Soft) { 'diff --cached' })
+            foreach ($c in $compares) {
+                git -C $At @($c -split ' ') --quiet $onto -- 2>$null
+                if ($LASTEXITCODE -gt 1) { return @{ Unchecked = "git could not compare the files in $At with ``$target``'s (``git $c`` exited $LASTEXITCODE) for ``$($Git.Call)``." } }
+                if ($LASTEXITCODE) { break }
+            }
+            if (-not $LASTEXITCODE) { return }
             @{ Refuse = "``$($Git.Call)`` in $At would move HEAD from $head onto $onto, ``$target``, which HEAD does not descend from. The working tree would stay at HEAD's files under the target's history, so a commit made from it undoes what the target gained." }
         }
         elseif ($ancestry) { @{ Unchecked = "git could not say in $At whether HEAD descends from ``$target`` for ``$($Git.Call)``." } }
@@ -262,6 +268,12 @@ if ($SelfTest) {
         & $write 'doc.md' 'changed'
         & $both 'a mixed reset onto the fold''s top, a tracked file changed since' "git reset $head" $repo 'refused'
         git -C $repo reset --quiet --hard $head
+        # An index git cannot read: the compare fails, which is no difference; its bytes put back.
+        $index = Join-Path $repo '.git/index'; $kept = [IO.File]::ReadAllBytes($index)
+        [IO.File]::WriteAllText($index, 'not an index')
+        & $both 'a reset onto main where git cannot read the index' 'git reset --soft main' $repo 'unchecked' 'git could not compare the files'
+        & $both 'a mixed reset onto main where git cannot read the index' 'git reset main' $repo 'unchecked' 'git could not compare the files'
+        [IO.File]::WriteAllBytes($index, $kept)
 
         foreach ($c in 'git reset --soft nowhere', 'git reset $base', 'git reset --soft "$(git merge-base HEAD main)"', 'git reset --soft doc.md') {
             & $both "``$c``, a target that does not resolve" $c $repo 'unchecked' 'git could not resolve'
