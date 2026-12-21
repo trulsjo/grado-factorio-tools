@@ -490,6 +490,18 @@ if ($SelfTest) {
             Set-Content -LiteralPath (Join-Path $folder $COPIED) -Value 'KEEP-MOD_1.0.0.zip'
             $got = & $run $folder @('-FactorioExe', $exe, $zip)
             $got.Said.Contains('also loads : keep-mod_1.0.0.zip (') -and (Get-Content -LiteralPath $there -Raw) -match '^by hand' } }
+        @{ Name = 'a zip by hand whose name differs in case from a listed zip given is not taken for it: where the file system folds the two, it is refused, not overwritten, and elsewhere named (#571)'; Test = {
+            $exe = & $fakeGame; $zip = & $modZip 'fold-mod'
+            $folder = Join-Path $temp 'fold-listed'
+            New-Item -ItemType Directory -Path $folder | Out-Null
+            Set-Content -LiteralPath (Join-Path $folder $MARKER) -Value 'made by dev-launch.ps1'
+            $there = Join-Path $folder 'FOLD-MOD_1.0.0.zip'; Set-Content -LiteralPath $there -Value 'by hand'
+            Set-Content -LiteralPath (Join-Path $folder $COPIED) -Value 'fold-mod_1.0.0.zip'
+            $folds = Test-Path -LiteralPath (Join-Path $folder 'fold-mod_1.0.0.zip')
+            $got = & $run $folder @('-FactorioExe', $exe, $zip)
+            $said = if ($folds) { & $refused $got 'it holds FOLD-MOD_1.0.0.zip, which dev-launch.ps1 did not copy there' }
+                else { $got.Said.Contains('also loads : FOLD-MOD_1.0.0.zip (') }
+            $said -and (Get-Content -LiteralPath $there -Raw) -match '^by hand' } }
         @{ Name = 'a list line holding a soft hyphen does not name the zip without one, so the zip by hand under that name is refused, not overwritten (#571)'; Test = {
             $exe = & $fakeGame; $zip = & $modZip 'softmod'
             $folder = Join-Path $temp 'soft'
@@ -574,15 +586,21 @@ foreach ($r in $rows | Where-Object { $_.Kind -ne 'directory' }) { $copies["$($r
 # Before anything there changes: a zip the run did not copy, under the file name of one it is to
 # copy, would be overwritten. One with the same bytes is left as it is, neither copied nor listed,
 # so it stays the next run too: as a zip an earlier run copied into a folder from before the list,
-# or a zip there given as its own source.
+# or a zip there given as its own source. A zip is the run's own only where a file there is spelled
+# exactly as the list line: where the file system folds case, the copy would overwrite a file whose
+# name differs in case from the line.
 $same = @()
 if (Test-Path -LiteralPath $ModDirectory -PathType Container) {
     $ours = @(Get-CopiedZip -ModDirectory $ModDirectory)
+    $present = @(Get-ChildItem -LiteralPath $ModDirectory -File -Force | ForEach-Object Name)
     foreach ($file in $copies.Keys) {
         $there = Join-Path $ModDirectory $file
-        if ((Test-FileNameIn $file $ours) -or -not (Test-Path -LiteralPath $there -PathType Leaf)) { continue }
+        if (-not (Test-Path -LiteralPath $there -PathType Leaf)) { continue }
+        if ((Test-FileNameIn $file $ours) -and (Test-FileNameIn $file $present)) { continue }
+        $held = @($present | Where-Object { [string]::Equals($_, $file, [StringComparison]::OrdinalIgnoreCase) })
+        $name = if ($file -cin $held -or -not $held) { $file } else { $held[0] }
         if ((Get-FileHash -LiteralPath $there).Hash -ne (Get-FileHash -LiteralPath $copies[$file]).Hash) {
-            [Console]::Error.WriteLine("Refusing -ModDirectory $ModDirectory`: it holds $file, which dev-launch.ps1 did not copy there, and the run would overwrite it with $($copies[$file]). Move it out of the folder, or give it as a mod. A folder an earlier dev-launch.ps1 built, before it listed its zips in $COPIED, holds its copies unlisted: delete those, or run -Clean.")
+            [Console]::Error.WriteLine("Refusing -ModDirectory $ModDirectory`: it holds $name, which dev-launch.ps1 did not copy there, and the run would overwrite it with $($copies[$file]). Move it out of the folder, or give it as a mod. A folder an earlier dev-launch.ps1 built, before it listed its zips in $COPIED, holds its copies unlisted: delete those, or run -Clean.")
             exit 1
         }
         $same += $file
