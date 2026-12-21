@@ -49,10 +49,12 @@ TOP="$(git rev-parse --show-toplevel)"
 # this repository's index. Cleared here, after the last git call this hook makes for itself.
 unset $(git rev-parse --local-env-vars)
 
-# First, as it takes seconds and the check can take minutes.
+# First, as it takes seconds and the check can take minutes. MSYS_NO_PATHCONV keeps Git for
+# Windows' sh from rewriting a remote URL that is a POSIX path, /srv/r.git, into one under its own
+# install, which no origin URL would match; elsewhere it is not read.
 BODY="$TOP/scripts/push-body-check.ps1"
 if [ -f "$BODY" ]; then
-    pwsh -NoProfile -File "$BODY" -RemoteUrl "$2" || exit 1
+    MSYS_NO_PATHCONV=1 pwsh -NoProfile -File "$BODY" -RemoteUrl "$2" || exit 1
 else
     echo "pre-push: $BODY not found, so the pull request's body was NOT checked." >&2
 fi
