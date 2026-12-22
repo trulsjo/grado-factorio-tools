@@ -43,6 +43,8 @@
       output line; a form whose outputs differ reads "differs", or "differs above the last line"
       where those lines are the same, and then names its .diff file. Outputs are compared with each
       clone's own path written as <clone>, so a path that only names the clone is no difference.
+      PowerShell's -ceq compares them, which passes over a character of no weight, as a NUL or a
+      soft hyphen: outputs that differ in one alone read "same" and get no .diff.
       Under the table, each
       `git grep -n vendor/grado-factorio-tools/scripts` hit in the sibling that no form runs,
       matched by script name: a hit is run when every script of this repository it names is a form's
