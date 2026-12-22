@@ -7,23 +7,25 @@ values and its own steps. The evidence is in [code-review-evidence.md](code-revi
 ## How a review is run
 
 - **`/code-review` runs this page, not the plugin's steps**, for the review on the pull request;
-  no argument of it, `--comment` among them, changes when or how the review is recorded.
+  no argument of it changes when or how the review is recorded.
 - **When: on the pull request, and inside `/implement` and `/implement-spec`.** There it is
-  `/mattpocock-skills:code-review` against `main`, by its own steps; no other `/code-review`
-  skill, on work committed first. Findings the session agrees with are fixed before the first
-  push, under `/implement-spec` before its draft is marked ready, the rest listed in the pull
-  request's body. Any other skill skips its review step. Before the first push the session
-  walks the absolute-words list, and before each it runs whatever its diff or message says a
-  script or a command does, prints, refuses or exits with.
+  `/mattpocock-skills:code-review`, no other `/code-review` skill, on work committed first, by its
+  own steps but four: each pull request is reviewed alone, from its base, against the tickets it
+  closes; one that touches a script gets two agents, Standards and Spec, any other one for both; an
+  answer has no word limit; and the body is drafted first and handed over. Findings the session
+  agrees with are fixed before the first push, under `/implement-spec` before its draft is marked
+  ready, the rest listed in the body. Any other skill skips its review step. Before the first push
+  the session walks the absolute-words list, and before each it runs whatever its diff or message
+  says a script or a command does, prints, refuses or exits with.
 - **Second pass: `on request`**, the [panel](review-panel.md), when Truls asks.
 - **Trigger page:** this page. **Brief template:** [review-brief.md](review-brief.md).
   **Reviewer's copy:** a clone. **Raw output:** none. **Merge workflow:** `check.yml`
   and `body.yml`.
-- **Two lanes.** A bug scan; and a prose lane applying the **further reading**,
-  [code-review-prose.md](code-review-prose.md), which the bug scan does not load. The prose
-  lane takes in the `/code-review` plugin's `CLAUDE.md` and code-comment lanes.
+- **Two lanes.** A bug scan; and a prose lane, which takes in the plugin's `CLAUDE.md` and
+  code-comment lanes and alone loads the **further reading**,
+  [code-review-prose.md](code-review-prose.md).
 - **Check run: the bug scan runs `scripts/check.ps1` unless CI's check passes on the commit the
-  review reads.** The session looks before the lane starts, with
+  review reads.** Look first, with
   `gh run list --workflow check.yml --commit <full SHA> --json databaseId,headSha,status,conclusion`.
   Either way the bug scan runs each self-test that script's header says the change calls for
   and CI does not run, those that need the game among them.
@@ -33,14 +35,12 @@ values and its own steps. The evidence is in [code-review-evidence.md](code-revi
 - **One fresh agent runs both lanes** when the change touches no script; otherwise an agent
   per lane. It touches one when its diff changes a line of code in `scripts/`,
   `.githooks/` or `.github/workflows`; help text and message strings alone do not.
-- **The working tree stays on the branch the lanes read until every lane has reported**: a
-  check run across a switch reads two branches' files.
+- **The working tree stays on the branch the lanes read until every lane has reported.**
 - **The reviewing session scores each finding**, on the plugin's rubric. Where a rule on a
   review page sets a finding's score, the session gives it, which is not re-grading.
 - **A check fails when the rules it reads, or the set it must cover, come back empty, and its
-  self-test covers that run.** A run that has nothing to check this time, as a commit
-  that stages no Markdown, may pass, and says it read nothing. A lister that does not fail is
-  outside it.
+  self-test covers that run.** A run that has nothing to check this time may pass, and says it
+  read nothing. A lister that does not fail is outside it.
 
 ## What is reported
 
