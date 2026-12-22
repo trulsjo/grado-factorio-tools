@@ -58,6 +58,15 @@ setup template's core and this repository's own parts.
   by #402's account. A `-Conditions` table alone did not hold `Get-DefaultRevert`'s
   `if ($ast.ParamBlock)`, a lone test, on PR #418, whose bug scan wrote 25 reverts by hand beside
   36 written.
+- **Each revert a criterion names is run at triage** (#504): the session writing the brief runs it
+  with `scripts/revert-run.ps1 -List`, and the brief cites the run. A revert that passes is
+  replaced in the brief by one that fails, before the ticket is labelled `ready-for-agent`. Where
+  the case that is to fail is one the ticket asks to be written, the revert cannot fail at triage,
+  and the brief says the pull request runs it. #474's brief asked that dropping the lower check of
+  a kill's time bound fail its case. The kill comes only after the whole wait, so the case passed by
+  construction, which a run on 2026-11-17 showed once PR #499 was built; settling it took a
+  question, two more runs and
+  [Truls's ruling](https://github.com/trulsjo/grado-factorio-tools/issues/474#issuecomment-6945959923).
 - **Read an issue**:
   `gh issue view <number> --json title,body,labels,comments --jq '{title, body, labels: [.labels[].name], comments: [.comments[].body]}'`,
   not `--comments`, for the shared page's reason. All five review lanes of #148's session met
