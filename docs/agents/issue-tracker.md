@@ -180,8 +180,10 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
   **A predicted break in a consumer is measured, not read** (#502): the greps find where a
   consumer names a script, not whether the change breaks it there. The consumer's form or gate that
   runs the script is run at the branch's `scripts/`, and the body cites the command and what it
-  printed. Either of two ways, each in Git Bash and in a clone made for it, `<scratch>` being a
-  folder outside every repository, `<tools>` this repository's checkout and `<branch>` the branch.
+  printed. Either of two ways, each in Git Bash and in a clone made for it. In both, `<consumer>` is
+  the consumer's repository name, `<commit>` the commit of it the greps read, `<branch>` the branch
+  here, `<scratch>` a folder outside every repository, and `<tools>` this repository's checkout. The
+  last two are absolute paths, as `C:/src/x`, since each recipe changes folder.
   Each recipe is one subshell, which ends at the first step that fails: a step run after a failed
   clone would act on the checkout it was started in. By `pin-measure.ps1`, which runs every form of
   the consumer's forms file, with the branch as the new pin:
@@ -189,26 +191,26 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
   ```sh
   (
     set -euo pipefail
-    git clone -q https://github.com/trulsjo/<consumer> <scratch>/by-pin
-    cd <scratch>/by-pin
+    git clone -q https://github.com/trulsjo/<consumer> "<scratch>/by-pin"
+    cd "<scratch>/by-pin"
     git submodule update --init vendor/grado-factorio-tools
-    git -C vendor/grado-factorio-tools fetch -q <tools> <branch>
+    git -C vendor/grado-factorio-tools fetch -q "<tools>" "<branch>"
     git -C vendor/grado-factorio-tools checkout -q --detach FETCH_HEAD
     old=$(git rev-parse HEAD:vendor/grado-factorio-tools)
-    pwsh -NoProfile -File vendor/grado-factorio-tools/scripts/pin-measure.ps1 -Old "$old" -New HEAD -Out <scratch>/measured
+    pwsh -NoProfile -File vendor/grado-factorio-tools/scripts/pin-measure.ps1 -Old "$old" -New HEAD -Out "<scratch>/measured"
   )
   ```
 
-  Or by hand, for one form or gate, at the commit the greps read:
+  Or by hand, for one form or gate:
 
   ```sh
   (
     set -euo pipefail
-    git clone -q https://github.com/trulsjo/<consumer> <scratch>/by-hand
-    cd <scratch>/by-hand
+    git clone -q https://github.com/trulsjo/<consumer> "<scratch>/by-hand"
+    cd "<scratch>/by-hand"
     git checkout -q --detach <commit>
     mkdir -p vendor/grado-factorio-tools
-    git -C <tools> archive <branch> scripts | tar -x -C vendor/grado-factorio-tools
+    git -C "<tools>" archive "<branch>" scripts | tar -x -C vendor/grado-factorio-tools
     pwsh -NoProfile -File <the form's or gate's script> <its arguments>
   )
   ```
