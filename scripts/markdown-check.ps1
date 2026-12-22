@@ -184,7 +184,8 @@
 
 .PARAMETER MaxLineLength
     Also report a prose line longer than this many characters, 1 or more. Without it, length is not
-    read. Below 1 it is refused: exit 1, one FAILED line on stderr, and nothing read.
+    read. Below 1 a check is refused: exit 1, one FAILED line on stderr, and nothing read. -SelfTest
+    does not read it.
     Where a run reports such a line, its closing FAILED line names markdown-rewrap.ps1, by its
     path from the current directory to the folder this script ran from, and the command that rewraps
     what was read: the same -All, -Range, -Path or none, and this limit (#444). With -Body, the

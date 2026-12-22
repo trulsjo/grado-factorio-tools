@@ -305,8 +305,8 @@
 
 .PARAMETER MaxLineLength
     Fail the body for each prose line longer than this many characters, 1 or more, as above.
-    Without it, length is not checked. Below 1 it is refused: exit 1, one FAILED line on stderr, and
-    nothing read.
+    Without it, length is not checked. Below 1 a check is refused: exit 1, one FAILED line on
+    stderr, and nothing read. -SelfTest does not read it.
 
 .PARAMETER Fragment
     Read the text as a fragment of a body, as a reviewer's report or a comment: the template's
