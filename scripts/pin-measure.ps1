@@ -221,6 +221,7 @@ function Write-FormDiff {
     $made = Join-Path $Out 'diffed'
     New-Item -ItemType Directory -Path $made | Out-Null
     $none = Join-Path $made 'none.gitconfig'
+    $diff = Join-Path $Out "$Name.diff"
     # PowerShell hands .NET a plain $null as '', and git runs an empty GIT_EXTERNAL_DIFF.
     $unset = [NullString]::Value
     $settings = @{ GIT_CONFIG_GLOBAL = $none; GIT_CONFIG_SYSTEM = $none; GIT_CONFIG_PARAMETERS = $unset; GIT_CONFIG_COUNT = $unset; GIT_ATTR_NOSYSTEM = '1'; GIT_EXTERNAL_DIFF = $unset; GIT_DIFF_OPTS = $unset }
@@ -231,9 +232,10 @@ function Write-FormDiff {
         [IO.File]::WriteAllText((Join-Path $made "$Name.old.txt"), $Old)
         [IO.File]::WriteAllText((Join-Path $made "$Name.new.txt"), $New)
         foreach ($k in $settings.Keys) { [Environment]::SetEnvironmentVariable($k, $settings[$k]) }
-        $said = & git -C $made -c "core.attributesFile=$none" --git-dir=no-repository diff --no-index --text "--output=$(Join-Path $Out "$Name.diff")" -- "$Name.old.txt" "$Name.new.txt" 2>&1
-        # 1 is git's answer for files that differ.
-        if ($LASTEXITCODE -gt 1) { throw "diffing the outputs of $Name failed: $($said -join ' ')" }
+        $said = & git -C $made -c "core.attributesFile=$none" --git-dir=no-repository diff --no-index --text "--output=$diff" -- "$Name.old.txt" "$Name.new.txt" 2>&1
+        # 1 is git's answer for files that differ, and for one it cannot read, when it writes no
+        # diff; a git that crashes on Windows gives a code below 0.
+        if ($LASTEXITCODE -ne 1 -or -not (Get-Item -LiteralPath $diff -ErrorAction Ignore)?.Length) { throw "diffing the outputs of $Name failed: git exited $LASTEXITCODE. $($said -join ' ')" }
     }
     finally {
         foreach ($k in $was.Keys) { [Environment]::SetEnvironmentVariable($k, $was[$k] ?? $unset) }
@@ -580,6 +582,15 @@ if ($SelfTest) {
         New-Item -ItemType Directory -Path (Join-Path $temp 'no-diff/taken.diff') -Force | Out-Null
         $threw = try { Write-FormDiff -Out (Join-Path $temp 'no-diff') -Name 'taken' -Old "a`n" -New "b`n"; '' } catch { $_.Exception.Message }
         & $check 'a diff git cannot make fails, naming the form' ($threw -match '^diffing the outputs of taken failed: .*fatal') $threw
+        # git stood in by a function, which & finds first, in a scope of its own.
+        $passed = & {
+            foreach ($code in -1073741819, 0, 1) {
+                function git { $global:LASTEXITCODE = $code }
+                try { Write-FormDiff -Out $temp -Name 'none-made' -Old "a`n" -New "b`n"; "$code" }
+                catch { if ($_.Exception.Message -cne "diffing the outputs of none-made failed: git exited $code. ") { $_.Exception.Message } }
+            }
+        }
+        & $check 'a git that crashes, finds no difference, or exits 1 with no diff written is a failure, naming the form and the code' (-not $passed) ($passed -join "`n")
         & $check 'a sibling reference to a script no form runs is listed, even inside a script a form runs; one naming only run scripts is not' (
             $md -match 'docs/use\.md:1:.*unrun\.ps1' -and $md -match 'scripts/w2\.ps1:1:.*elsewhere\.ps1' -and $md -notmatch 'docs/run\.md') $md
         # The first line, then a blank one, so the table under it is a table and not a paragraph.
