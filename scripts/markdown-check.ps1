@@ -860,13 +860,17 @@ a glob like `2.0.*` and a note: *Until 2026-10-01 this said two: it missed an* A
             $f = @(& $long "$('word ' * 7)<owner>/<repo>`n`n$('word ' * 7)<https://example.com/a>" 40)
             $f.Count -eq 1 -and $f[0] -match '^1: the line is 49 characters' } }
         @{ Name = 'a limit of 0 or less is refused, not taken as no limit: exit 1, and one FAILED line of its own on stderr, with no error view (#501)'; Test = {
+            # One process a limit, its stdout and stderr read apart and as written.
             $refused = foreach ($limit in '0', '-1') {
-                $r = & $runProcess $temp @('-MaxLineLength', $limit)
-                Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ')
-                $r.Code -eq 1 -and $r.Text -cmatch '\AFAILED - markdown-check: -MaxLineLength must be 1 or more\. Leave it out for no limit\.\r?\n\z'
+                $start = [Diagnostics.ProcessStartInfo]::new((Get-Command pwsh -CommandType Application | Select-Object -First 1).Source)
+                foreach ($a in '-NoProfile', '-File', $PSCommandPath, '-MaxLineLength', $limit) { $start.ArgumentList.Add($a) }
+                $start.RedirectStandardOutput = $true; $start.RedirectStandardError = $true; $start.UseShellExecute = $false; $start.WorkingDirectory = $temp
+                $child = [Diagnostics.Process]::Start($start)
+                $out = $child.StandardOutput.ReadToEndAsync(); $err = $child.StandardError.ReadToEnd(); $child.WaitForExit()
+                Write-Host ("$($out.Result)$err".TrimEnd() -replace '(?m)^', '    ')
+                $child.ExitCode -eq 1 -and $out.Result -ceq '' -and $err -cmatch '\AFAILED - markdown-check: -MaxLineLength must be 1 or more\. Leave it out for no limit\.\r?\n\z'
             }
-            $onOut = (& pwsh -NoProfile -File $PSCommandPath -MaxLineLength 0 2>$null | Out-String).Trim()
-            $refused -notcontains $false -and $onOut -ceq '' } }
+            $refused -notcontains $false } }
         @{ Name = 'a link target, a bare address and a [label]: line are not counted, and the text around them is'; Test = {
             $target = 'there.md?' + ('a' * 60)
             $passes = @(& $long "see [this]($target) and https://example.com/$('b' * 60) too`n`n[label]: $target" 40)
