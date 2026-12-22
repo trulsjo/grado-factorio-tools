@@ -181,12 +181,12 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
   consumer names a script, not whether the change breaks it there. The consumer's form or gate that
   runs the script is run at the branch's `scripts/`, and the body cites the command and what it
   printed. Either of two ways, each in Git Bash and in a clone made for it. In both, `<consumer>` is
-  the consumer's repository name, `<commit>` the commit of it the greps read, `<branch>` the branch
-  here, `<scratch>` a folder outside every repository, and `<tools>` this repository's checkout. The
-  last two are absolute paths, as `C:/src/x`, since each recipe changes folder.
-  Each recipe is one subshell, which ends at the first step that fails: a step run after a failed
-  clone would act on the checkout it was started in. By `pin-measure.ps1`, which runs every form of
-  the consumer's forms file, with the branch as the new pin:
+  the consumer's repository name, `<branch>` the branch here, `<scratch>` a folder outside every
+  repository, and `<tools>` this repository's checkout. The last two are absolute paths, as
+  `C:/src/x`, since each recipe changes folder. Each recipe is one subshell, which ends at the first
+  step that fails: a step run after a failed clone would act on the checkout it was started in. By
+  `pin-measure.ps1`, which runs every form of the consumer's forms file, at the consumer's `main`,
+  with the branch as the new pin:
 
   ```sh
   (
@@ -201,7 +201,7 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
   )
   ```
 
-  Or by hand, for one form or gate:
+  Or by hand, for one form or gate, `<commit>` being the commit of the consumer the greps read:
 
   ```sh
   (
