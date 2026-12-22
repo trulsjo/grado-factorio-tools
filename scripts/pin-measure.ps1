@@ -585,15 +585,18 @@ if ($SelfTest) {
         New-Item -ItemType Directory -Path (Join-Path $temp 'no-diff/taken.diff') -Force | Out-Null
         $threw = try { Write-FormDiff -Out (Join-Path $temp 'no-diff') -Name 'taken' -Old "a`n" -New "b`n"; '' } catch { $_.Exception.Message }
         & $check 'a diff git cannot make fails, naming the form' ($threw -match '^diffing the outputs of taken failed: .*fatal') $threw
-        # git stood in by a function, which & finds first, in a scope of its own.
+        # git stood in by a function, which & finds first, in a scope of its own. It writes a .diff
+        # but where it exits 1, so that each code is refused for itself, not for a missing file.
         $passed = & {
-            foreach ($code in -1073741819, 0, 1) {
-                function git { $global:LASTEXITCODE = $code }
+            foreach ($code in -1073741819, 0, 128, 1) {
+                $made = Join-Path $temp 'none-made.diff'
+                Remove-Item -LiteralPath $made -ErrorAction Ignore
+                function git { $global:LASTEXITCODE = $code; if ($code -ne 1) { [IO.File]::WriteAllText((Join-Path $temp 'none-made.diff'), 'x') } }
                 try { Write-FormDiff -Out $temp -Name 'none-made' -Old "a`n" -New "b`n"; "$code" }
                 catch { if ($_.Exception.Message -cne "diffing the outputs of none-made failed: git exited $code. ") { $_.Exception.Message } }
             }
         }
-        & $check 'a git that crashes, finds no difference, or exits 1 with no diff written is a failure, naming the form and the code' (-not $passed) ($passed -join "`n")
+        & $check 'a git that crashes, finds no difference or exits above 1, though a diff is written, or exits 1 with none written, is a failure, naming the form and the code' (-not $passed) ($passed -join "`n")
         & $check 'a sibling reference to a script no form runs is listed, even inside a script a form runs; one naming only run scripts is not' (
             $md -match 'docs/use\.md:1:.*unrun\.ps1' -and $md -match 'scripts/w2\.ps1:1:.*elsewhere\.ps1' -and $md -notmatch 'docs/run\.md') $md
         # The first line, then a blank one, so the table under it is a table and not a paragraph.
