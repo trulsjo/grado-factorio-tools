@@ -16,8 +16,9 @@
     also each file under scripts/ that HEAD changes, adds or deletes since it left <ref>, a renamed
     one by both its names. An edit not committed is not seen.
 
-    WHICH CONSUMERS. Each folder straight under -Siblings whose .gitmodules holds a submodule at
-    vendor/grado-factorio-tools, as its checkout holds that file. No consumer is named here, and any
+    WHICH CONSUMERS. Each folder straight under -Siblings that is the top of a git checkout, a
+    linked worktree included, and whose .gitmodules holds a submodule at
+    vendor/grado-factorio-tools, as that checkout holds the file. No consumer is named here, and any
     other folder is skipped, so one that is not cloned there, or is on a commit without the
     submodule, is not read, and no line says so: the last line counts those read.
 
@@ -117,11 +118,14 @@ function Get-ChangedScript {
     @($names | Select-Object -Unique)
 }
 
-# The folders straight under $Siblings that hold a consumer's clone. Throws where there is none.
+# The folders straight under $Siblings that hold a consumer's clone. Throws where there is none. In
+# a folder that is not the top of a checkout, git would fetch into the repository around it.
 function Get-Consumer {
     param([Parameter(Mandatory)] [string] $Siblings)
     if (-not (Test-Path -LiteralPath $Siblings -PathType Container)) { throw "-Siblings $Siblings is no folder" }
     $found = @(Get-ChildItem -LiteralPath $Siblings -Directory | Where-Object {
+            $top = Read-Git $_.FullName @('rev-parse', '--show-prefix')
+            $top.Code -eq 0 -and -not "$($top.Out)" -and
             (Read-Git $_.FullName @('config', '-f', '.gitmodules', '--get-regexp', '^submodule\..*\.path$')).Out -match " $SUBMODULE$" } |
             Sort-Object Name | ForEach-Object FullName)
     if (-not $found) { throw "-Siblings $Siblings holds no folder with a submodule at $SUBMODULE" }
@@ -303,6 +307,19 @@ function Invoke-SelfTest {
         finally { Pop-Location }
         & $check 'the printed list, put in a body, passes pr-body-check.ps1 -CiteSiblings, and with its dates taken out does not' (
             $passedCode -eq 0 -and $refusedCode -eq 1 -and $refused -match 'a statement about a sibling with no ISO date') "$passedCode $passed $refusedCode $refused"
+
+        # A plain folder and a linked worktree, both inside another repository, whose origin/main is
+        # a commit behind, so that a fetch there would move it.
+        $outer = Join-Path $temp 'outer'
+        git clone --quiet $origin $outer
+        git -C $outer update-ref refs/remotes/origin/main 'HEAD~1'
+        $behind = "$(git -C $outer rev-parse origin/main)"
+        & $write (Join-Path $outer 'in/plain/.gitmodules') $modules
+        git -C (Join-Path $beside 'second') worktree add --quiet --detach (Join-Path $outer 'in/linked')
+        $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings (Join-Path $outer 'in')
+        & $check 'a plain folder inside another repository is no consumer, and that repository is not fetched; a linked worktree is one' (
+            $r.Code -eq 0 -and $r.Lines[0] -match '^- quiet-mod at ' -and $r.Lines[-1] -match '^OK - blast-radius: read 1 consumer\(s\) under ' -and
+            "$(git -C $outer rev-parse origin/main)" -ceq $behind) ($r.Lines -join "`n")
 
         # A consumer that cannot be read, beside one that can.
         $some = Join-Path $temp 'some'
