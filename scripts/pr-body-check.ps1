@@ -627,6 +627,13 @@ function Invoke-SelfTest {
         $env:PATH = "$Bin$([IO.Path]::PathSeparator)$env:PATH"
         try { & $run $Arguments } finally { $env:PATH = $kept }
     }
+    # The FAILED line of a body with these counts, and none of the other problems each run reads, as
+    # a pattern; $Last is what the line says after them, up to its last period.
+    $failedLine = {
+        param([int] $Off, [int] $Closing, [int] $Headings, [string] $Last = '')
+        "(?m)^FAILED - pr-body-check: $Off word\(s\) of the body name a commit that is not on origin/main, $Closing closing keyword\(s\) stand outside a Closes #N line, 0 format character\(s\), " +
+        "$Headings problem\(s\) with the pr template's three headings,$(if (-not $Last) { ' and' }) 0 marker\(s\) of the pr template missing$Last\.\r?$"
+    }
     # gh 2.105.0's block as #511's triage comment quotes it: only its first line opens hint:.
     $hint = @('hint: if you need to wait for the checks of this pull request to finish before continuing, use this instead of polling:',
         '    gh event listen --resource https://github.com/octo/repo/pull/12 --event com.github.pull_request.check_suite.status.changed.v1',
@@ -1029,6 +1036,32 @@ function Invoke-SelfTest {
             $runs.Code -eq 0 -and $runs.Text -match '1 cited run\(s\) of the check workflow, each on the head' -and
                 $open.Code -eq 1 -and $open.Text -match '(?m)^pr-body-check: this body closes #7, which the open pull request #12 closes too\.' -and
                 ($runs.Text + $open.Text) -notmatch 'ConvertFrom-Json|Conversion from JSON' } }
+        @{ Name = 'a body whose one problem is a commit not on main exits 1, its FAILED line counting that alone (#500)'; Test = {
+            $file = Join-Path $temp 'gate-off.md'
+            Set-Content -LiteralPath $file -Value "## Summary`n`nMade in ``$($onBranch.Substring(0, 7))``.`n`n$marked"
+            $r = & $run @($file)
+            Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ')
+            $r.Code -eq 1 -and $r.Text -match (& $failedLine 1 0 0) } }
+        @{ Name = 'a body whose one problem is a closing keyword outside a Closes #N line exits 1, its FAILED line counting that alone (#500)'; Test = {
+            $file = Join-Path $temp 'gate-closing.md'
+            Set-Content -LiteralPath $file -Value "## Summary`n`nIt fixes #4 in passing.`n`n$marked"
+            $r = & $run @($file)
+            Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ')
+            $r.Code -eq 1 -and $r.Text -match (& $failedLine 0 1 0) } }
+        @{ Name = 'a body whose one problem is a missing template heading exits 1, its FAILED line counting that alone (#500)'; Test = {
+            $file = Join-Path $temp 'gate-headings.md'
+            Set-Content -LiteralPath $file -Value "A change.`n`n$marked"
+            $r = & $run @($file)
+            Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ')
+            $r.Code -eq 1 -and $r.Text -match '`## Summary` is missing' -and $r.Text -match (& $failedLine 0 0 1) } }
+        @{ Name = 'with -CheckRuns, a body whose one problem is a cited run off the head exits 1, its FAILED line counting that alone (#500)'; Test = {
+            $file = Join-Path $temp 'gate-runs.md'
+            Set-Content -LiteralPath $file -Value "## Summary`n`nCI's run 111111111 passed.`n`n$marked"
+            $offHead = '{"headSha":"' + $onMain + '","workflowName":"check","jobs":[{"name":"ubuntu-latest","steps":[{"name":"' + $step + '","conclusion":"success"}]}]}'
+            $r = & $runWith (& $standIn 'gate-runs' $offHead) @($file, '-CheckRuns', '-Head', $onBranch)
+            Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ')
+            $r.Code -eq 1 -and $r.Text -match "(?m)^pr-body-check: run 111111111 ran on $onMain, not on the head" -and
+                $r.Text -match (& $failedLine 0 0 0 ', and 1 problem\(s\) with the cited runs\. 1 named no commit here and were NOT checked') } }
         @{ Name = 'with -Fragment, a fragment naming a branch commit fails naming it, and one with a closing keyword outside a Closes #N line fails naming its line, though neither carries the template (#509)'; Test = {
             $branch = Join-Path $temp 'fragment-branch.md'
             Set-Content -LiteralPath $branch -Value "The reviewer read ``$($onBranch.Substring(0, 7))``."
