@@ -569,12 +569,13 @@ if ($SelfTest) {
         & $check 'a form whose outputs differ gets <form>.diff, a unified diff of the old output against the new' (
             $aboveDiff -cmatch '\Adiff --git a/above\.old\.txt b/above\.new\.txt\nindex \S+ 100644\n--- a/above\.old\.txt\n\+\+\+ b/above\.new\.txt\n@@ -1,2 \+1,2 @@\n-one\n\+two\n last\z') $aboveDiff
         # `where` prints its clone's path, which differs between the pins, and nothing else that
-        # does. headmsg is left out: its emoji is printed in the console's code page, which another
-        # process of that console, as a self-test check.ps1 runs beside this one, can change between
-        # the pins.
+        # does. headmsg may differ or not: its emoji is printed in the console's code page, which
+        # another process of that console, as a self-test check.ps1 runs beside this one, can change
+        # between the pins. Its file is there exactly when its row says it differs.
+        $headDiffers = $md -match '(?m)^\| headmsg \| \S+ \| \S+ \| differs'
         $diffs = @(Get-ChildItem -LiteralPath $outDir -Filter '*.diff' | ForEach-Object Name | Where-Object { $_ -ne 'headmsg.diff' } | Sort-Object) -join ' '
         & $check "a form whose outputs are the same, or differ only in the clone's path, reads same and gets no .diff file" (
-            $diffs -ceq 'above.diff last.diff where-differs.diff' -and $md -match '(?m)^\| where \| 0 \| 3 \| same \|' -and
+            $diffs -ceq 'above.diff last.diff where-differs.diff' -and $headDiffers -eq (Test-Path -LiteralPath (Join-Path $outDir 'headmsg.diff')) -and $md -match '(?m)^\| where \| 0 \| 3 \| same \|' -and
             (& $read 'where.old.txt') -match 'clone-old' -and (& $read 'where.new.txt') -match 'clone-new') "$diffs | $md"
         $whereDiff = (& $read 'where-differs.diff') -replace '\r'
         & $check "a .diff reads both outputs with <clone> for the clone's path, so a line that differs only in it is context" (
