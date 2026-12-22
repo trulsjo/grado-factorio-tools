@@ -31,8 +31,8 @@
     - <form>.diff, for a form whose outputs differ and for no other: a unified diff of its old
       output against its new one, read with <clone> in place of each clone's own path, as table.md
       compares them, so it holds the lines that made the row differ. `git diff --no-index` makes
-      it, run with no git configuration of the user's, the machine's or a repository's. It is empty
-      where only line ends differ and a git attributes file has git read those as no difference.
+      it, run with no git configuration or attributes of the user's, the machine's or a
+      repository's.
     - breaking.txt: the breaking commits of the move, those -Old..-New brings in and those a pin
       moved back drops, marked dropped, for the pull request's Merge Danger; "none" where there is
       none. The rule and the text are breaking-lib.ps1's (grado-factorio-tools#255), which its
@@ -212,8 +212,10 @@ function Get-LastLine {
 }
 
 # <form>.diff, in $Out, for the form $Name: a unified diff of $Old against $New, the two outputs
-# with <clone> in place of each clone's path. git is run with no configuration of the user's, the
-# machine's or a repository's, and none from the environment; --text diffs a NUL as text.
+# with <clone> in place of each clone's path. git is run with no configuration or attributes of
+# the user's, the machine's or a repository's, and none from the environment; --text diffs a NUL
+# as text. An empty configuration leaves git its default attributes file, in the user's own
+# folder, so an empty one is named.
 function Write-FormDiff {
     param([string] $Out, [string] $Name, [string] $Old, [string] $New)
     $made = Join-Path $Out 'diffed'
@@ -221,7 +223,7 @@ function Write-FormDiff {
     $none = Join-Path $made 'none.gitconfig'
     # PowerShell hands .NET a plain $null as '', and git runs an empty GIT_EXTERNAL_DIFF.
     $unset = [NullString]::Value
-    $settings = @{ GIT_CONFIG_GLOBAL = $none; GIT_CONFIG_SYSTEM = $none; GIT_CONFIG_PARAMETERS = $unset; GIT_CONFIG_COUNT = $unset; GIT_EXTERNAL_DIFF = $unset; GIT_DIFF_OPTS = $unset }
+    $settings = @{ GIT_CONFIG_GLOBAL = $none; GIT_CONFIG_SYSTEM = $none; GIT_CONFIG_PARAMETERS = $unset; GIT_CONFIG_COUNT = $unset; GIT_ATTR_NOSYSTEM = '1'; GIT_EXTERNAL_DIFF = $unset; GIT_DIFF_OPTS = $unset }
     $was = @{}
     foreach ($k in $settings.Keys) { $was[$k] = [Environment]::GetEnvironmentVariable($k) }
     try {
@@ -229,7 +231,7 @@ function Write-FormDiff {
         [IO.File]::WriteAllText((Join-Path $made "$Name.old.txt"), $Old)
         [IO.File]::WriteAllText((Join-Path $made "$Name.new.txt"), $New)
         foreach ($k in $settings.Keys) { [Environment]::SetEnvironmentVariable($k, $settings[$k]) }
-        $said = & git -C $made --git-dir=no-repository diff --no-index --text "--output=$(Join-Path $Out "$Name.diff")" -- "$Name.old.txt" "$Name.new.txt" 2>&1
+        $said = & git -C $made -c "core.attributesFile=$none" --git-dir=no-repository diff --no-index --text "--output=$(Join-Path $Out "$Name.diff")" -- "$Name.old.txt" "$Name.new.txt" 2>&1
         # 1 is git's answer for files that differ.
         if ($LASTEXITCODE -gt 1) { throw "diffing the outputs of $Name failed: $($said -join ' ')" }
     }
@@ -604,6 +606,9 @@ if ($SelfTest) {
         $inRepo = Join-Path $temp 'diff-repo'
         git init --quiet $inRepo
         Add-Content -LiteralPath (Join-Path $inRepo '.git/config') -Value $settings
+        # git's default attributes file, read where no configuration names another.
+        $xdg = Join-Path $temp 'xdg'
+        & $write (Join-Path $xdg 'git/attributes') '*.txt text'
         $plainOut = Join-Path $temp 'diff-plain'; New-Item -ItemType Directory -Path $plainOut | Out-Null
         $given = [ordered]@{
             GIT_CONFIG_GLOBAL     = $config
@@ -612,6 +617,7 @@ if ($SelfTest) {
             GIT_CONFIG_COUNT      = '1'
             GIT_EXTERNAL_DIFF     = 'echo external-driver'
             GIT_DIFF_OPTS         = '--unified=0'
+            XDG_CONFIG_HOME       = $xdg
             'a repository'        = $inRepo
         }
         $env:GIT_CONFIG_KEY_0 = 'diff.noprefix'; $env:GIT_CONFIG_VALUE_0 = 'true'
@@ -634,7 +640,7 @@ if ($SelfTest) {
             if (-not $inside -and $after -cne $given[$k]) { "$k was not put back: $after" }
         }
         Remove-Item Env:GIT_CONFIG_KEY_0, Env:GIT_CONFIG_VALUE_0
-        & $check "no git setting changes the .diff, from the user's configuration, the machine's, the environment's or a repository's that -Out is in, and each variable is put back" (-not $changed) ($changed -join "`n")
+        & $check "no git setting changes the .diff, from the user's configuration or attributes file, the machine's configuration, the environment's or a repository's that -Out is in, and each variable is put back" (-not $changed) ($changed -join "`n")
         $binary = try {
             Write-FormDiff -Out $plainOut -Name 'binary' -Old "one`0`n" -New "two`n"
             [IO.File]::ReadAllText((Join-Path $plainOut 'binary.diff'))
