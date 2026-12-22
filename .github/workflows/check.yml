@@ -75,8 +75,8 @@ jobs:
 
       # The words GLOSSARY.md avoids, in the Markdown lines a pull request adds
       # (grado-factorio-tools#348). Three dots: two would judge a branch behind main on what main
-      # changed since. The words left, ruled on #348, are in glossary-left.txt, which check.ps1
-      # reads too (#443), so the pre-push hook refuses what this step would. This step stays, so
+      # changed since. The words left, ruled on #348 and #497, are in glossary-left.txt, which
+      # check.ps1 reads too (#443), so the pre-push hook refuses what this step would. It stays, so
       # CI's log shows the check on its own line.
       - name: Check the added Markdown lines against the glossary
         if: github.event_name == 'pull_request'
