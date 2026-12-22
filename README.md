@@ -744,9 +744,10 @@ template's headings, markers and Summary, saying so (#509).
 
 CI runs it, with `-CiteSiblings`, `-RequireSummaryVisual`, `-CheckRuns`, `-CheckClosing` and
 `-MaxLineLength 100`, on
-the body of every pull request here, and again when the body is edited. A word that names no
-commit in the clone, such as a commit of a sibling, is said to be unchecked and passes. What else
-it cannot see is in its header. `-SelfTest` proves it can fail.
+the body of every pull request here, and again when the body is edited, in a workflow of its own,
+`body.yml`, so that an edit does not run the self-tests again (#627). A word that names no
+commit in the clone, such as one of another repository, is said to be unchecked and passes. What
+else it cannot see is in its header. `-SelfTest` proves it can fail.
 
 ## Rewriting a body's check.ps1 evidence item
 
@@ -1128,7 +1129,8 @@ scripts/     PowerShell entry points, one job each, and the libraries they
              a Bash command that hangs, one a git command that discards
              uncommitted work, one a reset onto another line than HEAD's, and
              one a shell write to a settings file
-.github/     the workflow that runs scripts/check.ps1 on pull requests and main
+.github/     two workflows: check.yml runs scripts/check.ps1 on pull requests and main, and
+             body.yml checks a pull request's title and body, again when either is edited
 docs/        the commit convention, the ADRs, the notes agents read, the
              extraction record — what moved, from where, and why — and
              measurements.md, the runs behind the rules the scripts state

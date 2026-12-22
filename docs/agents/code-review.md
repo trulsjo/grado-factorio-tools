@@ -17,7 +17,8 @@ values and its own steps. The evidence is in [code-review-evidence.md](code-revi
   script or a command does, prints, refuses or exits with.
 - **Second pass: `on request`**, the [panel](review-panel.md), when Truls asks.
 - **Trigger page:** this page. **Brief template:** [review-brief.md](review-brief.md).
-  **Reviewer's copy:** a clone. **Raw output:** none. **Merge workflow:** `check.yml`.
+  **Reviewer's copy:** a clone. **Raw output:** none. **Merge workflow:** `check.yml`
+  and `body.yml`.
 - **Two lanes.** A bug scan; and a prose lane applying the **further reading**,
   [code-review-prose.md](code-review-prose.md), which the bug scan does not load. The prose
   lane takes in the `/code-review` plugin's `CLAUDE.md` and code-comment lanes.
