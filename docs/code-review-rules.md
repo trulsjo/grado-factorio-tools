@@ -1,7 +1,8 @@
 # Code review rules
 
 **This page holds the review rules the repositories that link to it share**: what the threshold
-does, and the prose checks every review makes. How and when a review runs is on
+does, the prose checks every review makes, and the states of git a reviewer tries on a script or a
+recipe that calls it. How and when a review runs is on
 [`docs/code-review-procedure.md`](code-review-procedure.md), not on this page.
 Each repository's `docs/agents/code-review.md` links this page and names its threshold.
 
@@ -23,7 +24,9 @@ its trigger widened to a change that writes or rewrites a stub by
 and the question of whether a cited check could have failed at
 [#370](https://github.com/trulsjo/grado-factorio-tools/issues/370#issuecomment-6704506905). The
 rule on a guard deleted as dead was ruled by Truls's filing of
-[#401](https://github.com/trulsjo/grado-factorio-tools/issues/401) on 2026-11-08.
+[#401](https://github.com/trulsjo/grado-factorio-tools/issues/401) on 2026-11-08. *A script or a
+recipe that calls git* was ruled by Truls at the triage of
+[#630](https://github.com/trulsjo/grado-factorio-tools/issues/630) on 2026-12-22.
 
 ## The threshold sorts the comment, not the report
 
@@ -95,3 +98,27 @@ keeps its own prose checks beside its link to this page; these are shared.
   ([its comment](https://github.com/trulsjo/grado-factorio-tools/pull/395#issuecomment-6725858356)),
   the session first meant to delete four guards of `strict-list-check.ps1` on their passing
   reverts alone, until a side agent raised it.
+
+## A script or a recipe that calls git
+
+**Where the change adds or alters a script that calls git, or a recipe on a page that does, the
+reviewer runs it against each input below**, or says why one does not apply. This is the reviewer's
+work, and not asked of the session that wrote the change. Each run is on repositories made for it in
+a scratch folder, never in a checkout someone works in. Of the review panel's 60 findings on
+trulsjo/grado-factorio-tools's PRs #617 to #624, 11 came from a script or a recipe tried only on a
+healthy repository with plain settings (#630's count); each input names the findings that showed it,
+by pull request and by letter in its combined review comment.
+
+- **The user's own git settings**, as an attributes file or `submodule.recurse` (#617 A, #623 E).
+- **Git's environment variables**, as `GIT_ATTR_SOURCE` (#617 C).
+- **A git that crashes or fails**: its exit code must not read as an ordinary answer (#617 B,
+  #623 D).
+- **A step that fails**: nothing after it may run (#622 A).
+- **A folder inside another repository, a bare repository, and a clone with a broken `.git`** (#623
+  A, K and M).
+- **A tag that has the branch's name, and no such branch** (#623 B).
+- **A file git cannot parse**, as a broken `.gitmodules` (#623 C).
+
+The report names each input run, with what it gave, and each that does not apply, with why. What is
+found is graded as the repository grades any finding, so a case no one is likely to meet can be
+left, with the reason.
