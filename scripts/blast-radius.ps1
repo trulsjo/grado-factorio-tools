@@ -36,8 +36,8 @@
 
     WHAT FAILS, exit 1. No script given and none changed since -Base; a named one that is not there;
     a -Base git cannot compare; a -Siblings that is no folder, or holds no consumer. Nothing is read
-    then. A consumer whose fetch or grep fails, as one whose origin has no branch main, is named,
-    and the others are still read and listed.
+    then. A folder whose .gitmodules git cannot read, or a consumer whose fetch or grep fails, as
+    one whose origin has no branch main, is named, and the others are still read and listed.
 
     WHAT IT CANNOT SEE. A script run through the second kind of line, which names none: each such
     line is read by hand for the scripts it reaches. A script named by a variable after the path, as
@@ -118,15 +118,26 @@ function Get-ChangedScript {
     @($names | Select-Object -Unique)
 }
 
-# The folders straight under $Siblings that hold a consumer's clone. Throws where there is none. In
-# a folder that is not the top of a checkout, git would fetch into the repository around it.
+# The path of each submodule $Folder's .gitmodules holds, as Read-Git gives it.
+function Read-Submodule {
+    param([Parameter(Mandatory)] [string] $Folder)
+    Read-Git $Folder @('config', '-f', '.gitmodules', '--get-regexp', '^submodule\..*\.path$')
+}
+
+# The folders straight under $Siblings that hold a consumer's clone, or a checkout whose .gitmodules
+# git cannot read, which Get-ConsumerItem then says. Throws where there is none. In a folder that is
+# not the top of a checkout, git would fetch into the repository around it.
 function Get-Consumer {
     param([Parameter(Mandatory)] [string] $Siblings)
     if (-not (Test-Path -LiteralPath $Siblings -PathType Container)) { throw "-Siblings $Siblings is no folder" }
     $found = @(Get-ChildItem -LiteralPath $Siblings -Directory | Where-Object {
             $top = Read-Git $_.FullName @('rev-parse', '--show-prefix')
             $top.Code -eq 0 -and -not "$($top.Out)" -and
-            (Read-Git $_.FullName @('config', '-f', '.gitmodules', '--get-regexp', '^submodule\..*\.path$')).Out -match " $SUBMODULE$" } |
+            $(
+                $paths = Read-Submodule $_.FullName
+                # 1 is git's answer for no such setting, and for no such file.
+                $paths.Code -notin 0, 1 -or $paths.Out -match " $SUBMODULE$"
+            ) } |
             Sort-Object Name | ForEach-Object FullName)
     if (-not $found) { throw "-Siblings $Siblings holds no folder with a submodule at $SUBMODULE" }
     $found
@@ -147,6 +158,8 @@ function Find-Line {
 # The list items of the consumer in $Folder. Throws where it could not be read.
 function Get-ConsumerItem {
     param([Parameter(Mandatory)] [string] $Folder, [Parameter(Mandatory)] [string[]] $Names, [Parameter(Mandatory)] [string] $Date)
+    $paths = Read-Submodule $Folder
+    if ($paths.Code) { throw "its .gitmodules could not be read: $($paths.Err)" }
     $fetch = Read-Git $Folder @('fetch', '--quiet', 'origin', 'refs/heads/main')
     if ($fetch.Code) { throw "its fetch failed: $($fetch.Err)" }
     # The fetch's own answer: origin/main may be one an earlier fetch left.
@@ -333,6 +346,17 @@ function Invoke-SelfTest {
         & $check 'a consumer whose fetch fails exits 1, naming it, and the others are listed' (
             $r.Code -eq 1 -and $text -match "(?m)^blast-radius: $([regex]::Escape($cut)) was not read, as its fetch failed: .*not-there" -and
             $text -match '(?m)^  `use\.md:1` names `a\.ps1`\.$' -and $r.Lines[-1] -ceq "FAILED - blast-radius: 1 of 2 consumer(s) under $some, for a.ps1, could not be read.") $text
+
+        $odd = Join-Path $temp 'odd'
+        New-Item -ItemType Directory -Path $odd -Force | Out-Null
+        $null = & $consumer $odd 'odd-one' 'odd-one' @{ '.gitmodules' = $modules }
+        $null = & $consumer $odd 'plain-one' 'plain-one' @{ '.gitmodules' = $modules; 'use.md' = "vendor/grado-factorio-tools/scripts/a.ps1`n" }
+        & $write (Join-Path $odd 'odd-one/.gitmodules') "[submodule `"tools`"`n`tpath = $SUBMODULE`n"
+        $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $odd
+        $text = $r.Lines -join "`n"
+        & $check 'a folder whose .gitmodules git cannot read exits 1, naming it, and the others are listed' (
+            $r.Code -eq 1 -and $text -match 'odd-one was not read, as its \.gitmodules could not be read: .*bad config' -and
+            $text -match '(?m)^  `use\.md:1` names `a\.ps1`\.$' -and $r.Lines[-1] -match '^FAILED - blast-radius: 1 of 2 consumer') $text
 
         $noMain = Join-Path $temp 'no-main'
         New-Item -ItemType Directory -Path $noMain -Force | Out-Null
