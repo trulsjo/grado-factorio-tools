@@ -15,10 +15,10 @@
 
     WHERE IT RUNS. From any directory, but the copy run must be the one in the sibling's
     vendor/grado-factorio-tools/scripts/, with the submodule checked out at the new pin: the sibling
-    is the repository that submodule sits in, and a copy in no submodule is refused, naming it. A
-    relative -Out is read from the directory pwsh starts in. Both pins must be commits of the
-    submodule's repository, from which both copies are made with `git archive`; where either is not,
-    it refuses, naming the commit.
+    is the repository that submodule sits in. A relative -Out is read from the directory pwsh starts
+    in. Both pins must be commits of the submodule's repository, from which both copies are made
+    with `git archive`; where either is not, it refuses, naming the commit. Then a copy in no
+    submodule is refused, naming it: a loose copy with a pin missing is told of the pin alone.
 
     WHAT IT DOES, in -Out, which must be empty or not there:
     - ls-remote.txt: `git ls-remote <origin> refs/heads/main`, origin being the sibling's.
