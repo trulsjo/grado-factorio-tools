@@ -986,10 +986,11 @@ It clones the sibling twice at GitHub's `main`, one clone per pin, each with tha
 absolute one from that path, as the sibling's working tree, so a form the pin ticket's branch adds
 is run too (#464); it runs in the clones of `main`, so a `sibling` form whose script only the
 branch adds fails at both pins. `-Out`, empty or new, gets each form's output and
-exit code at both pins, `ls-remote.txt`, `breaking.txt` with the move's breaking commits by the
-rule in `scripts/breaking-lib.ps1` (#255), and `table.md`, which names the forms file read and
-where from, compares the two runs of each form and lists each place the sibling names a script here
-that no form runs. It reports and does not judge: exit 0 whatever the forms did, exit 1 only when it
+exit code at both pins, `<form>.diff` for each form whose outputs differ (#494), `ls-remote.txt`,
+`breaking.txt` with the move's breaking commits by the rule in `scripts/breaking-lib.ps1` (#255),
+and `table.md`, which names the forms file read and where from, compares the two runs of each form,
+naming the `.diff` of one that differs, and lists each place the consumer names a script here that
+no form runs. It reports and does not judge: exit 0 whatever the forms did, exit 1 only when it
 could not measure. The forms file's shape and its four placeholders are in the header.
 
 `-Ref <commit-ish>` makes a branch measurement (#476): both clones at that commit of the sibling's

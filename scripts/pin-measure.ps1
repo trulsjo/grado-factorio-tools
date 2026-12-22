@@ -28,6 +28,11 @@
     - <form>.old.txt, <form>.old.exit, <form>.new.txt and <form>.new.exit for every form: its
       output, stdout and stderr together, and its exit code, run with pwsh -NoProfile -File in
       its clone's root.
+    - <form>.diff, for a form whose outputs differ and for no other: a unified diff of its old
+      output against its new one, read with <clone> in place of each clone's own path, as table.md
+      compares them, so it holds the lines that made the row differ. `git diff --no-index` makes
+      it, run with no git configuration of the user's, the machine's or a repository's. It is empty
+      where only line ends differ and a git attributes file has git read those as no difference.
     - breaking.txt: the breaking commits of the move, those -Old..-New brings in and those a pin
       moved back drops, marked dropped, for the pull request's Merge Danger; "none" where there is
       none. The rule and the text are breaking-lib.ps1's (grado-factorio-tools#255), which its
@@ -35,16 +40,17 @@
     - table.md: a line naming the forms file read and where from, with -Ref the lines A BRANCH
       MEASUREMENT names under it, then a Markdown table of each
       form, its old and new exit, whether the outputs are the same, and each pin's last non-empty
-      output line; a form whose outputs differ while those lines are the same reads "differs above
-      the last line". Outputs are compared with each clone's own path written as <clone>, so a path
-      that only names the clone is no difference. Under the table, each
+      output line; a form whose outputs differ reads "differs", or "differs above the last line"
+      where those lines are the same, and then names its .diff file. Outputs are compared with each
+      clone's own path written as <clone>, so a path that only names the clone is no difference.
+      Under the table, each
       `git grep -n vendor/grado-factorio-tools/scripts` hit in the sibling that no form runs,
       matched by script name: a hit is run when every script of this repository it names is a form's
       tools script, wherever the hit sits (#247's brief).
 
     It reports and does not judge: a form that differs, or fails at both pins, is evidence for the
     pull request, and the run still exits 0. It exits 1 only when it cannot measure: a pin missing,
-    a forms file it cannot read, a clone, fetch or archive that fails, gh or the remote out of
+    a forms file it cannot read, a clone, fetch, archive or diff that fails, gh or the remote out of
     reach, or, for a {prbody} form, an origin that names no github.com/<owner>/<repository>. It
     fetches, lists the remote and reads pull requests with gh; nothing downloaded is run but the
     sibling's own scripts, at origin's main, as its forms file lists them; that file is read at
@@ -125,20 +131,20 @@
     commit, a `!` with no footer, a BREAKING-CHANGE footer and a BREAKING CHANGE footer with a
     trailer in its paragraph, and a sibling holding a forms file, whose origin is a local path, and
     measure the move with pull request bodies read from a stub. Check each form's output and exit at
-    both pins, each placeholder, breaking.txt and breaking-lib.ps1's rule, forward, back and over an
-    empty range, table.md's rows, a "differs above the last line" row among them, a sibling
+    both pins, each placeholder, the .diff of each form that differs and of no other, whatever git
+    is configured to, breaking.txt and breaking-lib.ps1's rule, forward, back and over
+    an empty range, table.md's rows, a "differs above the last line" row among them, a sibling
     reference no form runs being listed, by script name, and that a write into one clone does not
     show in the other's run. Check the forms file table.md names, and that an absolute -Forms
     outside the clone is what is run, or, naming no file, fails naming it. Check that without -Ref
     ls-remote.txt is origin's main and table.md has no branch measurement line; that with -Ref
-    naming a local branch, both clones are at its commit with origin/main at origin's, a script
-    only it adds is run, and table.md names the -Ref and the files uncommitted or untracked; and
-    that a -Ref naming no commit fails with -Out not written. Then run this script
-    itself: copied into the tools repository, with a pin that is not there, it exits 1, naming it;
-    copied into a sibling that holds the tools repository as its submodule, with forms that differ
-    and none that reads gh, it exits 0, and with a -Ref naming no commit or an empty one, 1. Needs
-    git, and no
-    game and no network.
+    naming a local branch, both clones are at its commit with origin/main at origin's, a script only
+    it adds is run, and table.md names the -Ref and the files uncommitted or untracked; and that a
+    -Ref naming no commit fails with -Out not written. Then run this script itself: copied into the
+    tools repository, with a pin that is not there, it exits 1, naming it; copied into a sibling
+    that holds the tools repository as its submodule, with forms that differ and none that reads gh,
+    it exits 0, and with a -Ref naming no commit or an empty one, 1. Needs git, and no game and no
+    network.
 
 .EXAMPLE
     From the sibling's root, with the submodule at the new pin:
@@ -203,6 +209,34 @@ function Get-LastLine {
     param([string] $Text)
     $last = @($Text -split '\r?\n' | Where-Object { $_.Trim() }) | Select-Object -Last 1
     "$last".Trim() -replace '\|', '\|'
+}
+
+# <form>.diff, in $Out, for the form $Name: a unified diff of $Old against $New, the two outputs
+# with <clone> in place of each clone's path. git is run with no configuration of the user's, the
+# machine's or a repository's, and none from the environment; --text diffs a NUL as text.
+function Write-FormDiff {
+    param([string] $Out, [string] $Name, [string] $Old, [string] $New)
+    $made = Join-Path $Out 'diffed'
+    New-Item -ItemType Directory -Path $made | Out-Null
+    $none = Join-Path $made 'none.gitconfig'
+    # PowerShell hands .NET a plain $null as '', and git runs an empty GIT_EXTERNAL_DIFF.
+    $unset = [NullString]::Value
+    $settings = @{ GIT_CONFIG_GLOBAL = $none; GIT_CONFIG_SYSTEM = $none; GIT_CONFIG_PARAMETERS = $unset; GIT_CONFIG_COUNT = $unset; GIT_EXTERNAL_DIFF = $unset; GIT_DIFF_OPTS = $unset }
+    $was = @{}
+    foreach ($k in $settings.Keys) { $was[$k] = [Environment]::GetEnvironmentVariable($k) }
+    try {
+        [IO.File]::WriteAllText($none, '')
+        [IO.File]::WriteAllText((Join-Path $made "$Name.old.txt"), $Old)
+        [IO.File]::WriteAllText((Join-Path $made "$Name.new.txt"), $New)
+        foreach ($k in $settings.Keys) { [Environment]::SetEnvironmentVariable($k, $settings[$k]) }
+        $said = & git -C $made --git-dir=no-repository diff --no-index --text "--output=$(Join-Path $Out "$Name.diff")" -- "$Name.old.txt" "$Name.new.txt" 2>&1
+        # 1 is git's answer for files that differ.
+        if ($LASTEXITCODE -gt 1) { throw "diffing the outputs of $Name failed: $($said -join ' ')" }
+    }
+    finally {
+        foreach ($k in $was.Keys) { [Environment]::SetEnvironmentVariable($k, $was[$k] ?? $unset) }
+        Remove-Item -LiteralPath $made -Recurse -Force
+    }
 }
 
 # The owner/repository gh reads pull requests from, out of the sibling's $Origin: a URL, or a
@@ -363,6 +397,10 @@ function Invoke-PinMeasure {
         $o = $results[$name]['old']; $n = $results[$name]['new']
         $oldLast = Get-LastLine $o.Said; $newLast = Get-LastLine $n.Said
         $verdict = if ($o.Same -ceq $n.Same) { 'same' } elseif ((Get-LastLine $o.Same) -ceq (Get-LastLine $n.Same)) { 'differs above the last line' } else { 'differs' }
+        if ($verdict -cne 'same') {
+            Write-FormDiff -Out $Out -Name $name -Old $o.Same -New $n.Same
+            $verdict += ", ``$name.diff``"
+        }
         $table.Add("| $name | $($o.Code) | $($n.Code) | $verdict | $oldLast | $newLast |")
     }
     $hits = @(git -C $clones['old'] grep -n vendor/grado-factorio-tools/scripts HEAD -- 2>$null | ForEach-Object { $_ -replace '^HEAD:', '' })
@@ -403,7 +441,8 @@ if ($SelfTest) {
             param([string] $above, [string] $last)
             'param($Mode, $Value)', 'switch ($Mode) {', "  'same' { 'same' }", "  'above' { '$above'; 'last' }", "  'last' { '$last' }",
             "  'stdin' { 'stdin: ' + [Console]::In.ReadToEnd() }", "  'headmsg' { 'head: ' + (Get-Content -LiteralPath `$Value -Raw).Trim() }",
-            "  'prbody' { 'arg: ' + `$Value + '; env: ' + `$env:PR_BODY }", "  'tools' { 'tools has t.ps1: ' + (Test-Path (Join-Path `$Value 't.ps1')) }", '}', "exit $(if ($last -eq 'v2') { 3 } else { 0 })"
+            "  'prbody' { 'arg: ' + `$Value + '; env: ' + `$env:PR_BODY }", "  'tools' { 'tools has t.ps1: ' + (Test-Path (Join-Path `$Value 't.ps1')) }",
+            "  'where' { 'in ' + (Get-Location).Path }", "  'where-differs' { 'in ' + (Get-Location).Path; '$last' }", '}', "exit $(if ($last -eq 'v2') { 3 } else { 0 })"
         }
         & $write (Join-Path $toolsRepo 'scripts/t.ps1') (& $tool 'one' 'v1')
         $oldPin = & $commit $toolsRepo '✨ feat: one'
@@ -432,6 +471,8 @@ if ($SelfTest) {
             "  @{ Name = 'headmsg'; From = 'tools'; Script = 't.ps1'; Args = @('headmsg', '{headmsg}') }",
             "  @{ Name = 'prbody'; From = 'tools'; Script = 't.ps1'; Args = @('prbody', 'body={prbody:last-merged:2}') }",
             "  @{ Name = 'tools'; From = 'tools'; Script = 't.ps1'; Args = @('tools', '{tools}') }",
+            "  @{ Name = 'where'; From = 'tools'; Script = 't.ps1'; Args = @('where') }",
+            "  @{ Name = 'where-differs'; From = 'tools'; Script = 't.ps1'; Args = @('where-differs') }",
             "  @{ Name = 'writes'; From = 'sibling'; Script = 'scripts/w2.ps1'; Args = @() }",
             "  @{ Name = 'marker'; From = 'sibling'; Script = 'scripts/w.ps1'; Args = @() }",
             ') }')
@@ -464,7 +505,7 @@ if ($SelfTest) {
             @($slugs | Where-Object { $_ -ceq 'trulsjo/grado-factorio-modpack' }).Count -eq 4 -and
             $refused -match '^the sibling''s origin, C:\\src\\elsewhere\\grado-factorio-modpack\.git, names no github\.com repository') "$($slugs -join ', ') | $refused"
         $read = { param($name) $p = Join-Path $outDir $name; if (Test-Path -LiteralPath $p) { (Get-Content -LiteralPath $p -Raw).Trim() } else { "<no $name>" } }
-        $names = 'same', 'above', 'last', 'stdin', 'headmsg', 'prbody-pr8', 'prbody-pr7', 'tools', 'writes', 'marker'
+        $names = 'same', 'above', 'last', 'stdin', 'headmsg', 'prbody-pr8', 'prbody-pr7', 'tools', 'where', 'where-differs', 'writes', 'marker'
         $missing = @(foreach ($f in $names) { foreach ($pin in 'old', 'new') { foreach ($ext in 'txt', 'exit') { if (-not (Test-Path -LiteralPath (Join-Path $outDir "$f.$pin.$ext"))) { "$f.$pin.$ext" } } } })
         & $check "each form's output and exit kept at both pins" (-not $missing) "missing: $missing"
         & $check 'the exits are kept as each pin gave them' ((& $read 'last.old.exit') -eq '0' -and (& $read 'last.new.exit') -eq '3' -and (& $read 'last.new.txt') -eq 'v2') "$(& $read 'last.old.exit') $(& $read 'last.new.exit') $(& $read 'last.new.txt')"
@@ -512,11 +553,31 @@ if ($SelfTest) {
         & $check "a range git cannot read throws, naming it with git's message, and the console's encoding is left as it was" (
             $threw -match 'could not read the range 0123456789abcdef\.\..*fatal' -and $page -eq 1200) "$threw $page"
         $md = & $read 'table.md'
-        & $check "table.md's rows: same, differs above the last line, differs" (
+        & $check "table.md's rows: same, differs above the last line, differs, each that differs naming its .diff file" (
             $md -match '(?m)^\| same \| 0 \| 3 \| same \| same \| same \|\r?$' -and
-            $md -match '(?m)^\| above \| 0 \| 3 \| differs above the last line \| last \| last \|\r?$' -and
-            $md -match '(?m)^\| last \| 0 \| 3 \| differs \| v1 \| v2 \|\r?$' -and
+            $md -match '(?m)^\| above \| 0 \| 3 \| differs above the last line, `above\.diff` \| last \| last \|\r?$' -and
+            $md -match '(?m)^\| last \| 0 \| 3 \| differs, `last\.diff` \| v1 \| v2 \|\r?$' -and
             $md -match '(?m)^\| tools \| 0 \| 3 \| same \|') $md
+        # The old line removed and the new one added, the line common to both as context alone.
+        $aboveDiff = (& $read 'above.diff') -replace '\r'
+        & $check 'a form whose outputs differ gets <form>.diff, a unified diff of the old output against the new' (
+            $aboveDiff -cmatch '\Adiff --git a/above\.old\.txt b/above\.new\.txt\nindex \S+ 100644\n--- a/above\.old\.txt\n\+\+\+ b/above\.new\.txt\n@@ -1,2 \+1,2 @@\n-one\n\+two\n last\z') $aboveDiff
+        # `where` prints its clone's path, which differs between the pins, and nothing else that
+        # does. headmsg is left out: its emoji is printed in the console's code page, which another
+        # process of that console, as a self-test check.ps1 runs beside this one, can change between
+        # the pins.
+        $diffs = @(Get-ChildItem -LiteralPath $outDir -Filter '*.diff' | ForEach-Object Name | Where-Object { $_ -ne 'headmsg.diff' } | Sort-Object) -join ' '
+        & $check "a form whose outputs are the same, or differ only in the clone's path, reads same and gets no .diff file" (
+            $diffs -ceq 'above.diff last.diff where-differs.diff' -and $md -match '(?m)^\| where \| 0 \| 3 \| same \|' -and
+            (& $read 'where.old.txt') -match 'clone-old' -and (& $read 'where.new.txt') -match 'clone-new') "$diffs | $md"
+        $whereDiff = (& $read 'where-differs.diff') -replace '\r'
+        & $check "a .diff reads both outputs with <clone> for the clone's path, so a line that differs only in it is context" (
+            $whereDiff -cmatch '\n@@ -1,2 \+1,2 @@\n in <clone>\n-v1\n\+v2\z') $whereDiff
+        $left = @(Get-ChildItem -LiteralPath $outDir -Directory | ForEach-Object Name | Sort-Object) -join ' '
+        & $check 'the folder the diffs are made in is not left in -Out' ($left -ceq 'clone-new clone-old') $left
+        New-Item -ItemType Directory -Path (Join-Path $temp 'no-diff/taken.diff') -Force | Out-Null
+        $threw = try { Write-FormDiff -Out (Join-Path $temp 'no-diff') -Name 'taken' -Old "a`n" -New "b`n"; '' } catch { $_.Exception.Message }
+        & $check 'a diff git cannot make fails, naming the form' ($threw -match '^diffing the outputs of taken failed: .*fatal') $threw
         & $check 'a sibling reference to a script no form runs is listed, even inside a script a form runs; one naming only run scripts is not' (
             $md -match 'docs/use\.md:1:.*unrun\.ps1' -and $md -match 'scripts/w2\.ps1:1:.*elsewhere\.ps1' -and $md -notmatch 'docs/run\.md') $md
         # The first line, then a blank one, so the table under it is a table and not a paragraph.
@@ -533,9 +594,56 @@ if ($SelfTest) {
         & $write $wtForms "@{ Forms = @( @{ Name = 'branch-only'; From = 'tools'; Script = 't.ps1'; Args = @('last') } ) }"
         $outAbs = Join-Path $temp 'out-abs'
         $threw = try { $null = Invoke-PinMeasure -Tools $toolsRepo -Sibling $sib -Old $oldPin -New $newPin -Out $outAbs -Forms $wtForms -Bodies $stub; '' } catch { $_.Exception.Message }
+        # Each way git takes a setting, in turn, with settings that would change what the .diff
+        # holds: its colour, maker, text read, context, hunks, names, hashes and line ends.
+        $config = Join-Path $temp 'diff.gitconfig'; $attributes = Join-Path $temp 'diff.gitattributes'
+        & $write $attributes '*.txt diff=converted'
+        $settings = '[color]', 'diff = always', '[diff]', 'external = echo external-driver', 'context = 0', 'noprefix = true', 'suppressBlankEmpty = true',
+        '[diff "converted"]', 'textconv = echo converted', '[core]', "attributesFile = $($attributes.Replace('\', '/'))", 'autocrlf = true', 'abbrev = 12'
+        & $write $config $settings
+        $inRepo = Join-Path $temp 'diff-repo'
+        git init --quiet $inRepo
+        Add-Content -LiteralPath (Join-Path $inRepo '.git/config') -Value $settings
+        $plainOut = Join-Path $temp 'diff-plain'; New-Item -ItemType Directory -Path $plainOut | Out-Null
+        $given = [ordered]@{
+            GIT_CONFIG_GLOBAL     = $config
+            GIT_CONFIG_SYSTEM     = $config
+            GIT_CONFIG_PARAMETERS = "'diff.noprefix'='true'"
+            GIT_CONFIG_COUNT      = '1'
+            GIT_EXTERNAL_DIFF     = 'echo external-driver'
+            GIT_DIFF_OPTS         = '--unified=0'
+            'a repository'        = $inRepo
+        }
+        $env:GIT_CONFIG_KEY_0 = 'diff.noprefix'; $env:GIT_CONFIG_VALUE_0 = 'true'
+        $changed = foreach ($k in $given.Keys) {
+            $inside = $k -eq 'a repository'
+            $to = if ($inside) { $inRepo } else { $plainOut }
+            $kept = [Environment]::GetEnvironmentVariable($k)
+            if (-not $inside) { [Environment]::SetEnvironmentVariable($k, $given[$k]) }
+            try {
+                Write-FormDiff -Out $to -Name 'text' -Old "one`n`nkept`n" -New "two`n`nkept`n"
+                Write-FormDiff -Out $to -Name 'ends' -Old "one`r`n" -New "one`n"
+                $after = [Environment]::GetEnvironmentVariable($k)
+            }
+            catch { "${k}: $($_.Exception.Message)"; continue }
+            finally { if (-not $inside) { [Environment]::SetEnvironmentVariable($k, $kept ?? [NullString]::Value) } }
+            $made = [IO.File]::ReadAllText((Join-Path $to 'text.diff')) + [IO.File]::ReadAllText((Join-Path $to 'ends.diff'))
+            $held = $made -cmatch ('\Adiff --git a/text\.old\.txt b/text\.new\.txt\nindex [0-9a-f]{7}\.\.[0-9a-f]{7} 100644\n--- a/text\.old\.txt\n\+\+\+ b/text\.new\.txt\n@@ -1,3 \+1,3 @@\n-one\n\+two\n \n kept\n' +
+                'diff --git a/ends\.old\.txt b/ends\.new\.txt\nindex [0-9a-f]{7}\.\.[0-9a-f]{7} 100644\n--- a/ends\.old\.txt\n\+\+\+ b/ends\.new\.txt\n@@ -1 \+1 @@\n-one\r\n\+one\n\z')
+            if (-not $held) { "${k}: $made" }
+            if (-not $inside -and $after -cne $given[$k]) { "$k was not put back: $after" }
+        }
+        Remove-Item Env:GIT_CONFIG_KEY_0, Env:GIT_CONFIG_VALUE_0
+        & $check "no git setting changes the .diff, from the user's configuration, the machine's, the environment's or a repository's that -Out is in, and each variable is put back" (-not $changed) ($changed -join "`n")
+        $binary = try {
+            Write-FormDiff -Out $plainOut -Name 'binary' -Old "one`0`n" -New "two`n"
+            [IO.File]::ReadAllText((Join-Path $plainOut 'binary.diff'))
+        }
+        catch { $_.Exception.Message }
+        & $check 'an output that holds a NUL is diffed as text' ($binary -cmatch '@@ -1 \+1 @@\n-one\x00\n\+two\n\z') $binary
         $mdAbs = if (Test-Path -LiteralPath (Join-Path $outAbs 'table.md')) { Get-Content -LiteralPath (Join-Path $outAbs 'table.md') -Raw } else { "<no table.md> $threw" }
         & $check 'an absolute -Forms is read from that path: a form only it lists is run at both pins' (
-            -not $threw -and $mdAbs -match '(?m)^\| branch-only \| 0 \| 3 \| differs \| v1 \| v2 \|\r?$' -and $mdAbs -notmatch '(?m)^\| same \|') $mdAbs
+            -not $threw -and $mdAbs -match '(?m)^\| branch-only \| 0 \| 3 \| differs, `branch-only\.diff` \| v1 \| v2 \|\r?$' -and $mdAbs -notmatch '(?m)^\| same \|') $mdAbs
         $absLines = $mdAbs -split '\r?\n'
         & $check 'table.md opens with an absolute -Forms named by its path, as read from the working tree, not from a commit, then a blank line' (
             $absLines[0] -ceq "Forms read from ``$wtForms``, in the working tree, not from a commit." -and $absLines[1] -eq '') $mdAbs
@@ -547,18 +655,18 @@ if ($SelfTest) {
         $sibMainFull = "$(git -C $sib rev-parse HEAD)".Trim()
         & $check 'without -Ref, ls-remote.txt is origin''s main and table.md has no branch measurement line' (
             (& $read 'ls-remote.txt') -ceq "$sibMainFull`trefs/heads/main" -and $md -notmatch 'Branch measurement|Uncommitted') "$(& $read 'ls-remote.txt') | $md"
-        # And table.md whole, line for line, as the script wrote it before -Ref was added, for the
-        # absolute -Forms run, whose one form makes every line fixed: the forms line, the table,
-        # and the grep line at origin's main with the two hits no form runs (#476).
+        # And table.md whole, line for line, for the absolute -Forms run, whose one form makes every
+        # line fixed: the forms line, the table, its one row naming its .diff (#494), and the grep
+        # line at origin's main with the two hits no form runs (#476).
         $wholeAbs = @(
             "Forms read from ``$wtForms``, in the working tree, not from a commit.", '',
             '| form | old exit | new exit | output | old last line | new last line |', '| --- | --- | --- | --- | --- | --- |',
-            '| branch-only | 0 | 3 | differs | v1 | v2 |', '',
+            '| branch-only | 0 | 3 | differs, `branch-only.diff` | v1 | v2 |', '',
             "Sibling references no form runs (``git grep -n vendor/grado-factorio-tools/scripts`` at $sibMain):", '',
             '- `` docs/use.md:1:Run `vendor/grado-factorio-tools/scripts/t.ps1` and `vendor/grado-factorio-tools/scripts/unrun.ps1`. ``',
             '- `` scripts/w2.ps1:1:# runs vendor/grado-factorio-tools/scripts/elsewhere.ps1 ``') -join "`n"
         $gotAbs = ($mdAbs -replace '\r', '').TrimEnd("`n")
-        & $check 'without -Ref, table.md is held whole, line for line, as before -Ref was added' ($gotAbs -ceq $wholeAbs) "got:`n$gotAbs`nwanted:`n$wholeAbs"
+        & $check 'without -Ref, table.md is held whole, line for line' ($gotAbs -ceq $wholeAbs) "got:`n$gotAbs`nwanted:`n$wholeAbs"
         # A branch measurement: a local branch, not on origin's main, adds a script and the form
         # that runs it, committed; then an uncommitted edit and an untracked file, which the
         # clones lack.
@@ -639,7 +747,7 @@ if ($SelfTest) {
         $said = & pwsh -NoProfile -File $inSub -Old $oldPin -New $newPin -Out $out3 -Forms 'scripts/pin-forms-offline.psd1' 2>&1 | Out-String
         $code = $LASTEXITCODE
         $row = if (Test-Path -LiteralPath (Join-Path $out3 'table.md')) { Get-Content -LiteralPath (Join-Path $out3 'table.md') -Raw } else { '' }
-        & $check 'run from a sibling, with forms that differ: exit 0' ($code -eq 0 -and $row -match '(?m)^\| last \| 0 \| 3 \| differs \|') "$code $said"
+        & $check 'run from a sibling, with forms that differ: exit 0' ($code -eq 0 -and $row -match '(?m)^\| last \| 0 \| 3 \| differs, `last\.diff` \|') "$code $said"
         $out4 = Join-Path $temp 'out4'
         $said = & pwsh -NoProfile -File $inSub -Old $oldPin -New $newPin -Out $out4 -Ref no-such-ref 2>&1 | Out-String
         & $check 'run from a sibling with a -Ref that names no commit: exit 1, naming it, and -Out not written' (
