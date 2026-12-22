@@ -60,14 +60,15 @@ setup template's core and this repository's own parts.
   36 written.
 - **Each revert a criterion names is run at triage** (#504): the session writing the brief runs it
   with `scripts/revert-run.ps1 -List`, and the brief cites the run: `main`'s commit, each revert's
-  edit, and the line the script printed for it. A revert fails only where the case the criterion
-  names fails: one that is refused, crashes or times out does not. One that does not fail is
-  replaced in the brief by one that does, before the ticket is labelled `ready-for-agent`. Where the
-  case, or the code the revert undoes, is the ticket's to write or change, the revert cannot be run
-  at triage, and the brief says the pull request runs it. #474's brief asked that dropping the lower
-  check of a kill's time bound fail its case. The kill comes only after the whole wait, so the case
-  passed by construction, which a run on 2026-11-17 showed once PR #499 was built; settling it took
-  a second run, a question that quotes both and
+  edit, the line the script printed for it and, as that line counts the failed cases and names none,
+  the self-test's own line for the case that failed. A revert fails only where the case the
+  criterion names fails: one that is refused, crashes or times out does not. One that does not fail
+  is replaced in the brief by one that does, before the ticket is labelled `ready-for-agent`. Where
+  the case, or the code the revert undoes, is the ticket's to write or change, the revert cannot be
+  run at triage, and the brief says the pull request runs it. #474's brief asked that dropping the
+  lower check of a kill's time bound fail its case. The kill comes only after the whole wait, so the
+  case passed by construction, which a run on 2026-11-17 showed once PR #499 was built; settling it
+  took a second run, a question that quotes both and
   [Truls's ruling](https://github.com/trulsjo/grado-factorio-tools/issues/474#issuecomment-6945959923).
 - **Read an issue**:
   `gh issue view <number> --json title,body,labels,comments --jq '{title, body, labels: [.labels[].name], comments: [.comments[].body]}'`,
