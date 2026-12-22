@@ -1,0 +1,388 @@
+<#
+.SYNOPSIS
+    Lists each line of each consumer beside this repository that names a changed script, or where
+    the path of the tools' scripts/ ends, as a Markdown list for a pull request's Blast Radius. Exit
+    0 means every consumer was fetched and read, whatever was found; exit 1 names each that was not,
+    or says why none was read.
+
+.DESCRIPTION
+    WHY (grado-factorio-tools#503). docs/agents/issue-tracker.md, Blast Radius, asks a pull request
+    body to name each place a consumer uses a changed script, found by two greps, each with its
+    commit and date. Each session wrote the list by hand, and PR #223, PR #250 and PR #499 each
+    missed hits that a review then found.
+
+    WHICH SCRIPTS. Those named, by their path under scripts/, with or without that folder in front;
+    each must be tracked there at HEAD, or at origin/main, as one the branch deletes. With -Base,
+    also each file under scripts/ that HEAD changes, adds or deletes since it left <ref>, a renamed
+    one by both its names. An edit not committed is not seen.
+
+    WHICH CONSUMERS. Each folder straight under -Siblings whose .gitmodules holds a submodule at
+    vendor/grado-factorio-tools, as its checkout holds that file. No consumer is named here, and any
+    other folder is skipped, so one that is not cloned there, or is on a commit without the
+    submodule, is not read, and no line says so: the last line counts those read.
+
+    WHAT IT READS. In each, `git fetch origin main`, then at the commit that gives, documents
+    included, not at what its checkout holds:
+    - each line holding vendor/grado-factorio-tools/scripts/<script>;
+    - each line that ends in vendor/grado-factorio-tools/scripts, with at most a slash, a quote and
+      a closing parenthesis after it, as a path held to name a script apart from it does.
+
+    WHAT IT PRINTS. A list item for each such line: the consumer's repository, from its origin's
+    address, the commit, the date it was read, the line as <path>:<line>, and what is there. A
+    consumer with neither has one item saying so. Each item passes pr-body-check.ps1 -CiteSiblings,
+    and a line that is both kinds has an item for each.
+    What each hit means, and whether the change breaks it, is not said: that is the session's.
+
+    WHAT FAILS, exit 1. No script given and none changed since -Base; a named one that is not there;
+    a -Base git cannot compare; a -Siblings that is no folder, or holds no consumer. Nothing is read
+    then. A consumer whose fetch or grep fails, as one whose origin has no main, is named, and the
+    others are still read and listed.
+
+    WHAT IT CANNOT SEE. A script run through the second kind of line, which names none: each such
+    line is read by hand for the scripts it reaches. A script named by a variable after the path, as
+    vendor/grado-factorio-tools/scripts/$hook.ps1 in a loop, or a tools path followed on its line by
+    anything more, as `scripts; y`: `git grep vendor/grado-factorio-tools/scripts` there lists both.
+    A tools path built in more than one step, as
+    'vendor/grado-factorio-tools' and then 'scripts'. A script here that loads a changed one, which
+    a consumer may run: name it too. A binary file's lines. Whether a consumer's pin holds the
+    script at all.
+
+.PARAMETER Script
+    The changed scripts, comma-separated, each by its path under scripts/.
+
+.PARAMETER Base
+    A ref of this repository: also list each script changed since HEAD left it.
+
+.PARAMETER Siblings
+    The folder that holds the consumers' clones. The folder this repository is in unless given.
+
+.PARAMETER SelfTest
+    Run the cases that hold the script to what this header says, on fixture consumers in a temp
+    directory whose origins are local, naming each as it runs. Needs git, and no network.
+
+.EXAMPLE
+    pwsh -File scripts/blast-radius.ps1 -Base origin/main
+
+.EXAMPLE
+    pwsh -File scripts/blast-radius.ps1 markdown-check.ps1,markdown-lib.ps1 -Siblings C:/src/mods
+#>
+
+#Requires -Version 7
+[CmdletBinding()]
+param(
+    [Parameter(Position = 0)] [string[]] $Script = @(),
+    [string] $Base = '',
+    [string] $Siblings = (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent),
+    [switch] $SelfTest
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+# git's paths are UTF-8; read in the console's code page, a non-ASCII one would be mangled.
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+
+$SUBMODULE = 'vendor/grado-factorio-tools'
+
+# git with $Arguments in $Folder: @{ Code; Out; Err }, what it printed, and what it wrote to stderr
+# as one line.
+function Read-Git {
+    param([Parameter(Mandatory)] [string] $Folder, [Parameter(Mandatory)] [string[]] $Arguments)
+    $said = @(git -C $Folder @Arguments 2>&1)
+    $code = $LASTEXITCODE
+    @{
+        Code = $code
+        Out = @($said | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] } | ForEach-Object { "$_" })
+        Err = (@($said | Where-Object { $_ -is [Management.Automation.ErrorRecord] } | ForEach-Object { "$_".Trim() }) -join ' ').Trim()
+    }
+}
+
+# The paths under scripts/ of the changed scripts: $Named, each checked to be there, and with $Base
+# those HEAD changes since it left it. Throws where one is not there, or where there is none.
+function Get-ChangedScript {
+    param([Parameter(Mandatory)] [string] $Repo, [AllowEmptyCollection()] [string[]] $Named, [string] $Base)
+    $names = [System.Collections.Generic.List[string]]::new()
+    foreach ($n in $Named) {
+        $name = $n.Replace('\', '/') -replace '^(\./)?(scripts/)?'
+        $there = foreach ($ref in 'HEAD', 'origin/main') { if ((Read-Git $Repo @('cat-file', '-t', "${ref}:scripts/$name")).Out -contains 'blob') { $ref } }
+        if (-not $there) { throw "scripts/$name is tracked neither at HEAD nor at origin/main" }
+        $names.Add($name)
+    }
+    if ($Base) {
+        $diff = Read-Git $Repo @('-c', 'core.quotePath=false', 'diff', '--name-only', '--no-renames', '--no-relative', "$Base...HEAD", '--', 'scripts')
+        if ($diff.Code) { throw "git could not compare HEAD with ${Base}: $($diff.Err)" }
+        foreach ($path in $diff.Out) { $names.Add($path -replace '^scripts/') }
+        if (-not $names.Count) { throw "HEAD changes no file under scripts/ since $Base" }
+    }
+    if (-not $names.Count) { throw 'no script was given; name the changed ones, or give -Base <ref>' }
+    @($names | Select-Object -Unique)
+}
+
+# The folders straight under $Siblings that hold a consumer's clone. Throws where there is none.
+function Get-Consumer {
+    param([Parameter(Mandatory)] [string] $Siblings)
+    if (-not (Test-Path -LiteralPath $Siblings -PathType Container)) { throw "-Siblings $Siblings is no folder" }
+    $found = @(Get-ChildItem -LiteralPath $Siblings -Directory | Where-Object {
+            (Read-Git $_.FullName @('config', '-f', '.gitmodules', '--get-regexp', '^submodule\..*\.path$')).Out -match " $SUBMODULE$" } |
+            Sort-Object Name | ForEach-Object FullName)
+    if (-not $found) { throw "-Siblings $Siblings holds no folder with a submodule at $SUBMODULE" }
+    $found
+}
+
+# One grep of $Folder at $Commit, each hit as '<path>:<line>'. Throws where git wrote to stderr:
+# it exits 1 both for no hit and for a file it could not read, and says the second there alone.
+function Find-Line {
+    param([Parameter(Mandatory)] [string] $Folder, [Parameter(Mandatory)] [string] $Commit, [Parameter(Mandatory)] [string[]] $Pattern)
+    $grep = Read-Git $Folder (@('grep', '-n', '-z', '-I', '--no-color') + $Pattern + $Commit)
+    if ($grep.Err) { throw "its grep failed: $($grep.Err)" }
+    foreach ($hit in $grep.Out) {
+        $path, $number, $null = $hit -split "`0", 3
+        "$($path.Substring($Commit.Length + 1)):$number"
+    }
+}
+
+# The list items of the consumer in $Folder. Throws where it could not be read.
+function Get-ConsumerItem {
+    param([Parameter(Mandatory)] [string] $Folder, [Parameter(Mandatory)] [string[]] $Names, [Parameter(Mandatory)] [string] $Date)
+    $fetch = Read-Git $Folder @('fetch', '--quiet', 'origin', 'main')
+    if ($fetch.Code) { throw "its fetch failed: $($fetch.Err)" }
+    # The fetch's own answer: origin/main may be one an earlier fetch left.
+    $commit = (Read-Git $Folder @('rev-parse', 'FETCH_HEAD')).Out[0]
+    $repository = (Read-Git $Folder @('remote', 'get-url', 'origin')).Out[0] -replace '[\\/]+$' -replace '\.git$' -replace '^.*[\\/:]'
+    # Twelve characters: -CiteSiblings reads no commit in one that holds no digit, as seven may.
+    $lead = "- $repository at ``$($commit.Substring(0, 12))`` (read $Date)"
+    $items = @(
+        foreach ($name in $Names) {
+            foreach ($at in Find-Line $Folder $commit @('-F', '-e', "$SUBMODULE/scripts/$name")) { "${lead}:"; "  ``$at`` names ``$name``." }
+        }
+        foreach ($at in Find-Line $Folder $commit @('-E', '-e', "$SUBMODULE/scripts/?['`"]?\)?[[:space:]]*$")) { "${lead}:"; "  ``$at`` ends at ``$SUBMODULE/scripts``." }
+    )
+    if ($items) { $items } else { "${lead}:"; "  no line names a changed script or ends at the tools' path." }
+}
+
+# The run, for the repository at $Repo, as its exit code and the lines it prints.
+function Invoke-BlastRadius {
+    param([Parameter(Mandatory)] [string] $Repo, [AllowEmptyCollection()] [string[]] $Named = @(), [string] $Base = '',
+        [Parameter(Mandatory)] [string] $Siblings)
+    try {
+        $names = @(Get-ChangedScript -Repo $Repo -Named $Named -Base $Base)
+        $consumers = @(Get-Consumer -Siblings $Siblings)
+    }
+    catch { return @{ Code = 1; Lines = @("FAILED - blast-radius: $($_.Exception.Message), so no consumer was read.") } }
+    $date = [datetime]::Now.ToString('yyyy-MM-dd', [cultureinfo]::InvariantCulture)
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $unread = [System.Collections.Generic.List[string]]::new()
+    foreach ($folder in $consumers) {
+        try { foreach ($l in Get-ConsumerItem -Folder $folder -Names $names -Date $date) { $lines.Add($l) } }
+        catch { $unread.Add("$folder was not read, as $($_.Exception.Message)") }
+    }
+    if ($lines.Count) { $lines.Add('') }
+    foreach ($u in $unread) { $lines.Add("blast-radius: $u") }
+    $of = "$($consumers.Count) consumer(s) under $Siblings, for $($names -join ', ')"
+    if ($unread.Count) { $lines.Add("FAILED - blast-radius: $($unread.Count) of $of, could not be read.") }
+    else { $lines.Add("OK - blast-radius: read $of.") }
+    @{ Code = [int] [bool] $unread.Count; Lines = $lines.ToArray() }
+}
+
+function Invoke-SelfTest {
+    $temp = Join-Path ([IO.Path]::GetTempPath()) "blast-radius-selftest-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    New-Item -ItemType Directory -Path $temp -Force | Out-Null
+    # A global config of the fixtures' own, which would break a grep read without its options, and
+    # holds none of the machine's, as a core.hooksPath.
+    $config = Join-Path $temp 'global.gitconfig'
+    Set-Content -LiteralPath $config -Value '[user]', 'name = self-test', 'email = self-test@example.invalid', '[init]', 'defaultBranch = main',
+    '[color]', 'ui = always', '[grep]', 'column = true', '[core]', 'autocrlf = false'
+    $env:GIT_CONFIG_GLOBAL = $config
+    $script:n = 0; $script:failures = 0
+    $check = {
+        param([string] $Name, [bool] $Ok, [string] $Said)
+        $script:n++
+        Write-Host ("self-test {0}: {1} -- {2}" -f $script:n, $Name, $(if ($Ok) { 'ok' } else { 'FAILED' }))
+        if (-not $Ok) { $script:failures++; if ($Said) { Write-Host ($Said -replace '(?m)^', '    ') } }
+    }
+    $write = { param([string] $path, [string] $text) New-Item -ItemType Directory -Path (Split-Path $path) -Force | Out-Null; [IO.File]::WriteAllText($path, $text) }
+    $commit = {
+        param([string] $repo, [string] $message)
+        git -C $repo add -A; git -C $repo commit --quiet -m $message
+        if ($LASTEXITCODE) { throw "git could not commit in $repo; the self-test needs git." }
+        "$(git -C $repo rev-parse HEAD)"
+    }
+    $modules = "[submodule `"tools`"]`n`tpath = $SUBMODULE`n`turl = https://example.invalid/tools.git`n"
+    # An origin holding $files, and its clone as $folder under $beside.
+    $consumer = {
+        param([string] $beside, [string] $folder, [string] $name, [hashtable] $files)
+        $origin = Join-Path $temp "origins/$folder/$name"
+        New-Item -ItemType Directory -Path $origin -Force | Out-Null
+        git -C $origin init --quiet
+        foreach ($f in $files.Keys) { & $write (Join-Path $origin $f) $files[$f] }
+        $null = & $commit $origin 'one'
+        git clone --quiet $origin (Join-Path $beside $folder)
+        $origin
+    }
+    $today = [datetime]::Now.ToString('yyyy-MM-dd', [cultureinfo]::InvariantCulture)
+    try {
+        # The tools repository: a.ps1 changed, new.ps1 added, gone.ps1 deleted and old.ps1 renamed
+        # on the branch, and same.ps1 as it was.
+        $beside = Join-Path $temp 'beside'
+        $tools = Join-Path $beside 'tools'
+        New-Item -ItemType Directory -Path $tools -Force | Out-Null
+        git -C $tools init --quiet
+        foreach ($f in 'a.ps1', 'gone.ps1', 'old.ps1', 'same.ps1') { & $write (Join-Path $tools "scripts/$f") "# $f, as it was, long enough to be found again under a new name`n" }
+        & $write (Join-Path $tools 'README.md') 'one'
+        $mainAt = & $commit $tools 'main'
+        git -C $tools update-ref refs/remotes/origin/main $mainAt
+        git -C $tools switch --quiet -c branch
+        & $write (Join-Path $tools 'README.md') 'two'
+        $null = & $commit $tools 'no script'
+        $noScript = "$(git -C $tools rev-parse HEAD)"
+        & $write (Join-Path $tools 'scripts/a.ps1') "# changed`n"
+        & $write (Join-Path $tools 'scripts/sub/new.ps1') "# added`n"
+        git -C $tools rm --quiet scripts/gone.ps1
+        git -C $tools mv scripts/old.ps1 scripts/renamed.ps1
+        $null = & $commit $tools 'scripts'
+        # And main moved on since, with a script the branch did not change.
+        git -C $tools switch --quiet --detach origin/main
+        & $write (Join-Path $tools 'scripts/same.ps1') "# changed on main`n"
+        git -C $tools update-ref refs/remotes/origin/main (& $commit $tools 'main moves on')
+        git -C $tools switch --quiet branch
+        $changed = {
+            param([string[]] $named, [string] $base)
+            try { @(Get-ChangedScript -Repo $tools -Named $named -Base $base) -join ' ' } catch { "threw: $($_.Exception.Message)" }
+        }
+
+        $names = & $changed @() 'origin/main'
+        & $check '-Base takes each file under scripts/ the branch changes, adds, deletes or renames, the last by both names, and none that only main changed' (
+            $names -ceq 'a.ps1 gone.ps1 old.ps1 renamed.ps1 sub/new.ps1') $names
+        $names = & $changed @('a.ps1', 'scripts/same.ps1', './scripts/gone.ps1', 'scripts\sub\new.ps1', 'a.ps1') ''
+        & $check 'a script is named with or without scripts/, once however often it is given, and one only origin/main holds is taken' (
+            $names -ceq 'a.ps1 same.ps1 gone.ps1 sub/new.ps1') $names
+        $names = & $changed @('same.ps1') 'origin/main'
+        & $check 'a named script and -Base are both taken' ($names -ceq 'same.ps1 a.ps1 gone.ps1 old.ps1 renamed.ps1 sub/new.ps1') $names
+
+        # The consumers: one with a hit of each grep, one with none, and a folder of each kind that
+        # is no consumer: no .gitmodules, another submodule, and a file.
+        $hits = @{
+            '.gitmodules'        = $modules
+            'docs/use.md'        = "One.`nRun ``vendor/grado-factorio-tools/scripts/a.ps1``, or`nvendor/grado-factorio-tools/scripts/same.ps1 and vendor/grado-factorio-tools/scripts/axps1`n"
+            'scripts/crlf.ps1'   = "`$T = Join-Path `$R 'vendor/grado-factorio-tools/scripts'`r`n(Join-Path `$R `"vendor/grado-factorio-tools/scripts/`")`r`n"
+            'scripts/plain.sh'   = "tools=vendor/grado-factorio-tools/scripts`nother=vendor/grado-factorio-tools`nx=vendor/grado-factorio-tools/scripts; y`n"
+            "docs/$([char]0xE5).md" = "vendor/grado-factorio-tools/scripts/a.ps1`n"
+            'data.bin'           = "`0`nvendor/grado-factorio-tools/scripts/a.ps1`n"
+        }
+        $origin = & $consumer $beside 'first' 'grado-factorio-modpack' $hits
+        $null = & $consumer $beside 'second' 'quiet-mod' @{ '.gitmodules' = $modules; 'docs/use.md' = "vendor/grado-factorio-tools/scripts/same.ps1`n" }
+        $null = & $consumer $beside 'no-modules' 'no-modules' @{ 'docs/use.md' = "vendor/grado-factorio-tools/scripts/a.ps1`n" }
+        $null = & $consumer $beside 'other-module' 'other-module' @{ '.gitmodules' = $modules.Replace($SUBMODULE, "$SUBMODULE-old"); 'docs/use.md' = "vendor/grado-factorio-tools/scripts/a.ps1`n" }
+        & $write (Join-Path $beside 'a-file.txt') 'x'
+        # After the clone, so only a fetch sees it; and an edit in the clone's working tree, unread.
+        & $write (Join-Path $origin 'docs/later.md') "vendor/grado-factorio-tools/scripts/a.ps1`n"
+        $later = & $commit $origin 'two'
+        & $write (Join-Path $beside 'first/docs/use.md') "vendor/grado-factorio-tools/scripts/a.ps1`n"
+        $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $beside
+        $text = $r.Lines -join "`n"
+        $lead = "- grado-factorio-modpack at ``$($later.Substring(0, 12))`` (read $today):"
+        $quietAt = "$(git -C (Join-Path $beside 'second') rev-parse origin/main)".Substring(0, 12)
+        $wanted = @(
+            $lead, '  `docs/later.md:1` names `a.ps1`.', $lead, '  `docs/use.md:2` names `a.ps1`.', $lead, "  ``docs/$([char]0xE5).md:1`` names ``a.ps1``."
+            $lead, "  ``scripts/crlf.ps1:1`` ends at ``$SUBMODULE/scripts``.", $lead, "  ``scripts/crlf.ps1:2`` ends at ``$SUBMODULE/scripts``.", $lead, "  ``scripts/plain.sh:1`` ends at ``$SUBMODULE/scripts``."
+            "- quiet-mod at ``$quietAt`` (read $today):", "  no line names a changed script or ends at the tools' path.", ''
+            "OK - blast-radius: read 2 consumer(s) under $beside, for a.ps1.") -join "`n"
+        & $check 'each line of either grep is listed with its repository, commit and date, as origin/main has it once fetched; a consumer with none says so; a folder that is no consumer is skipped; exit 0' (
+            $r.Code -eq 0 -and $text -ceq $wanted) "got:`n$text`nwanted:`n$wanted"
+
+        # The list in a body, held by the check it is worded for, in the tools repository, and the
+        # same list with no date, which that check refuses.
+        $list = @($r.Lines | Select-Object -SkipLast 2) -join "`n"
+        $body = "## Summary`n`nA change.`n`n## Evidence`n`n**Before:** none`n**After:** none`n`n## Merge Danger`n`n**Door:** two-way`n`n**Blast Radius:** small`n`n$list`n"
+        $file = Join-Path $temp 'body.md'; [IO.File]::WriteAllText($file, $body)
+        $undated = Join-Path $temp 'undated.md'; [IO.File]::WriteAllText($undated, $body.Replace(" (read $today)", ''))
+        Push-Location -LiteralPath $tools
+        try {
+            $passed = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'pr-body-check.ps1') $file -CiteSiblings -MaxLineLength 100 2>&1 | Out-String; $passedCode = $LASTEXITCODE
+            $refused = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'pr-body-check.ps1') $undated -CiteSiblings 2>&1 | Out-String; $refusedCode = $LASTEXITCODE
+        }
+        finally { Pop-Location }
+        & $check 'the printed list, put in a body, passes pr-body-check.ps1 -CiteSiblings, and with its dates taken out does not' (
+            $passedCode -eq 0 -and $refusedCode -eq 1 -and $refused -match 'a statement about a sibling with no ISO date') "$passedCode $passed $refusedCode $refused"
+
+        # A consumer that cannot be read, beside one that can.
+        $some = Join-Path $temp 'some'
+        New-Item -ItemType Directory -Path $some -Force | Out-Null
+        $null = & $consumer $some 'cut-off' 'cut-off' @{ '.gitmodules' = $modules }
+        $null = & $consumer $some 'reached' 'reached' @{ '.gitmodules' = $modules; 'use.md' = "vendor/grado-factorio-tools/scripts/a.ps1`n" }
+        $cut = Join-Path $some 'cut-off'
+        git -C $cut remote set-url origin (Join-Path $temp 'not-there')
+        $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $some
+        $text = $r.Lines -join "`n"
+        & $check 'a consumer whose fetch fails exits 1, naming it, and the others are listed' (
+            $r.Code -eq 1 -and $text -match "(?m)^blast-radius: $([regex]::Escape($cut)) was not read, as its fetch failed: .*not-there" -and
+            $text -match '(?m)^  `use\.md:1` names `a\.ps1`\.$' -and $r.Lines[-1] -ceq "FAILED - blast-radius: 1 of 2 consumer(s) under $some, for a.ps1, could not be read.") $text
+
+        $noMain = Join-Path $temp 'no-main'
+        New-Item -ItemType Directory -Path $noMain -Force | Out-Null
+        $origin = & $consumer $noMain 'trunk' 'trunk' @{ '.gitmodules' = $modules }
+        git -C $origin branch --quiet -m main trunk
+        $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $noMain
+        & $check 'a consumer whose origin has no main any more exits 1, naming it, not read at the origin/main an earlier fetch left' (
+            $r.Code -eq 1 -and $r.Lines[0] -match 'trunk was not read, as its fetch failed: .*main') ($r.Lines -join "`n")
+
+        # A file git cannot read: git grep exits 1, as for no hit, and says so on stderr alone.
+        $torn = Join-Path $temp 'torn'
+        New-Item -ItemType Directory -Path $torn -Force | Out-Null
+        $null = & $consumer $torn 'torn' 'torn' @{ '.gitmodules' = $modules; 'use.md' = "vendor/grado-factorio-tools/scripts/a.ps1`n" }
+        $blob = "$(git -C (Join-Path $torn 'torn') rev-parse HEAD:use.md)"
+        Remove-Item -LiteralPath (Join-Path $torn "torn/.git/objects/$($blob.Substring(0, 2))/$($blob.Substring(2))") -Force
+        $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $torn
+        & $check 'a consumer holding a file its grep cannot read exits 1, naming it, not as one with no hit' (
+            $r.Code -eq 1 -and $r.Lines[0] -match 'torn was not read, as its grep failed: .*unable to read') ($r.Lines -join "`n")
+
+        # Each run that would read nothing.
+        $empty = Join-Path $temp 'empty'
+        New-Item -ItemType Directory -Path $empty -Force | Out-Null
+        $nothing = @(
+            @{ Run = @{ Named = 'a.ps1'; Siblings = $empty }; Says = "-Siblings $empty holds no folder with a submodule at $SUBMODULE" }
+            @{ Run = @{ Named = 'a.ps1'; Siblings = (Join-Path $temp 'nowhere') }; Says = "-Siblings $(Join-Path $temp 'nowhere') is no folder" }
+            @{ Run = @{ Named = @(); Siblings = $beside }; Says = 'no script was given; name the changed ones, or give -Base <ref>' }
+            @{ Run = @{ Named = 'nope.ps1'; Siblings = $beside }; Says = 'scripts/nope.ps1 is tracked neither at HEAD nor at origin/main' }
+            @{ Run = @{ Named = 'sub'; Siblings = $beside }; Says = 'scripts/sub is tracked neither at HEAD nor at origin/main' })
+        foreach ($c in $nothing) {
+            $run = $c.Run
+            $r = Invoke-BlastRadius -Repo $tools @run
+            & $check "exit 1, no consumer read: $($c.Says -replace [regex]::Escape($temp), '<temp>')" (
+                $r.Code -eq 1 -and ($r.Lines -join "`n") -ceq "FAILED - blast-radius: $($c.Says), so no consumer was read.") ($r.Lines -join "`n")
+        }
+        $r = Invoke-BlastRadius -Repo $tools -Base 'no-such-ref' -Siblings $beside
+        & $check 'a -Base git cannot compare exits 1, naming it' (
+            $r.Code -eq 1 -and "$($r.Lines)" -match '^FAILED - blast-radius: git could not compare HEAD with no-such-ref: .*, so no consumer was read\.$') "$($r.Lines)"
+        git -C $tools switch --quiet --detach $noScript
+        $r = Invoke-BlastRadius -Repo $tools -Base 'origin/main' -Siblings $beside
+        git -C $tools switch --quiet branch
+        & $check 'a -Base since which no script changed exits 1, saying so' (
+            $r.Code -eq 1 -and "$($r.Lines)" -ceq 'FAILED - blast-radius: HEAD changes no file under scripts/ since origin/main, so no consumer was read.') "$($r.Lines)"
+
+        # The script itself, copied into the tools repository: a comma list as pwsh -File hands it
+        # over, and -Siblings left out, which is the folder that repository is in.
+        Copy-Item -LiteralPath $PSCommandPath -Destination (Join-Path $tools 'scripts/blast-radius.ps1')
+        $said = & pwsh -NoProfile -File (Join-Path $tools 'scripts/blast-radius.ps1') 'a.ps1,same.ps1' 2>&1 | Out-String
+        & $check 'run as a command from anywhere, a comma list is each script, and -Siblings is the folder the repository is in: exit 0' (
+            $LASTEXITCODE -eq 0 -and $said -match '`docs/use\.md:2` names `a\.ps1`\.' -and $said -match '`docs/use\.md:3` names `same\.ps1`\.' -and
+            $said -match '(?m)^OK - blast-radius: read 2 consumer\(s\) under .*, for a\.ps1, same\.ps1\.\r?$') "$LASTEXITCODE $said"
+        $said = & pwsh -NoProfile -File (Join-Path $tools 'scripts/blast-radius.ps1') -Base origin/main -Siblings $some 2>&1 | Out-String
+        & $check 'run as a command with -Base and -Siblings, a consumer that could not be read is exit 1' (
+            $LASTEXITCODE -eq 1 -and $said -match '(?m)^FAILED - blast-radius: 1 of 2 consumer\(s\) under .*, for a\.ps1, gone\.ps1, ') "$LASTEXITCODE $said"
+    }
+    finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
+    Write-Host ''
+    if ($script:failures) { Write-Host "FAILED - self-test: $($script:failures) of $($script:n) case(s) did not hold."; exit 1 }
+    Write-Host "OK - self-test passed: all $($script:n) cases."
+    exit 0
+}
+
+if ($SelfTest) {
+    $callerGlobal = $env:GIT_CONFIG_GLOBAL
+    try { Invoke-SelfTest } finally { $env:GIT_CONFIG_GLOBAL = $callerGlobal }
+}
+# Under pwsh -File a comma list arrives as one string.
+$named = @($Script -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$result = Invoke-BlastRadius -Repo (Split-Path $PSScriptRoot -Parent) -Named $named -Base $Base -Siblings $Siblings
+foreach ($l in $result.Lines) { Write-Host $l }
+exit $result.Code
