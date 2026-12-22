@@ -16,11 +16,11 @@
     also each file under scripts/ that HEAD changes, adds or deletes since it left <ref>, a renamed
     one by both its names. An edit not committed is not seen.
 
-    WHICH CONSUMERS. Each folder straight under -Siblings that is the top of a git checkout, a
-    linked worktree included, and whose .gitmodules holds a submodule at
-    vendor/grado-factorio-tools, as that checkout holds the file. No consumer is named here, and any
-    other folder is skipped, so one that is not cloned there, or is on a commit without the
-    submodule, is not read, and no line says so: the last line counts those read.
+    WHICH CONSUMERS. Each folder straight under -Siblings that holds a .git, as a clone or a linked
+    worktree does, and whose .gitmodules holds a submodule at vendor/grado-factorio-tools, as that
+    checkout holds the file. No consumer is named here, and any other folder is skipped, so one that
+    is not cloned there, or is on a commit without the submodule, is not read, and no line says so:
+    the last line counts those read.
 
     WHAT IT READS. In each, not in its submodules, `git fetch origin refs/heads/main`, then at the
     commit that gives, documents included, not at what its checkout holds:
@@ -36,8 +36,9 @@
 
     WHAT FAILS, exit 1. No script given and none changed since -Base; a named one that is not there;
     a -Base git cannot compare; a -Siblings that is no folder, or holds no consumer. Nothing is read
-    then. A folder whose .gitmodules git cannot read, or a consumer whose fetch or grep fails, as
-    one whose origin has no branch main, is named, and the others are still read and listed.
+    then. A folder whose .gitmodules git cannot read, or a consumer that git does not take for a
+    checkout, as one with a broken .git, or whose fetch or grep fails, as one whose origin has no
+    branch main, is named, and the others are still read and listed.
 
     WHAT IT CANNOT SEE. A script run through the second kind of line, which names none: each such
     line is read by hand for the scripts it reaches. A script named by a variable after the path, as
@@ -123,16 +124,15 @@ function Read-Submodule {
     Read-Git $Folder @('config', '-f', '.gitmodules', '--get-regexp', '^submodule\..*\.path$')
 }
 
-# The folders straight under $Siblings that hold a consumer's clone, or a checkout whose .gitmodules
-# git cannot read, which Get-ConsumerItem then says. Throws where there is none. In a folder that is
-# not the top of a checkout, git would fetch into the repository around it.
+# The folders straight under $Siblings that hold a consumer's clone, or a clone that git cannot
+# read, or whose .gitmodules it cannot, which Get-ConsumerItem then says. Throws where there is
+# none.
 function Get-Consumer {
     param([Parameter(Mandatory)] [string] $Siblings)
     if (-not (Test-Path -LiteralPath $Siblings -PathType Container)) { throw "-Siblings $Siblings is no folder" }
     $found = @(Get-ChildItem -LiteralPath $Siblings -Directory | Where-Object {
-            $top = Read-Git $_.FullName @('rev-parse', '--show-prefix')
             # A bare repository holds no .git, and a linked worktree a file of that name.
-            (Test-Path -LiteralPath (Join-Path $_.FullName '.git')) -and $top.Code -eq 0 -and -not "$($top.Out)" -and
+            (Test-Path -LiteralPath (Join-Path $_.FullName '.git')) -and
             $(
                 $paths = Read-Submodule $_.FullName
                 # 1 is git's answer for no such setting, and for no such file.
@@ -159,6 +159,11 @@ function Find-Line {
 # The list items of the consumer in $Folder. Throws where it could not be read.
 function Get-ConsumerItem {
     param([Parameter(Mandatory)] [string] $Folder, [Parameter(Mandatory)] [string[]] $Names, [Parameter(Mandatory)] [string] $Date)
+    # Past a .git it cannot read, git goes on to the folders above, and would fetch in the
+    # repository it finds there.
+    $top = Read-Git $Folder @('rev-parse', '--show-prefix')
+    if ($top.Code) { throw "git does not take it for a checkout: $($top.Err)" }
+    if ("$($top.Out)") { throw 'git takes it for a folder of the repository around it' }
     $paths = Read-Submodule $Folder
     if ($paths.Code) { throw "its .gitmodules could not be read: $($paths.Err)" }
     $fetch = Read-Git $Folder @('fetch', '--quiet', '--no-recurse-submodules', 'origin', 'refs/heads/main')
@@ -369,6 +374,21 @@ function Invoke-SelfTest {
         & $check 'a folder whose .gitmodules git cannot read exits 1, naming it, and the others are listed' (
             $r.Code -eq 1 -and $text -match 'odd-one was not read, as its \.gitmodules could not be read: .*bad config' -and
             $text -match '(?m)^  `use\.md:1` names `a\.ps1`\.$' -and $r.Lines[-1] -match '^FAILED - blast-radius: 1 of 2 consumer') $text
+
+        # A clone whose .git holds no HEAD, which git reads as none: beside a good one, and inside
+        # another repository, whose origin/main is a commit behind.
+        Remove-Item -LiteralPath (Join-Path $odd 'odd-one/.git/HEAD') -Force
+        & $write (Join-Path $odd 'odd-one/.gitmodules') $modules
+        $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $odd
+        $text = $r.Lines -join "`n"
+        & $check 'a clone with a broken .git exits 1, naming it, and the others are listed' (
+            $r.Code -eq 1 -and $text -match 'odd-one was not read, as git does not take it for a checkout: .*not a git repository' -and
+            $text -match '(?m)^  `use\.md:1` names `a\.ps1`\.$' -and $r.Lines[-1] -match '^FAILED - blast-radius: 1 of 2 consumer') $text
+        Copy-Item -LiteralPath (Join-Path $odd 'odd-one') -Destination (Join-Path $outer 'broken/odd-one') -Recurse -Force
+        $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings (Join-Path $outer 'broken')
+        & $check 'and inside another repository that one is not fetched' (
+            $r.Code -eq 1 -and $r.Lines[0] -match 'odd-one was not read, as git takes it for a folder of the repository around it$' -and
+            "$(git -C $outer rev-parse origin/main)" -ceq $behind) ($r.Lines -join "`n")
 
         $noMain = Join-Path $temp 'no-main'
         New-Item -ItemType Directory -Path $noMain -Force | Out-Null
