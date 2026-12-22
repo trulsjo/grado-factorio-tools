@@ -634,6 +634,7 @@ if ($SelfTest) {
             GIT_ATTR_SOURCE       = 'HEAD'
             'a repository'        = $inRepo
         }
+        $pairWas = $env:GIT_CONFIG_KEY_0, $env:GIT_CONFIG_VALUE_0
         $env:GIT_CONFIG_KEY_0 = 'diff.noprefix'; $env:GIT_CONFIG_VALUE_0 = 'true'
         $changed = foreach ($k in $given.Keys) {
             $inside = $k -eq 'a repository'
@@ -653,7 +654,8 @@ if ($SelfTest) {
             if (-not $held) { "${k}: $made" }
             if (-not $inside -and $after -cne $given[$k]) { "$k was not put back: $after" }
         }
-        Remove-Item Env:GIT_CONFIG_KEY_0, Env:GIT_CONFIG_VALUE_0
+        # Put back, not removed: git fails where GIT_CONFIG_COUNT counts a pair that is not there.
+        $env:GIT_CONFIG_KEY_0, $env:GIT_CONFIG_VALUE_0 = $pairWas
         & $check "no git setting changes the .diff, from the user's configuration or attributes file, the machine's configuration, the environment's or a repository's that -Out is in, and each variable is put back" (-not $changed) ($changed -join "`n")
         $binary = try {
             Write-FormDiff -Out $plainOut -Name 'binary' -Old "one`0`n" -New "two`n"
