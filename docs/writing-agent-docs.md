@@ -22,7 +22,7 @@ at `78486d2`; and trulsjo/grado-factorio-tools's `$PAGE_LIMITS` in `scripts/chec
   none stood owes the trail nothing.
 - **A rule every session needs keeps a one-line form in `CLAUDE.md`**, with the link to the page
   that states it in full.
-- **Each repository sets its own size limits.** trulsjo/grado-factorio-tools holds three agent
+- **Each repository sets its own size limits.** trulsjo/grado-factorio-tools holds four agent
   pages to a byte count in `scripts/check.ps1`'s `$PAGE_LIMITS`.
 
 ## Cite our own code by symbol, never by line number

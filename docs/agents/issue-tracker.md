@@ -1,5 +1,6 @@
-> **Re-running `/setup-matt-pocock-skills` rewrites this stub page in place** and drops its link
-> to [`docs/tracker-conventions.md`](../tracker-conventions.md): restore both from git.
+> **Re-running `/setup-matt-pocock-skills` rewrites this stub page in place** and drops its links
+> to [`docs/tracker-conventions.md`](../tracker-conventions.md) and to the evidence page below:
+> restore the page and both links from git.
 
 # Issue tracker: GitHub
 
@@ -11,6 +12,11 @@ multi-line bodies through `--body-file`, searching before filing, blocked-by, cl
 for a follow-up ticket. Read it before filing, blocking or closing an issue. This page holds the
 setup template's core and this repository's own parts.
 
+**The accounts of what showed these rules are in
+[issue-tracker-evidence.md](issue-tracker-evidence.md)**, each under its rule's section; not every
+rule has one. Open it before changing a rule, or to ask why one stands; no rule needs it to be
+followed.
+
 ## Conventions
 
 - **Create an issue**: `gh issue create --title "..." --body-file <path>`, after searching the open
@@ -18,46 +24,21 @@ setup template's core and this repository's own parts.
 - **A ticket's evidence**: the four rules for a ticket and a ruling comment, a figure carries its
   command, a statement is read or marked as an account, a quantifier carries its search, and a
   command that printed nothing is run again, are
-  [`docs/claim-grades.md`](../claim-grades.md)'s *Tickets and ruling comments*. This
-  repository's incidents:
-  - **A figure.** On 2026-10-09 #87's ticket gave PR #85's first review the merged pull request's
-    line counts, 79 added and 27 deleted, where `git diff --shortstat 49b0332~1 ac1108d` gives 73
-    and 24, and the figure reached a page before a review caught it.
-  - **A statement.** #89 marks one as "by its #195's account and not re-read here". On
-    2026-10-11 #106 said, "read from source, not run for this ticket", that with a two-dot range
-    the files `main` changed since are listed too. The first run, on PR #107, showed that false
-    for a file the base added.
-  - **A command that printed nothing.** #148 ran `gh issue view <number> --comments` on #145,
-    which has no comments, and recorded "printed nothing"; what the command does is on the
-    shared tracker page, *Read an issue with `--json`*.
+  [`docs/claim-grades.md`](../claim-grades.md)'s *Tickets and ruling comments*.
 - **A ruling that replaces or removes a rule lists each case the old rule covered** (#446). The
   session that writes the agent brief makes the list at triage, from the page that holds the old
   rule as it stands, not from the ruling's text. Each case is named in the old rule's words or by
   the page that held it, and has a destination: a ruling, a page, or "open, ask Truls". A brief
-  that names a rule as what changes and has no such list fails the bar. #355's brief named "Fix
-  confirmation is a fresh review" as what changes, with no list; five cases the old rule also
-  covered were each put to Truls during PR #437's review and each went in a later commit:
-  [ruling 1](https://github.com/trulsjo/grado-factorio-tools/issues/355#issuecomment-6852591475),
-  [ruling 3](https://github.com/trulsjo/grado-factorio-tools/issues/355#issuecomment-6852734986),
-  [ruling 4](https://github.com/trulsjo/grado-factorio-tools/issues/355#issuecomment-6852998339),
-  and rulings 5 and 6
-  ([one comment](https://github.com/trulsjo/grado-factorio-tools/issues/355#issuecomment-6854219710)).
+  that names a rule as what changes and has no such list fails the bar.
 - **An acceptance criterion on what a script does names the self-test case that fails when that
   behaviour is reverted**, or says the behaviour is held by a manual run only. The second is a
   decision recorded in the ticket, not a gap a review finds. The rule is for criteria on a
   script's behaviour, not on prose, a label or a page; how a revert is made and shown is
-  [`review-brief.md`](review-brief.md)'s *The reverts*. #221's brief held one half of its ruling
-  to the self-test and the other, a type with no `stack_size` still refused, to a manual stub run.
-  On PR #223, on 2026-10-25, the bug scan reverted the `Test-Stackable` condition and `-SelfTest`
-  still passed (its review comment, bug finding 1, score 75), and a third half was added in a fix
-  round. **A criterion over all the guards of a script or a function, not over guards it names,
+  [`review-brief.md`](review-brief.md)'s *The reverts*.
+  **A criterion over all the guards of a script or a function, not over guards it names,
   cites a `-Conditions` run** of `scripts/revert-run.ps1` on that script, **and a `-List` run** of
   the conditions it writes no revert for, as `review-brief.md`'s *The reverts* lists them, whose
-  tables show each revert within that script or function failing (#402): a revert per line, not
-  per operand, missed four guards PR #395 added, which its panel found (issuecomment-6725858356),
-  by #402's account. A `-Conditions` table alone did not hold `Get-DefaultRevert`'s
-  `if ($ast.ParamBlock)`, a lone test, on PR #418, whose bug scan wrote 25 reverts by hand beside
-  36 written.
+  tables show each revert within that script or function failing (#402).
 - **Each revert a criterion names is run at triage** (#504): the session writing the brief runs it
   with `scripts/revert-run.ps1 -List`, and the brief cites the run: `main`'s commit, each revert's
   edit, the line the script printed for it and, as that line counts the failed cases and names none,
@@ -66,15 +47,10 @@ setup template's core and this repository's own parts.
   passes. A revert fails only where that case then fails: one that is refused, crashes or times out
   does not. One that does not fail is replaced in the brief by one that does, before the ticket is
   labelled `ready-for-agent`. Where the case, or the code the revert undoes, is the ticket's to
-  write, the revert cannot be run at triage, and the brief says the pull request runs it. #474's
-  brief asked that dropping the lower check of a kill's time bound fail its case. The kill comes
-  only after the whole wait, so the case passed by construction, which a run on 2026-11-17 showed
-  once PR #499 was built; settling it took a second run, a question that quotes both and
-  [Truls's ruling](https://github.com/trulsjo/grado-factorio-tools/issues/474#issuecomment-6945959923).
+  write, the revert cannot be run at triage, and the brief says the pull request runs it.
 - **Read an issue**:
   `gh issue view <number> --json title,body,labels,comments --jq '{title, body, labels: [.labels[].name], comments: [.comments[].body]}'`,
-  not `--comments`, for the shared page's reason. All five review lanes of #148's session met
-  that failure on 2026-10-14, by their own accounts, and fell back to `--json`.
+  not `--comments`, for the shared page's reason.
 - **List issues**:
   `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'`
   with appropriate `--label` and `--state` filters.
@@ -93,18 +69,13 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
 
 - **Work starts on a ticket labelled `ready-for-agent`.** On one without it, the session names
   what in the ticket is still open and waits for Truls, before it creates a branch: triage is
-  Truls's. On 2026-10-14 `/implement #135` was run on a ticket with no state label, and a branch was
-  made before Truls stopped it (by #137's account).
+  Truls's (#137).
 - **A session does what each acceptance criterion asks, or asks Truls first.** Where it means to
   do otherwise, it stops before building the other form. Where the asked form can be run, it
   runs it and asks Truls with the criterion, the command and what it printed; a reason with no
   run is not grounds to ask. Where it cannot, as for "the page cites PR #151", it asks with the
   criterion and what it read, naming each place. Truls's answer is a comment on the ticket, and
-  the pull request cites it where it does other than the criterion says. PR #151's brief first
-  had the bug scan revert in the working tree where #150 asked for a copy, on the reason that a
-  reverted copy of a library is never loaded. In a copy with `game-mods.ps1` changed,
-  `resolve-modpack.ps1 -SelfTest` failed 4 of 19 cases (the review comment on PR #151, finding 2,
-  2026-10-14): the copy's library was loaded.
+  the pull request cites it where it does other than the criterion says.
 - **Work happens on a branch named `<issue>-<slug>`, never on `main`.**
 - **What a pull request body must hold, and how a branch commit is named, are on
   [`docs/pr-body-convention.md`](../pr-body-convention.md)**, the page that declares what
@@ -119,26 +90,21 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
 
       pwsh -File scripts/commit-check.ps1 -ScopeFile commit-scopes.txt -Title "<title>" && pwsh -File scripts/pr-body-check.ps1 <body file> -CiteSiblings -RequireSummaryVisual -RequireRevertList -MaxLineLength 100 && gh pr create --title "<title>" --body-file <body file>
 
-  PR #104 was opened with a 76-character title, by the session's account of 2026-10-11: the
-  check ran in a command joined with `;`, which does not stop on a failure.
   `scripts/refuse-pr-body.ps1`, a session hook, refuses a `gh pr create` or `gh pr edit` whose
-  body the check fails, or whose body is not a file named in full (#259): PR #252 was opened
-  with a failing body, its check piped to `tail`, whose 0 let `&&` go on. The chain is still
+  body the check fails, or whose body is not a file named in full (#259). The chain is still
   written out, because the hook checks the body only, not the title, and a person's terminal and
-  a sibling without the hook have no hook.
+  a consumer without the hook have no hook.
   Under `-CiteSiblings`, a statement about consumers in general, or about a fixture a self-test
   builds, says *consumer*, [GLOSSARY.md](../../GLOSSARY.md)'s word for a repository that resolves
-  a tool from here; one about a sibling names it, with its commit and the date it was read
-  (#287). The check reads *sibling* as naming one: PR #283's first body was refused for five generic
-  statements so worded, by that session's account (2026-10-28).
+  a tool from here; one about a sibling names it, with its commit and the date it was read (#287),
+  as grado-factorio-modpack at `2cd7936`, read 2026-10-26; the check reads *sibling* as naming one.
 - **A pull request's title is checked** too; see *Pull request titles* in
   [`docs/commit-convention.md`](../commit-convention.md).
 - **Pull request body: load the `mattpocock-skills:pr` skill with the Skill tool, then draft the
   body by its template**, before the create command above runs. The skill fills `## Summary`
   with the smallest visual that makes the point, a diagram, a diff sketch, a tree or pseudocode,
   and brief prose beside it; `## Evidence` with a run before and after; and `## Merge Danger`.
-  Where the plugin is not installed, the template is filled by hand. The session of PRs #249 to
-  #252 and #257 drafted without loading it, and their Summaries held no visual (#263).
+  Where the plugin is not installed, the template is filled by hand (#263).
   The headings and markers the check holds a body to are on the shared page: the three headings
   ruled by Truls on 2026-10-19 (grado-factorio-modpack#320; for this repository, 2026-10-20,
   #171), the markers on 2026-10-21 (#185), and the Summary's visual on 2026-10-26 (#264). A
@@ -150,8 +116,7 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
   *Evidence* cites `scripts/check.ps1` by CI's run id once that run has passed on every job on
   the pull request's tip; until then it names the platform of the run it cites, as "passed
   locally, on Windows, in the pre-push hook", and a body edited after CI passes replaces the
-  second with the first (#286). PR #283's first body cited the pre-push run as passing, and CI's
-  run 40596186420 on that commit failed on ubuntu-latest. `-CheckRuns` fails a body whose cited
+  second with the first (#286). `-CheckRuns` fails a body whose cited
   run is not on the head, or whose `check.ps1` step did not pass on every job, so after a push
   the body is edited to cite the new run once its `check.ps1` steps have passed (#455). A run of
   an earlier commit is not cited beside it: every cited run is held to the head.
@@ -179,22 +144,13 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
   `$TOOLS = Join-Path $ROOT 'vendor/grado-factorio-tools/scripts'` on line 151 and runs
   `pack-mods.ps1`, `game-mods.ps1`, `load-harness-lib.ps1`, `resolve-modpack.ps1` and
   `fetch-mods.ps1` through it, where the first grep for `pack-mods.ps1` prints nothing (PR #250's
-  review, finding 1). That line is the second grep's one hit in that sibling, and
-  realistic-fusion-refreshed at `07bb886` has none, where *Pin tickets*' grep for
-  `vendor/grado-factorio-tools/scripts` lists 73 lines in the modpack and 48 in
-  realistic-fusion-refreshed (2026-10-26). It cannot see a path built in more than one step, as
-  `Join-Path $ROOT 'vendor/grado-factorio-tools'` and then `'scripts'`, which neither sibling has
-  at those commits: the one line in each that ends at `vendor/grado-factorio-tools` is its
-  `.gitmodules` path. The body cites the commit and the date, as
-  `pr-body-check.ps1 -CiteSiblings` asks. PR #223's first body grepped
-  realistic-fusion-refreshed's gates only, and missed its `docs/agents/shipping.md`, which at
-  `ff59e79` (read 2026-10-25) runs `locale-check.ps1 -Prefix rf-` by hand before shipping; the
-  review's prose lane found it (finding 2, score 40).
+  review, finding 1). The second grep cannot see a path built in more than one step, as
+  `Join-Path $ROOT 'vendor/grado-factorio-tools'` and then `'scripts'`. The body cites the commit
+  and the date, as `pr-body-check.ps1 -CiteSiblings` asks.
 
   **`scripts/blast-radius.ps1 -Base <base>` runs both** (#503), over each consumer cloned beside
   this repository, at its `origin/main` once fetched, `<base>` being the pull request's base. The
-  body holds the list it prints, and what each hit means, which the script does not say. PR #223,
-  PR #250 and PR #499 each missed hits in a list written by hand. It sees no
+  body holds the list it prints, and what each hit means, which the script does not say. It sees no
   script named by a variable after the path, as `scripts/$hook.ps1` in a loop; its header says what
   else it cannot see.
 
@@ -241,32 +197,21 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
   the stdin and the environment its form or gate gives it.
 
   A break that cannot be run is named as unmeasured, and no ticket, ruling or `BREAKING CHANGE:`
-  footer rests on it until it is run. On 2026-11-17 trulsjo/grado-factorio-modpack#435 and PR #499's
-  first body said, read from the code, that a copy of `pr-body-check.ps1` with no library beside it
-  would fail a self-test at the next pin move, and Truls ruled on it. The hand recipe, run the same
-  day with grado-factorio-modpack at `3e5a055` (2026-11-17), showed it false: its
-  `scripts/pr-body.ps1 -SelfTest` passed all 21 cases. The ruling was withdrawn and the ticket
-  closed as not planned.
+  footer rests on it until it is run.
 - **A revert a pull request cites as evidence shows that its copy differs**, with
   `git -C <copy> diff --stat -- <file>`, which `scripts/revert-run.ps1` prints for each revert it
   runs on a copy it checked clean before (#422), as
   [`review-brief.md`](review-brief.md)'s *The reverts* asks of a review lane (Truls, 2026-10-21,
-  #183; #284). Until PR #276, both pages compared the copy's
-  file with the working tree's, `git diff --no-index --stat <file> <copy>/<file>`, which on a
-  working tree on another branch showed that branch's lines and hid the revert (PR #276's
-  review, bug finding 1, 2026-10-27). On 2026-10-20, fixing PR #178's
-  review findings, a `perl` revert of the changed-tree guard matched nothing, and the copy's
-  self-test passed 5 of 5 on an unchanged file, which reads as "this fix is not tested". An empty
-  diff showed it; with the pattern fixed, the revert failed case 3, by that session's account.
+  #183; #284).
 - **The bar for a follow-up ticket** is on the shared page.
 
 ## Pin tickets
 
-A pin ticket asks a sibling to move its `vendor/grado-factorio-tools` pin, and measures what the
-move changes for the sibling's gates. **The measurement is made in a copy of the sibling at
-GitHub's `main` that no other session uses, never in the sibling's checkout**: on 2026-10-23 the
-modpack's checkout was on another session's branch, whose staging changed a run between two
-reads (#195, from grado-factorio-modpack#353). A `git worktree` is not an option: a hook blocks
+A pin ticket asks a consumer to move its `vendor/grado-factorio-tools` pin, and measures what the
+move changes for the consumer's gates. **The measurement is made in a copy of the
+consumer at GitHub's `main` that no other session uses, never in the consumer's checkout**,
+where another session's branch or staging can change a run (#195).
+A `git worktree` is not an option: a hook blocks
 it.
 
 **`scripts/pin-measure.ps1` makes the measurement**, in one command, run as its header's *WHERE IT
@@ -274,17 +219,14 @@ RUNS* says (#247). It clones the consumer twice at GitHub's `main`, fills each c
 with one pin's copy of `scripts/`, runs each form the consumer's forms file lists at both pins, and
 writes each output and exit code, a table that compares them and the move's breaking commits to the
 directory it is given. Its
-header holds the commands, the forms file's shape and what each output file is. Each sibling
-hand-wrote this from the prose that stood here, and got it wrong first: on
-grado-factorio-modpack's PR #387 (2026-10-26) the first run had three bugs and was discarded.
+header holds the commands, the forms file's shape and what each output file is.
 
 **What is run** is the sibling's forms file, which it keeps and extends. A script the range
 changes counts with every script here that dot-sources or loads it, as the harness's scripts load
 `load-harness-lib.ps1`; `git grep -l <changed file> <new> -- scripts` in this repository names
 them. The forms file lists the `-SelfTest` of each script the range changes, and of each script
-here that loads one, as a form run from the pin's copy, so each runs at both pins: the
-measurement made by hand ran each copy's `-SelfTest`, and PR #251's rewrite dropped that step
-without saying so (its review, prose finding 6, 2026-10-26). Three things hold for such a form
+here that loads one, as a form run from the pin's copy, so each runs at both pins.
+Three things hold for such a form
 (PR #257's review, findings 1 to 3, 2026-10-26):
 
 - **A self-test that reads outside `scripts/`** is given the argument its header names for it,
@@ -305,23 +247,20 @@ at `34f5ebe`, read 2026-10-23; PR #197's review). The script lists, under its ta
 the sibling names `vendor/grado-factorio-tools/scripts` that no form runs; a hit in a sibling
 script counts where a gate runs that script, which its `.github/workflows/`, `.githooks/` or
 `.claude/settings.json` says, and is then added as a form. **A form added on the pin ticket's
-branch is measured by running with `-Forms` given as that file's absolute path in the sibling's
-working tree**: a relative `-Forms` is read in the clone of GitHub's `main`, which lacks it. On
-2026-11-14 grado-factorio-modpack#413's run did not see the `follow-pin-selftest` form its branch
-added at `1454b20` (on `main` as `6f0e3bd`) (#464). Each form still runs in the clones of `main`,
-so a `sibling` form whose script only the branch adds fails at both pins; it is measured in the
-next move. The ticket records the sibling commit,
-and each command with what it printed, as *Conventions* asks.
+branch is measured by running with `-Forms` given as that file's absolute path in the consumer's
+working tree**: a relative `-Forms` is read in the clone of GitHub's `main`, which lacks it (#464).
+Each form still runs in the clones of `main`,
+so a form that runs a script of the consumer's own, which only the branch adds, fails at both pins;
+it is measured in the next move. The ticket records the consumer's commit, and each command with
+what it printed, as *Conventions* asks.
 
 **A branch measurement, `pin-measure.ps1 -Ref <commit-ish>`, is cited only by the sibling pull
 request whose branch it measured**, at its head or saying what came after; a pin move's pull
 request cites a run without `-Ref`, at GitHub's `main` (Truls, #476's triage, ruling 6). With
-`-Ref`, both clones are at that commit of the sibling's checkout, so a pull request that adds a
+`-Ref`, both clones are at that commit of the consumer's checkout, so a pull request that adds a
 form, or a script a form runs, is measured on its branch; commit the forms file and give `-Forms`
-relative, which is then read as committed there. It replaces the setup two sibling pull requests
-built by hand, a bare clone at a path ending `github.com\trulsjo\<repository>.git` with the branch
-as its `main`: realistic-fusion-refreshed PR #868 and true-nukes-refreshed PR #78, by #476's
-account. The script's header, *A BRANCH MEASUREMENT*, says what `table.md` then names.
+relative, which is then read as committed there.
+The script's header, *A BRANCH MEASUREMENT*, says what `table.md` then names.
 
 **Each form that differs is named in the sibling's pull request**, with what the difference is:
 the script reports and does not judge, and exits 0 whatever it found. Its table goes in
@@ -330,16 +269,11 @@ the script reports and does not judge, and exits 0 whatever it found. Its table 
 **Each breaking commit of the move is named too** (#244, #255). The script writes them to its
 `breaking.txt`, by the one rule, in `scripts/breaking-lib.ps1`, whose header states it: the
 breaking commits the move brings in, and those a pin moved back drops, marked `dropped`; `none`
-where there is none. This page held a shell command of its own for the list until #255, whose
-triage grill (Truls, 2026-10-26) reversed #244's asking for it here, so that the rule has one
-home. The sibling's pull request names each, a dropped one included, under *Merge Danger*, with
-what it changes for the sibling, or that it changes nothing there and why; of a dropped one,
-that the move undoes it. The list goes to the sibling's pre-PR reviewer with the rest of the
-measurement. On grado-factorio-modpack's PR #387 (2026-10-26),
-moving the pin from `8189e45` to `2c13393`, the range's one breaking commit, `67c7e60`, made
-`-With space-age` enable `quality` too. No gate runs the harness, so the measurement, the pre-PR
-review and the first body all missed it; the plugin pass found it (PR #387's comment
-`issuecomment-6413089659`, finding 2, read 2026-10-26).
+where there is none.
+The consumer's pull request names each, a dropped one included, under *Merge Danger*, with
+what it changes for the consumer, or that it changes nothing there and why; of a dropped one,
+that the move undoes it. The list goes to the consumer's pre-PR reviewer with the rest of the
+measurement.
 
 What the copy cannot see: the sibling's own submodule is not initialised, so `vendor/` holds
 only the pin's `scripts/`, and a link to anything else there is reported as not checked; its
@@ -401,16 +335,7 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
   rule for each, the four every repository holds (#363, #323 ruling 2), and the file has no
   `PowerShell(...)` rule** (#135, after trulsjo/grado-factorio-modpack#267). `-X POST` for
   `--method POST`, and the DELETE that removes an edge, are not covered. Not measured: that
-  Claude Code honours the rule.
-  trulsjo/grado-factorio-modpack#233's run on a branch with the rule was not made, by Truls's
-  decision (#135's first comment), and trulsjo/grado-factorio-modpack#267 left the rule
-  unmeasured because the refusal of the write on 2026-10-12 was one event, so a run on a commit
-  without the rule might be allowed as well, and a run with the rule would then show nothing
-  (both read 2026-10-14). One tool keeps one unmeasured rule set, and a `PowerShell(...)` pair
-  would need an edit to the settings file, which the auto-mode check refused in a
-  `grado-factorio-modpack` session on 2026-10-13 until Truls allowed it in that session: ruled on
-  trulsjo/grado-factorio-modpack#269, which gives the date, and the refusal is recorded in
-  trulsjo/grado-factorio-modpack#266's body, *Seen and said* (both read 2026-10-14). If the POST
+  Claude Code honours the rule. If the POST
   in this spelling, run with the Bash tool as a command of its own, is refused, the rule is not
   honoured: file a ticket with the transcript's lines and the client's version.
 - **Frontier query**: list the map's open children (`gh issue list --state open`, scoped to the
