@@ -1,0 +1,66 @@
+# The pull request's title, by commit-check.ps1, and its body, by pr-body-check.ps1 with the
+# switches below; each script's header says what it holds them to. `edited` is among the triggers,
+# so a retitle or an edited body is checked again.
+#
+# A WORKFLOW OF ITS OWN (grado-factorio-tools#627). These were steps of check.yml, so an edit of
+# either ran every self-test again, on Windows and on Ubuntu, on a commit that had not changed. Not
+# a job of check.yml that an edit alone starts: docs/agents/code-review.md has a session look for a
+# passing check.yml run on the commit, and a run that skipped the self-tests could be read as one.
+#
+# A CHANGED BASE DOES NOT RERUN THE SELF-TESTS. GitHub sends `edited` for that too, and check.yml
+# does not run on it, so a pull request moved to another base keeps the run made against its old
+# base until its next push (Truls, 2026-12-22, on #627). To run them before that, by hand:
+#
+#     gh workflow run check.yml --ref <branch>
+#
+# Such a run is of the branch alone, not of its merge with the base, and skips the two steps that
+# read the lines a pull request adds.
+#
+# On ubuntu-latest alone: the two scripts' own self-tests run on both systems in check.yml.
+name: body
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+  # For the body step's gh run view.
+  actions: read
+  # For the body step's gh pr list, which -CheckClosing reads the open pull requests with
+  # (grado-factorio-tools#463).
+  pull-requests: read
+
+jobs:
+  body:
+    runs-on: ubuntu-latest
+    steps:
+      # The whole history: the body check asks whether a commit is on main, and pr-body-check.ps1
+      # refuses to run in a shallow clone, which cannot say. Pinned to a commit, as check.yml's is.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # Through the environment, never pasted into the command: a title is text somebody typed.
+      - name: Check the pull request title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        shell: pwsh
+        run: ./scripts/commit-check.ps1 -ScopeFile commit-scopes.txt -Title $env:PR_TITLE
+
+      # After a failed title check too, so both failures are reported. -CheckRuns holds each run of
+      # the check workflow the body cites to the pull request's head, read with gh through the
+      # token, which `actions: read` above lets read runs (grado-factorio-tools#455): a run of this
+      # workflow cited as the check run fails it. -CheckClosing fails the body for an issue another
+      # open pull request closes too, listed with gh, which `pull-requests: read` lets list; the
+      # event's number leaves this one out (#463). -MaxLineLength holds each prose line to 100
+      # characters, by markdown-check.ps1's rule (#483).
+      - name: Check the pull request body
+        if: ${{ !cancelled() }}
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: ./scripts/pr-body-check.ps1 -Body "$env:PR_BODY" -CiteSiblings -RequireSummaryVisual -CheckRuns -Head $env:PR_HEAD -CheckClosing -PullRequest $env:PR_NUMBER -MaxLineLength 100

@@ -20,7 +20,7 @@
     THE ONE COMMAND BEFORE A PUSH (grado-factorio-tools#60). The only gate here was commit-msg,
     which reads a message and no script. Each -SelfTest was run by hand, session by session, and
     review lanes reported more than once that no lane had run them. .githooks/pre-push runs this,
-    and so does the workflow in .github/workflows/ on every pull request and on main, on Windows and
+    and so does .github/workflows/check.yml on every pull request and on main, on Windows and
     on Linux (grado-factorio-tools#117). Nothing here is left out on either: a self-test that cannot
     pass on one of them fails this check there. What a self-test itself skips off Windows, it names.
     A local run covers the platform it runs on, as the pre-push hook's covers the development

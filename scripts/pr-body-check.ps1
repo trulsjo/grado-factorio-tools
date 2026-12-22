@@ -98,7 +98,7 @@
     line in a fenced block, by the fence rule above, is not read. Each marker missing is reported
     with its heading; a heading that is missing has its markers reported missing too. A body written
     before #185 may fail it: merged #184's Evidence writes `**After, on the branch:**`, which is not
-    the marker. A merged body is not checked again unless it is edited: check.yml runs on `edited`
+    the marker. A merged body is not checked again unless it is edited: body.yml runs on `edited`
     and does not ask whether the pull request is merged. This fourth job reads the text alone and
     asks git nothing.
 
@@ -157,9 +157,9 @@
     rename is followed; that path is fixed, so a repository whose workflow is in another file, as
     realistic-fusion-refreshed's gates.yml at 9f3504f (read 2026-10-20), gets an error under
     -CheckRuns, naming the file it looked for. The self-test stands gh in; the read through gh
-    itself is not in it. The run's other steps are not read, its body step among them, and nor is
-    its conclusion (Truls, triage of #455): that step runs last in the same run, so after a push it
-    fails on the body citing the run before, and the run's conclusion would hold the body to its own
+    itself is not in it. The run's other steps are not read, and nor is its conclusion (Truls,
+    triage of #455): until #627 the body check was a step of the same run, so after a push it failed
+    on the body citing the run before, and the run's conclusion would have held the body to its own
     verdict. Every cited run is held to the head, so a body that cites an earlier commit's run
     beside the head's fails (the same ruling). With no -Head, as on `gh pr create` before CI has
     run, no run is read, the run passes and says so. It is asked for: a consumer that does not ask
@@ -577,7 +577,7 @@ function Invoke-SelfTest {
         @{ Code = $LASTEXITCODE; Text = $text }
     }
     # Runs as `gh run view --json headSha,workflowName,jobs` gives them, by id, with gh stood in
-    # (#455): each with two jobs, whose body step failed, as it does after a push.
+    # (#455): each with two jobs, whose body step failed, as it did after a push until #627.
     $step = 'Parse every script and run the self-tests'
     $job = { param([string] $Os, [string] $Conclusion)
         [pscustomobject]@{ name = $Os; steps = @([pscustomobject]@{ name = $step; conclusion = $Conclusion },

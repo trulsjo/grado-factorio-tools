@@ -1,12 +1,10 @@
 # What .githooks/pre-push runs, for a clone that never opted into the hooks, plus what a hook
 # does not run: the commits the tracked files cite, which reach origin/main only once pushed;
-# a citation of our own code by line number, read over the whole tree; the pull request's title;
-# the Markdown lines it adds, against GLOSSARY.md and for a statement about a sibling repository
-# with no commit or date, as -CiteSiblings reads the body; and its body, for the commits it
-# cites, for a closing keyword outside a `Closes #N` line, for the pr template's three headings,
-# for the runs of this workflow it cites, each on the head, and for an issue it closes that
-# another open pull request closes too. `edited` is listed so a retitle or an edited body is
-# checked again.
+# a citation of our own code by line number, read over the whole tree; and the Markdown lines a
+# pull request adds, against GLOSSARY.md and for a statement about a sibling repository with no
+# commit or date, as pr-body-check.ps1 -CiteSiblings reads a body. The title and the body are
+# body.yml's, a workflow of its own whose header says why, so an edit of either runs none of this
+# (grado-factorio-tools#627).
 #
 # On windows-latest and on ubuntu-latest, a job each (grado-factorio-tools#117): the scripts
 # were written on Windows, grado-factorio-modpack's check runs on ubuntu-latest (its
@@ -15,26 +13,21 @@
 # Factorio, so load-harness.ps1 -SelfTest is not run here or anywhere but by hand;
 # scripts/check.ps1's header says so.
 #
-# workflow_dispatch starts both jobs by hand on a branch, with no pull request and so without
-# the title and body steps:
+# workflow_dispatch starts both jobs by hand on a branch, with no pull request and so without the
+# two steps that read the lines one adds:
 #
 #     gh workflow run check.yml --ref <branch>
 name: check
 
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened]
+    types: [opened, synchronize, reopened]
   push:
     branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
-  # For the body step's gh run view.
-  actions: read
-  # For the body step's gh pr list, which -CheckClosing reads the open pull requests with
-  # (grado-factorio-tools#463).
-  pull-requests: read
 
 jobs:
   check:
@@ -44,10 +37,10 @@ jobs:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      # The whole history, for the body check below: it asks whether a commit is on main, and a
-      # shallow clone cannot say. pr-body-check.ps1 refuses to run in one. Pinned to a commit,
-      # the modpack's (grado-factorio-tools#362, #320 ruling 5): a tag can be moved, a commit
-      # cannot.
+      # The whole history, for the steps below that ask whether a commit is on main, or read a
+      # range from it or from the pull request's base: a shallow clone cannot say. Pinned to a
+      # commit, the modpack's (grado-factorio-tools#362, #320 ruling 5): a tag can be moved, a
+      # commit cannot.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -82,38 +75,15 @@ jobs:
         if: github.event_name == 'pull_request'
         run: pwsh -NoProfile -File scripts/glossary-check.ps1 -Range origin/main...HEAD -LeftFile glossary-left.txt
 
-      # The rule the body step's -CiteSiblings holds, on the Markdown lines a pull request adds
+      # The rule body.yml's -CiteSiblings holds, on the Markdown lines a pull request adds
       # (grado-factorio-tools#583): read from cite-lib.ps1, which pr-body-check.ps1 loads too.
       # Here alone, by #583's ruling: check.ps1 and the pre-push hook run its self-test only. From
       # the pull request's own base, so one stacked on another reads its own lines alone (PR #592).
-      # The base's name through the environment, as the title's below: a branch name is typed too.
+      # The base's name through the environment, never pasted into the command: a branch name is
+      # text somebody typed.
       - name: Check the added Markdown lines for statements that cite no commit and date
         if: github.event_name == 'pull_request'
         env:
           BASE_REF: ${{ github.base_ref }}
         shell: pwsh
         run: ./scripts/cite-check.ps1 -Range "origin/$env:BASE_REF...HEAD"
-
-      # Through the environment, never pasted into the command: a title is text somebody typed.
-      - name: Check the pull request title
-        if: github.event_name == 'pull_request'
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-        shell: pwsh
-        run: ./scripts/commit-check.ps1 -ScopeFile commit-scopes.txt -Title $env:PR_TITLE
-
-      # `edited` runs this again too. -CheckRuns holds each run of this workflow the body cites to
-      # the pull request's head, read with gh through the token, which `actions: read` above lets
-      # read runs (grado-factorio-tools#455). -CheckClosing fails the body for an issue another
-      # open pull request closes too, listed with gh, which `pull-requests: read` lets list; the
-      # event's number leaves this one out (#463). -MaxLineLength holds each prose line to 100
-      # characters, by markdown-check.ps1's rule (#483).
-      - name: Check the pull request body
-        if: github.event_name == 'pull_request'
-        env:
-          PR_BODY: ${{ github.event.pull_request.body }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          GH_TOKEN: ${{ github.token }}
-        shell: pwsh
-        run: ./scripts/pr-body-check.ps1 -Body "$env:PR_BODY" -CiteSiblings -RequireSummaryVisual -CheckRuns -Head $env:PR_HEAD -CheckClosing -PullRequest $env:PR_NUMBER -MaxLineLength 100
