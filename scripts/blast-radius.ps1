@@ -131,7 +131,8 @@ function Get-Consumer {
     if (-not (Test-Path -LiteralPath $Siblings -PathType Container)) { throw "-Siblings $Siblings is no folder" }
     $found = @(Get-ChildItem -LiteralPath $Siblings -Directory | Where-Object {
             $top = Read-Git $_.FullName @('rev-parse', '--show-prefix')
-            $top.Code -eq 0 -and -not "$($top.Out)" -and
+            # A bare repository holds no .git, and a linked worktree a file of that name.
+            (Test-Path -LiteralPath (Join-Path $_.FullName '.git')) -and $top.Code -eq 0 -and -not "$($top.Out)" -and
             $(
                 $paths = Read-Submodule $_.FullName
                 # 1 is git's answer for no such setting, and for no such file.
@@ -334,6 +335,16 @@ function Invoke-SelfTest {
         & $check 'a plain folder inside another repository is no consumer, and that repository is not fetched; a linked worktree is one' (
             $r.Code -eq 0 -and $r.Lines[0] -match '^- quiet-mod at ' -and $r.Lines[-1] -match '^OK - blast-radius: read 1 consumer\(s\) under ' -and
             "$(git -C $outer rev-parse origin/main)" -ceq $behind) ($r.Lines -join "`n")
+
+        # A bare repository, with a .gitmodules put in its folder, beside a clone.
+        $mixed = Join-Path $temp 'mixed'
+        New-Item -ItemType Directory -Path $mixed -Force | Out-Null
+        $null = & $consumer $mixed 'cloned' 'cloned' @{ '.gitmodules' = $modules }
+        git clone --quiet --bare $origin (Join-Path $mixed 'bare')
+        & $write (Join-Path $mixed 'bare/.gitmodules') $modules
+        $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $mixed
+        & $check 'a bare repository is no consumer, whatever its folder holds' (
+            $r.Code -eq 0 -and $r.Lines[0] -match '^- cloned at ' -and $r.Lines[-1] -match '^OK - blast-radius: read 1 consumer\(s\) under ') ($r.Lines -join "`n")
 
         # A consumer that cannot be read, beside one that can.
         $some = Join-Path $temp 'some'
