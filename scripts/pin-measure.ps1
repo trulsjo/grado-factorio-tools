@@ -224,7 +224,7 @@ function Write-FormDiff {
     $diff = Join-Path $Out "$Name.diff"
     # PowerShell hands .NET a plain $null as '', and git runs an empty GIT_EXTERNAL_DIFF.
     $unset = [NullString]::Value
-    $settings = @{ GIT_CONFIG_GLOBAL = $none; GIT_CONFIG_SYSTEM = $none; GIT_CONFIG_PARAMETERS = $unset; GIT_CONFIG_COUNT = $unset; GIT_ATTR_NOSYSTEM = '1'; GIT_EXTERNAL_DIFF = $unset; GIT_DIFF_OPTS = $unset }
+    $settings = @{ GIT_CONFIG_GLOBAL = $none; GIT_CONFIG_SYSTEM = $none; GIT_CONFIG_PARAMETERS = $unset; GIT_CONFIG_COUNT = $unset; GIT_ATTR_NOSYSTEM = '1'; GIT_ATTR_SOURCE = $unset; GIT_EXTERNAL_DIFF = $unset; GIT_DIFF_OPTS = $unset }
     $was = @{}
     foreach ($k in $settings.Keys) { $was[$k] = [Environment]::GetEnvironmentVariable($k) }
     try {
@@ -629,6 +629,7 @@ if ($SelfTest) {
             GIT_EXTERNAL_DIFF     = 'echo external-driver'
             GIT_DIFF_OPTS         = '--unified=0'
             XDG_CONFIG_HOME       = $xdg
+            GIT_ATTR_SOURCE       = 'HEAD'
             'a repository'        = $inRepo
         }
         $env:GIT_CONFIG_KEY_0 = 'diff.noprefix'; $env:GIT_CONFIG_VALUE_0 = 'true'
