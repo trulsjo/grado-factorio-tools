@@ -1017,6 +1017,24 @@ unless said. What it cannot see is in its header.
 
     pwsh -NoProfile -File vendor/grado-factorio-tools/scripts/form-check.ps1
 
+## Listing where the consumers use a changed script
+
+`scripts/blast-radius.ps1` lists each line of each consumer that names a changed script's path in
+`vendor/grado-factorio-tools/scripts`, or where that path itself ends (#503), as
+[`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md)'s *Blast Radius* asks a pull request
+body to. The scripts are those named, `-Script`, comma-separated, and with `-Base <ref>` each file
+under `scripts/` that `HEAD` changed since it left that ref. The consumers are the folders beside
+this repository, or in the folder the second command names, whose `.gitmodules` holds a submodule at
+`vendor/grado-factorio-tools`; each is fetched and read at its `origin/main`.
+
+    pwsh -File scripts/blast-radius.ps1 -Base origin/main
+    pwsh -File scripts/blast-radius.ps1 markdown-check.ps1,markdown-lib.ps1 -Siblings C:/src/mods
+
+Each item of the list carries the commit and the date, so it passes
+`pr-body-check.ps1 -CiteSiblings` as it is pasted. What a hit means is the session's to say. Exit 0
+means every consumer was read, exit 1 names one that could not be or says why none was. `-SelfTest`
+runs it on fixtures, offline.
+
 ## Keeping a sibling's submodule at its pin
 
 `scripts/follow-pin.ps1` brings a sibling's `vendor/grado-factorio-tools` to the pin the new

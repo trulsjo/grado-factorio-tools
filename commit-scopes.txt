@@ -15,6 +15,7 @@ param-check
 cited-commit-check
 glossary-check
 cite-check
+blast-radius
 absolute-words
 check-input
 comment-line-check

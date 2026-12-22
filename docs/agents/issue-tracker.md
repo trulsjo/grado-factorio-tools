@@ -177,6 +177,13 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
   `ff59e79` (read 2026-10-25) runs `locale-check.ps1 -Prefix rf-` by hand before shipping; the
   review's prose lane found it (finding 2, score 40).
 
+  **`scripts/blast-radius.ps1 -Base <base>` runs both** (#503), over each consumer cloned beside
+  this repository, at its `origin/main` once fetched, `<base>` being the pull request's base. The
+  body holds the list it prints, and what each hit means, which the script does not say. PR #223,
+  PR #250 and PR #499 each missed hits in a list written by hand. It sees no
+  script named by a variable after the path, as `scripts/$hook.ps1` in a loop; its header says what
+  else it cannot see.
+
   **A predicted break in a consumer is measured, not read** (#502): the greps find where a
   consumer names a script, not whether the change breaks it there. The consumer's form or gate that
   runs the script is run at the branch's `scripts/`, and the body cites the command and what it
