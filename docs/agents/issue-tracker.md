@@ -176,6 +176,40 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
   realistic-fusion-refreshed's gates only, and missed its `docs/agents/shipping.md`, which at
   `ff59e79` (read 2026-10-25) runs `locale-check.ps1 -Prefix rf-` by hand before shipping; the
   review's prose lane found it (finding 2, score 40).
+
+  **A predicted break in a consumer is measured, not read** (#502): the greps find where a
+  consumer names a script, not whether the change breaks it there. The consumer's form or gate that
+  runs the script is run at the branch's `scripts/`, and the body cites the command and what it
+  printed. Either of two ways, each in Git Bash and in a clone made for it, `<scratch>` being a
+  folder outside every repository, `<tools>` this repository's checkout and `<branch>` the branch.
+  By `pin-measure.ps1`, which runs every form of the consumer's forms file, with the branch as the
+  new pin:
+
+  ```sh
+  git clone -q https://github.com/trulsjo/<consumer> <scratch>/consumer && cd <scratch>/consumer
+  git submodule update --init vendor/grado-factorio-tools
+  git -C vendor/grado-factorio-tools fetch -q <tools> <branch>
+  git -C vendor/grado-factorio-tools checkout -q --detach FETCH_HEAD
+  pwsh -NoProfile -File vendor/grado-factorio-tools/scripts/pin-measure.ps1 -Old "$(git rev-parse HEAD:vendor/grado-factorio-tools)" -New HEAD -Out <scratch>/measured
+  ```
+
+  Or by hand, for one form or gate, at the commit the greps read:
+
+  ```sh
+  git clone -q https://github.com/trulsjo/<consumer> <scratch>/consumer
+  git -C <scratch>/consumer checkout -q --detach <commit>
+  mkdir -p <scratch>/consumer/vendor/grado-factorio-tools
+  git -C <tools> archive <branch> scripts | tar -x -C <scratch>/consumer/vendor/grado-factorio-tools
+  cd <scratch>/consumer && pwsh -NoProfile -File <the form's or gate's script> <its arguments>
+  ```
+
+  A break that cannot be run is named as unmeasured, and no ticket, ruling or `BREAKING CHANGE:`
+  footer rests on it until it is run. On 2026-11-17 trulsjo/grado-factorio-modpack#435 and PR #499's
+  first body said, read from the code, that a copy of `pr-body-check.ps1` with no library beside it
+  would fail a self-test at the next pin move, and Truls ruled on it. The hand recipe, run the same
+  day with grado-factorio-modpack at `3e5a055` (2026-11-17), showed it false: its
+  `scripts/pr-body.ps1 -SelfTest` passed all 21 cases. The ruling was withdrawn and the ticket
+  closed as not planned.
 - **A revert a pull request cites as evidence shows that its copy differs**, with
   `git -C <copy> diff --stat -- <file>`, which `scripts/revert-run.ps1` prints for each revert it
   runs on a copy it checked clean before (#422), as
