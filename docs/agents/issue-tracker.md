@@ -215,6 +215,10 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
   )
   ```
 
+  `pin-measure.ps1` runs nothing but the forms file's forms, so `table.md` must hold a row for the
+  form that reaches the changed script; where none does, measure by hand. By hand, the script gets
+  the stdin and the environment the form or gate gives it.
+
   A break that cannot be run is named as unmeasured, and no ticket, ruling or `BREAKING CHANGE:`
   footer rests on it until it is run. On 2026-11-17 trulsjo/grado-factorio-modpack#435 and PR #499's
   first body said, read from the code, that a copy of `pr-body-check.ps1` with no library beside it
