@@ -143,12 +143,13 @@ function Get-Consumer {
     $found
 }
 
-# One grep of $Folder at $Commit, each hit as '<path>:<line>'. Throws where git wrote to stderr:
-# it exits 1 both for no hit and for a file it could not read, and says the second there alone.
+# One grep of $Folder at $Commit, each hit as '<path>:<line>'. Throws on an exit other than 0 and 1,
+# and where git wrote to stderr: it exits 1 both for no hit and for a file it could not read, and
+# says the second there alone.
 function Find-Line {
     param([Parameter(Mandatory)] [string] $Folder, [Parameter(Mandatory)] [string] $Commit, [Parameter(Mandatory)] [string[]] $Pattern)
     $grep = Read-Git $Folder (@('grep', '-n', '-z', '-I', '--no-color') + $Pattern + $Commit)
-    if ($grep.Err) { throw "its grep failed: $($grep.Err)" }
+    if ($grep.Err -or $grep.Code -notin 0, 1) { throw "its grep failed: git exited $($grep.Code). $($grep.Err)".TrimEnd() }
     foreach ($hit in $grep.Out) {
         $path, $number, $null = $hit -split "`0", 3
         "$($path.Substring($Commit.Length + 1)):$number"
@@ -379,6 +380,16 @@ function Invoke-SelfTest {
         $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $torn
         & $check 'a consumer holding a file its grep cannot read exits 1, naming it, not as one with no hit' (
             $r.Code -eq 1 -and $r.Lines[0] -match 'torn was not read, as its grep failed: .*unable to read') ($r.Lines -join "`n")
+
+        # git stood in by a function, in a scope of its own: a grep that ends badly, silently.
+        $passed = & {
+            foreach ($code in -1073741819, 2, 128) {
+                function git { $global:LASTEXITCODE = $code }
+                try { $null = Find-Line -Folder $temp -Commit 'main' -Pattern '-F', '-e', 'x'; "$code" }
+                catch { if ($_.Exception.Message -cne "its grep failed: git exited $code.") { $_.Exception.Message } }
+            }
+        }
+        & $check 'a grep that ends below 0 or above 1 is a failure, though it wrote nothing' (-not $passed) ($passed -join "`n")
 
         # Each run that would read nothing.
         $empty = Join-Path $temp 'empty'
