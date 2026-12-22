@@ -48,7 +48,34 @@ and runs no `check.ps1`, no reverts, no prose lane and no scoring, so it cannot 
 review. Its two sub-agents are fewer than the 8 to 14 of #62's figures;
 its cost was not measured.
 
-The rule against a header listing what the code lists was added the same day, settling
+**That review reads one pull request at a time, with no word limit and the drafted body.** Changed
+2026-12-22, settling [#629](https://github.com/trulsjo/grado-factorio-tools/issues/629), by Truls's
+rulings at its triage, which replace #585's in part: the fixed point is `main` only for a pull
+request based on it, and the skill's own steps no longer set the number of agents, the length of an
+answer or what the agents are handed. The rest of #585's rulings stand, `/implement-spec`'s among
+them. That day the session building PRs #617 to #624 ran the review once over all eight tickets: one
+Standards agent and one Spec agent, each given the stack's whole diff and told to answer in under
+500 words, before any body was written; the skill says under 400. The panel's first turn on the
+eight then raised 47 findings, of 60 over all its turns (counted from the eight combined comments).
+Those 47 are not all that review's misses: the panel is three reviewers who read more, and 11 of the
+60 are about the bodies, which it could not have seen. By the new rule that stack takes 13 agents,
+two for each of the five pull requests that touch a script and one for each of the other three; what
+they would have found was not measured.
+
+The room on the rules page came from three passages that gave a reason or an example and bound
+nobody, each as it stood:
+
+- of the arguments of `/code-review`, none of which changes how the review is recorded, "`--comment`
+  among them".
+- of the working tree that stays on the branch the lanes read, "a check run across a switch reads
+  two branches' files."
+- of a run that has nothing to check this time, "as a commit that stages no Markdown".
+
+The rest came from fewer words, with the meaning kept: "The session looks before the lane starts" to
+"Look first"; "in the pull request's body" to "in the body"; and the two sentences on the prose
+lane, made one.
+
+The rule against a header listing what the code lists was added 2026-10-06, settling
 [#61](https://github.com/trulsjo/grado-factorio-tools/issues/61): most findings across the reviews
 of #31 to #56 were such a list gone stale, and #48 and #52 were tickets for exactly that.
 
