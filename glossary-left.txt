@@ -9,3 +9,6 @@
 ^branch$ an ordinary word here; avoided only as a word for one term
 ^upgrade$ an ordinary word here; avoided only as a word for one term
 ^patch$ an ordinary word here; avoided only as a word for one term
+^case$ an ordinary word here; avoided only as a word for one term
+^check$ an ordinary word here; avoided only as a word for one term
+^measurement$ an ordinary word here; avoided only as a word for one term
