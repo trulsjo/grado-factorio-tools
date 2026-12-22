@@ -328,8 +328,8 @@ function Invoke-Check {
 }
 
 # The check itself, as a run of this script makes it, given what the script was given: prints what
-# it finds and returns the exit code, 0 or 1, where a run of the script exits with it. A limit
-# below 1 is written to stderr and returns 1; any other refusal it throws, as the script then does.
+# it finds and returns the exit code, 0 or 1, where a run of the script exits with it. A refusal is
+# printed and returns 1, a limit below 1 on stderr, or is thrown, as the script then does.
 # -SelfTest calls it in its own process for the cases that are not about the command line (#551).
 function Invoke-MarkdownCheck {
     param([string] $Range, [switch] $All, [string[]] $Path, [string] $Body, [int] $MaxLineLength = 0)
