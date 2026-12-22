@@ -67,7 +67,7 @@ setup template's core and this repository's own parts.
   at triage, and the brief says the pull request runs it. #474's brief asked that dropping the lower
   check of a kill's time bound fail its case. The kill comes only after the whole wait, so the case
   passed by construction, which a run on 2026-11-17 showed once PR #499 was built; settling it took
-  a question, two more runs and
+  a second run, a question that quotes both and
   [Truls's ruling](https://github.com/trulsjo/grado-factorio-tools/issues/474#issuecomment-6945959923).
 - **Read an issue**:
   `gh issue view <number> --json title,body,labels,comments --jq '{title, body, labels: [.labels[].name], comments: [.comments[].body]}'`,
