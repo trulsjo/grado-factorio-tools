@@ -198,11 +198,11 @@ modpack's checkout was on another session's branch, whose staging changed a run 
 reads (#195, from grado-factorio-modpack#353). A `git worktree` is not an option: a hook blocks
 it.
 
-**`scripts/pin-measure.ps1` makes the measurement**, in one command run from the sibling's
-`vendor/grado-factorio-tools/scripts/` with the submodule at the new pin (#247). It clones the
-sibling twice at GitHub's `main`, fills each clone's `vendor/` with one pin's copy of `scripts/`,
-runs each form the sibling's forms file lists at both pins, and writes each output and exit code,
-a table that compares them and the move's breaking commits to the directory it is given. Its
+**`scripts/pin-measure.ps1` makes the measurement**, in one command, run as its header's *WHERE IT
+RUNS* says (#247). It clones the consumer twice at GitHub's `main`, fills each clone's `vendor/`
+with one pin's copy of `scripts/`, runs each form the consumer's forms file lists at both pins, and
+writes each output and exit code, a table that compares them and the move's breaking commits to the
+directory it is given. Its
 header holds the commands, the forms file's shape and what each output file is. Each sibling
 hand-wrote this from the prose that stood here, and got it wrong first: on
 grado-factorio-modpack's PR #387 (2026-10-26) the first run had three bugs and was discarded.
