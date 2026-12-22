@@ -78,10 +78,11 @@
     every turn and the code-review rules before every review; grado-factorio-tools#65 cut both, and
     the next edit took CLAUDE.md back over its limit before anyone looked. The prose rules are a
     page of their own, which a review's prose lane loads, with a limit of its own
-    (grado-factorio-tools#116). The limits are in $PAGE_LIMITS and nowhere else. A page is measured
-    with LF line endings, which is how the repository stores it, so a checkout with CRLF gets the
-    same answer. A page not there fails, and so does a $PAGE_LIMITS that names none
-    (grado-factorio-tools#451).
+    (grado-factorio-tools#116). So has the tracker page, which CLAUDE.md has a session read before
+    it starts a ticket (grado-factorio-tools#631). The limits are in $PAGE_LIMITS and
+    nowhere else. A page is measured with LF line endings, which is how the repository stores it, so
+    a checkout with CRLF gets the same answer. A page not there fails, and so does a $PAGE_LIMITS
+    that names none (grado-factorio-tools#451).
 
     THE TRACKED MARKDOWN IS READ BY markdown-check.ps1 -All (grado-factorio-tools#74). A page that
     moves leaves its links behind, and nothing else reads them. This script had a link check of its
@@ -334,7 +335,7 @@ $NEEDS_GAME = @('dump-walk.ps1', 'load-harness.ps1', 'locale-check.ps1', 'trace-
 # Of those, each whose -SelfTest -NoGame runs the cases that need no game. This runs them.
 $NO_GAME_CASES = @('trace-definitions.ps1')
 # Bytes, with LF line endings; a page must be under its limit. Paths are from the repository root.
-$PAGE_LIMITS = [ordered]@{ 'CLAUDE.md' = 4200; 'docs/agents/code-review.md' = 5100; 'docs/agents/code-review-prose.md' = 2000 }
+$PAGE_LIMITS = [ordered]@{ 'CLAUDE.md' = 4200; 'docs/agents/code-review.md' = 5100; 'docs/agents/code-review-prose.md' = 2000; 'docs/agents/issue-tracker.md' = 23700 }
 # Characters a line of tracked Markdown prose may run to. What counts is in markdown-check.ps1's
 # header.
 $MARKDOWN_LINE_LIMIT = 100
