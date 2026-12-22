@@ -1125,13 +1125,16 @@ function Invoke-SelfTest {
                 $byPath.Text -match "(?m)^FAILED - pr-body-check: .*, and 1 line\(s\) over 40 characters\. 1 line\(s\) over 40 are rewrapped by markdown-rewrap\.ps1: $rewrap -Path $quotedFile -MaxLineLength 40\r?$" -and
                 $byBody.Code -eq 1 -and $byBody.Text -match $named -and
                 $byBody.Text -match "(?m)rewrapped by markdown-rewrap\.ps1: $rewrap -Path <the body, saved as a \.md file> -MaxLineLength 40\r?$" } }
-        @{ Name = '-MaxLineLength 0 is refused, not taken as no limit: exit 1, and one FAILED line of its own on stderr, with no error view (#501)'; Test = {
+        @{ Name = 'a -MaxLineLength of 0 or less is refused, not taken as no limit: exit 1, and one FAILED line of its own on stderr, with no error view (#501)'; Test = {
             $file = Join-Path $temp 'zero.md'
             Set-Content -LiteralPath $file -Value "## Summary`n`nA change.`n`n$marked"
-            $zero = & $run @($file, '-MaxLineLength', '0')
+            $refused = foreach ($limit in '0', '-1') {
+                $r = & $run @($file, '-MaxLineLength', $limit)
+                Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ')
+                $r.Code -eq 1 -and $r.Text -cmatch '\AFAILED - pr-body-check: -MaxLineLength must be 1 or more\. Leave it out for no limit\.\r?\n\z'
+            }
             $onOut = (& pwsh -NoProfile -File $PSCommandPath $file -MaxLineLength 0 2>$null | Out-String).Trim()
-            Write-Host ($zero.Text.TrimEnd() -replace '(?m)^', '    ')
-            $zero.Code -eq 1 -and $zero.Text -cmatch '\AFAILED - pr-body-check: -MaxLineLength must be 1 or more\. Leave it out for no limit\.\r?\n\z' -and $onOut -ceq '' } }
+            $refused -notcontains $false -and $onOut -ceq '' } }
         @{ Name = 'with -MaxLineLength 40, a long line where a file has front matter is named as rewrapped by hand, by file or by -Body, as the rewrap reads a file and leaves it; one after that block is not (PR #522''s panel review)'; Test = {
             $file = Join-Path $temp 'body-hand.md'
             $line = 'This prose line runs well past the forty character limit.'
