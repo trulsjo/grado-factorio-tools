@@ -59,6 +59,10 @@ A run with `-Fragment`, below, checks the first three alone.
 - **`-MaxLineLength`**, with a limit: no prose line of the body is longer than it, by
   `markdown-check.ps1 -Body -MaxLineLength`'s rule, and a failure names `markdown-rewrap.ps1`
   (#483).
+- **`-RequireRevertList`**: a body with a table whose first header cell is `Revert` or `Reverted`
+  holds the reverts' list, a code block with `Reverts = @(`, or a `scripts/revert-run.ps1` command
+  with `-Defaults` or `-Conditions`, which write their own, in a code span or a code block (#628;
+  Truls, 2026-12-22, at its triage). That one is there is checked, not that it covers each row.
 - **`-Fragment`**, for text that is not a whole body, as a reviewer's report that goes into one:
   the template's headings and markers, rules 4 and 5, are not checked, nor is
   `-RequireSummaryVisual`; the rest run as asked, and the summary line says the template was not

@@ -18,8 +18,10 @@
     closes by a `Closes #N` line, and exit 1 names each that does, or says the open pull requests
     could not be listed. With -MaxLineLength, a tenth: no prose line of the body is longer than the
     limit, by markdown-check.ps1's rule, and exit 1 names each line that is, and
-    markdown-rewrap.ps1. With -Fragment, the template's headings, markers and Summary are not
-    checked, and exit 0 says nothing of them.
+    markdown-rewrap.ps1. With -RequireRevertList, an eleventh: a body with a table of reverts holds
+    a revert list, or a revert-run.ps1 command that writes its own, and exit 1 names each such
+    table's line where it holds neither. With -Fragment, the template's headings, markers and
+    Summary are not checked, and exit 0 says nothing of them.
 
 .DESCRIPTION
     WHY (grado-factorio-tools#96). Pull requests here are rebase-merged, which rewrites every SHA on
@@ -204,6 +206,21 @@
     With no limit, no length is checked, so a consumer that does not ask checks what it did before.
     This repository's CI passes 100, and so does the refuse-pr-body.ps1 hook as wired here.
 
+    A TABLE OF REVERTS HAS THEIR LIST, WITH -RequireRevertList (grado-factorio-tools#628). A body
+    that shows what each revert did and leaves out the list cannot be run again by its reader. The
+    review panel found it by hand on five of the eight PRs #617 to #624. A table of reverts is one
+    whose header row's first cell is `Revert` or `Reverted` alone, in any case, as revert-run.ps1's
+    own table opens. Its row is told by the delimiter row under it. What passes every such table of
+    the body is a code block with a line holding `Reverts = @(`, its key quoted or not, the opening
+    of the list revert-run.ps1 -List reads; or a revert-run.ps1 command with -Defaults or
+    -Conditions, which write their own reverts, in a code span, over more than one line or not, or
+    on one line of a code block. A code block is a fenced one or an indented one, by the rules the
+    Summary's visual is read by, and a table inside one is text shown, not a table of the body.
+    `Reverts =` in prose, a code span of it too, is no list. That one is there is checked, not that
+    it covers each row (Truls, 2026-12-22, on #628). It is asked for, by the same ruling: a consumer
+    that does not ask checks what it did before. This repository's CI asks, and so does the
+    refuse-pr-body.ps1 hook as wired here.
+
     TEXT THAT IS NOT A WHOLE BODY, WITH -Fragment (grado-factorio-tools#509). A reviewer's report
     pasted into a body, or a comment, carries no template, so it failed on the headings and markers
     whatever else it held: in trulsjo/grado-factorio-modpack#437 a pre-PR reviewer's report named
@@ -269,7 +286,15 @@
     commit message, which GitHub reads too; a reference to another repository, which is left out;
     two pull requests that share a commit but close no issue in common; a closing keyword GitHub
     reads that Get-ClosingKeyword does not, by the limits above; a pull request past the first 1000
-    gh lists; and one opened after the check ran.
+    gh lists; and one opened after the check ran. Of tables of reverts: whether the list or the
+    command is of the reverts the table shows, or lists any, as a code block that only mentions the
+    command, `Reverts = @( )`, or a command given -List too, whose list is left out; one whose first
+    header cell says more or other than the one word, markup round it too, as `**Reverted**`;
+    reverts told with no table; a table in a block quote, on a list marker's own line or in HTML; a
+    list whose `@(` stands on the line after `Reverts =`, which is not found; a list in an indented
+    code block inside a list item, or in any code block inside a block quote, which is not found;
+    and a revert-run.ps1 command in a code block continued on the next line, whose -Defaults or
+    -Conditions stands there, which is not found, so the table fails.
 
 .PARAMETER Path
     The file holding the body, as handed to `gh pr create --body-file`.
@@ -307,6 +332,10 @@
     Fail the body for each prose line longer than this many characters, 1 or more, as above.
     Without it, length is not checked. Below 1 a check is refused: exit 1, one FAILED line on
     stderr, and nothing read. -SelfTest does not read it.
+
+.PARAMETER RequireRevertList
+    Fail a body that holds a table of reverts and neither their list nor a revert-run.ps1 command
+    with -Defaults or -Conditions, as above. Off unless asked.
 
 .PARAMETER Fragment
     Read the text as a fragment of a body, as a reviewer's report or a comment: the template's
@@ -346,6 +375,7 @@ param(
     [switch] $CheckClosing,
     [int] $PullRequest,
     [int] $MaxLineLength = 0,
+    [switch] $RequireRevertList,
     [switch] $Fragment
 )
 
@@ -536,6 +566,53 @@ function Get-VisualProblem {
         elseif ($line -match '^\S') { $inList = $false }
     }
     if ($seen) { '`## Summary` holds no visual: no fenced or indented code block stands under it' }
+}
+
+function Get-RevertTableProblem {
+    <#  The line of the header row of each table of reverts in $Text, where $Text holds neither a
+        revert list nor a revert-run.ps1 command that writes its own reverts; none where it holds
+        either. Code blocks are told by the rules Get-VisualProblem reads them by.  #>
+    param([Parameter(Mandatory)] [AllowEmptyString()] [string] $Text)
+    $command = 'revert-run\.ps1\b.*\s-(?:Defaults|Conditions)\b'
+    $list = '\bReverts[''"]?\s*=\s*@\('
+    $header = '^\s*\|?\s*Revert(?:ed)?\s*(?:\||$)'
+    $delimiter = '^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$'
+    $tables = [System.Collections.Generic.List[int]]::new()
+    # The lines of the block of prose being read, for its code spans, which may run over lines.
+    $block = [System.Collections.Generic.List[string]]::new()
+    # Ends that block: empties it, and says whether a code span of it held the command.
+    $closeBlock = {
+        $spans = @([regex]::Matches($block -join ' ', '(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)') | ForEach-Object Value)
+        $block.Clear()
+        [bool] @($spans -match $command)
+    }
+    $fenced = $false; $blank = $true; $inList = $false; $last = ''; $n = 0
+    foreach ($line in $Text -split '\r?\n') {
+        $n++
+        $fence = $line -match '^\s*(```|~~~)'
+        if ($fence) {
+            $fenced = -not $fenced; $blank = $false
+            if ($line -match '^\S') { $inList = $false }
+        }
+        elseif ($fenced -or ($blank -and -not $inList -and $line -match '^(?: {4}|\t)\s*\S')) {
+            if ($line -match $list -or $line -match $command) { return }
+        }
+        elseif ($line -match '^\s*$') { $blank = $true }
+        else {
+            $blank = $false
+            $item = $line -match '^\s*(?:[-*+]|\d+[.)])\s'
+            if ($item) { $inList = $true } elseif ($line -match '^\S') { $inList = $false }
+            if ($last -match $header -and $line -match $delimiter -and "$last$line".Contains('|')) { $tables.Add($n - 1) }
+            if ($item -and (& $closeBlock)) { return }
+            $block.Add($line.Trim()); $last = $line
+            continue
+        }
+        # Anything but a line of prose ends the block before it.
+        $last = ''
+        if (& $closeBlock) { return }
+    }
+    if (& $closeBlock) { return }
+    $tables
 }
 
 function Invoke-SelfTest {
@@ -1169,6 +1246,77 @@ function Invoke-SelfTest {
             $got = & $run @($linked, '-MaxLineLength', '40')
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
             $got.Code -eq 0 -and $got.Text -match ' No prose line is over 40 characters\.' } }
+        @{ Name = 'a table of reverts with no list is found by its header row''s line, under Reverted or Revert, in any case, in a list item and with no outer pipes; a cell of more words, a second cell, a row with no delimiter row under it and a rule under a line of prose are none (#628)'; Test = {
+            $at = { param([string] $Text) @(Get-RevertTableProblem $Text) -join ',' }
+            $tables = [ordered]@{
+                'Reverted' = "Text.`n`n| Reverted | Result |`n|---|---|`n| x | fails |"
+                'Revert' = "Text.`n`n| Revert | Result |`n|:---|---:|`n| x | fails |"
+                'small' = "Text.`r`n`r`n| reverted | Result |`r`n| - | - |`r`n"
+                'in an item' = "- Text:`n`n  | Reverted | Result |`n  |---|---|"
+                'no outer pipes' = "Text.`n`nReverted | Result`n---|---"
+            }
+            $none = [ordered]@{
+                'none' = 'No table at all.'
+                'more words' = "| Reverted line | Result |`n|---|---|"
+                'second cell' = "| Name | Reverted |`n|---|---|"
+                'no delimiter' = "| Reverted | Result |`n| x | fails |"
+                'a heading' = "Reverted`n---"
+            }
+            $two = & $at "| Reverted | a |`n|---|---|`n`n| Revert | b |`n|---|---|"
+            $wrong = @($tables.Keys | Where-Object { (& $at $tables[$_]) -cne '3' }) + @($none.Keys | Where-Object { (& $at $none[$_]) -cne '' })
+            Write-Host "    wrong: $($wrong -join ', '); two tables: $two"
+            $wrong.Count -eq 0 -and $two -ceq '1,4' } }
+        @{ Name = 'a table of reverts passes with a Reverts = list in a fenced or an indented code block, before the table or after; in prose, in a code span, under another name, with no @( or indented with no code block it does not (#628)'; Test = {
+            $table = "| Reverted | Result |`n|---|---|`n| x | fails |"
+            $list = "@{ Reverts = @(`n    @{ Name = 'x' }`n) }"
+            $passes = @("$table`n`n``````powershell`n$list`n``````", "~~~`n$list`n~~~`n`n$table", "$table`n`n    @{ Reverts = @( @{ Name = 'x' } ) }",
+                "$table`n`n``````powershell`n@{ 'Reverts'=@(`n``````")
+            $fails = @("$table`n`nIts Reverts = list is in the scratch folder.", "$table`n`nIts ``Reverts = @(...)`` is in the scratch folder.",
+                "$table`n`n``````powershell`n@{ NoReverts = @() }`n``````", "$table`n`n``````text`nReverts all of it`n``````",
+                "$table`n`n``````text`na code block with Reverts =`n``````", "$table`n`n``````powershell`nif (`$data.Reverts == 0) { }`n``````",
+                # Indented, and no code block: a paragraph's second line, and a list item's
+                # paragraph.
+                "$table`n`nThe list:`n    @{ Reverts = @( @{ Name = 'x' } ) }", "$table`n`n- The list:`n`n    @{ Reverts = @( @{ Name = 'x' } ) }")
+            $said = (@($passes | ForEach-Object { @(Get-RevertTableProblem $_).Count }) -join '') + ' ' + (@($fails | ForEach-Object { @(Get-RevertTableProblem $_).Count }) -join '')
+            Write-Host "    $said"
+            $said -ceq '0000 11111111' } }
+        @{ Name = 'a table of reverts passes with a revert-run.ps1 command and -Defaults, in a code span or a code block (#628)'; Test = {
+            $table = "| Revert | Result |`n|---|---|`n| x | fails |"
+            $said = @("- Run by ``pwsh -File scripts/revert-run.ps1 -List <the list>`n  -Defaults scripts/x.ps1``:`n`n$table", "$table`n`n``````sh`npwsh -File scripts/revert-run.ps1 -Defaults scripts/x.ps1`n``````",
+                "$table`n`nRun by ``scripts/revert-run.ps1 -Defaults x.ps1``") | ForEach-Object { @(Get-RevertTableProblem $_).Count }
+            ($said -join '') -ceq '000' } }
+        @{ Name = 'a table of reverts passes with a revert-run.ps1 command and -Conditions, in a code span or a code block (#628)'; Test = {
+            $table = "| Revert | Result |`n|---|---|`n| x | fails |"
+            $said = @("- Run by ``pwsh -File scripts/revert-run.ps1`n  -Conditions scripts/x.ps1 -Base main``:`n`n$table", "$table`n`n    pwsh -File scripts/revert-run.ps1 -Conditions scripts/x.ps1") |
+                ForEach-Object { @(Get-RevertTableProblem $_).Count }
+            ($said -join '') -ceq '00' } }
+        @{ Name = 'a revert-run.ps1 command with -List alone, one told in prose, one whose switch is in another code span, list item or paragraph, and another script''s -Defaults, do not pass a table of reverts (#628)'; Test = {
+            $table = "| Reverted | Result |`n|---|---|`n| x | fails |"
+            $said = @("Run by ``scripts/revert-run.ps1 -List x.psd1``.", 'Run by scripts/revert-run.ps1 -Defaults x.ps1.', "Run by ``scripts/revert-run.ps1`` with ``-Defaults``.",
+                "- Run ``scripts/revert-run.ps1 -List x`n- and -Defaults y`` too.", "Run ``scripts/revert-run.ps1 -List x`n`nand -Defaults y`` too.", "Run ``scripts/other.ps1 -Defaults x``.",
+                "``````sh`nscripts/revert-run.ps1 -List x`nscripts/other.ps1 -Defaults x`n``````", "Run ``scripts/revert-run.ps1 -DefaultsOnly x``.") |
+                ForEach-Object { @(Get-RevertTableProblem "$_`n`n$table").Count }
+            Write-Host "    $($said -join '')"
+            ($said -join '') -ceq '11111111' } }
+        @{ Name = 'a table of reverts inside a fenced or an indented code block is text shown, and no table of the body (#628)'; Test = {
+            $table = "| Reverted | Result |`n|---|---|"
+            $said = @("``````text`n$table`n``````", "~~~`n$table`n~~~", "Text.`n`n    | Reverted | Result |`n    |---|---|") | ForEach-Object { @(Get-RevertTableProblem $_).Count }
+            ($said -join '') -ceq '000' } }
+        @{ Name = 'run with -RequireRevertList, a body with a table of reverts alone exits 1 naming its line and what would pass, with -Fragment too; with the list it passes and says so; without the switch the table alone passes and nothing is said of it (#628)'; Test = {
+            $file = Join-Path $temp 'body-reverts.md'
+            $table = "| Reverted | Result |`n|---|---|`n| x | fails |"
+            Set-Content -LiteralPath $file -Value "## Summary`n`nA change.`n`n$table`n`n$marked"
+            $refused = & $run @($file, '-RequireRevertList')
+            $fragment = & $run @($file, '-RequireRevertList', '-Fragment')
+            $unasked = & $run @($file)
+            Set-Content -LiteralPath $file -Value "## Summary`n`nA change.`n`n$table`n`n``````powershell`n@{ Reverts = @( ) }`n```````n`n$marked"
+            $passed = & $run @($file, '-RequireRevertList')
+            ($refused, $passed) | ForEach-Object { Write-Host ($_.Text.TrimEnd() -replace '(?m)^', '    ') }
+            $named = '(?m)^pr-body-check: line 5 opens a table of reverts, .*Reverts = @\(.*-Defaults or -Conditions, in a code span or a code block\.\r?$'
+            $refused.Code -eq 1 -and $refused.Text -match $named -and $refused.Text -match '(?m)^FAILED - pr-body-check: .*, and 1 table\(s\) of reverts with no revert list\.\r?$' -and
+                $fragment.Code -eq 1 -and $fragment.Text -match $named -and
+                $passed.Code -eq 0 -and $passed.Text -match ' No table of reverts stands with no revert list' -and
+                $unasked.Code -eq 0 -and $unasked.Text -notmatch 'revert' } }
         @{ Name = 'a body that fails for another reason, with or without -MaxLineLength, and has no long line, names no rewrap (#483)'; Test = {
             $bare = Join-Path $temp 'body-bare.md'
             Set-Content -LiteralPath $bare -Value 'No headings at all.'
@@ -1250,6 +1398,10 @@ $visual = @(if ($RequireSummaryVisual -and -not $Fragment) { Get-VisualProblem -
 foreach ($v in $visual) {
     Write-Host "pr-body-check: $v. The pr skill's Summary is the smallest diagram, diff sketch, tree or pseudocode that makes the point, in a code block."
 }
+$unlisted = @(if ($RequireRevertList) { Get-RevertTableProblem -Text "$Body" })
+foreach ($t in $unlisted) {
+    Write-Host "pr-body-check: line $t opens a table of reverts, and the body holds nothing to run them again from. Give their list in a code block, the ``@{ Reverts = @( ... ) }`` that revert-run.ps1 -List reads, or, where the run wrote its own, the revert-run.ps1 command with its -Defaults or -Conditions, in a code span or a code block."
+}
 $siblings = @(if ($CiteSiblings) { Get-SiblingProblem -Text "$Body" })
 foreach ($s in $siblings) {
     Write-Host "pr-body-check: line $($s.Line) says `"$($s.Sentence)`", a statement about a sibling with no $($s.Missing -replace '^an? ' -replace ' and an? ', ' and no '). Give it the commit and the date it was read at."
@@ -1305,15 +1457,17 @@ if ($RequireSummaryVisual -and -not $Fragment) { $found += "$($visual.Count) Sum
 if ($CiteSiblings) { $found += "$($siblings.Count) statement(s) about a sibling lack a commit or an ISO date" }
 if ($CheckRuns -and $Head) { $found += "$($runs.Count) problem(s) with the cited runs" }
 if ($CheckClosing) { $found += "$($overlaps.Count) problem(s) with the issues it closes and the other open pull requests" }
+if ($RequireRevertList) { $found += "$($unlisted.Count) table(s) of reverts with no revert list" }
 if ($MaxLineLength) { $found += "$($long.Count) line(s) over $MaxLineLength characters" }
-if ($read.Off -or $closing -or $format -or $headings -or $markers -or $visual -or $siblings -or $runs -or $overlaps -or $long) {
+if ($read.Off -or $closing -or $format -or $headings -or $markers -or $visual -or $siblings -or $runs -or $overlaps -or $unlisted -or $long) {
     Write-Host ''
     Write-Host "FAILED - pr-body-check: $(($found | Select-Object -SkipLast 1) -join ', '), and $($found[-1]).$unchecked$rewrapHint"
     exit 1
 }
 $cited = if ($CiteSiblings) { ' Each statement about a sibling carries a commit and an ISO date.' } else { '' }
 $drawn = if ($RequireSummaryVisual -and -not $Fragment) { ' ## Summary holds a visual.' } else { '' }
+$listed = if ($RequireRevertList) { ' No table of reverts stands with no revert list or command that writes one.' } else { '' }
 $short = if ($MaxLineLength) { " No prose line is over $MaxLineLength characters." } else { '' }
 $template = if ($Fragment) { '' } else { ", and the pr template's three headings stand once each, in order, with ## Evidence and ## Merge Danger each carrying its markers" }
-Write-Host "OK - pr-body-check: $($read.On) word(s) of the body name a commit, each on $Main$(if ($Fragment) { ', and' } else { ',' }) no closing keyword stands outside a Closes #N line$template.$drawn$cited$short$unchecked No line holds a format character this rule refuses."
+Write-Host "OK - pr-body-check: $($read.On) word(s) of the body name a commit, each on $Main$(if ($Fragment) { ', and' } else { ',' }) no closing keyword stands outside a Closes #N line$template.$drawn$cited$listed$short$unchecked No line holds a format character this rule refuses."
 exit 0

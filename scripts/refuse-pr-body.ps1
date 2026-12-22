@@ -27,18 +27,17 @@
     pr-body-check.ps1 unchanged, after the body file; the example passes none, the check's defaults,
     and a consumer adds on its own line the ones its gate uses (ADR 0004 decision 5). This
     repository passes -CiteSiblings -RequireSummaryVisual, as CI and the create command do, and
-    -CheckRuns, -CheckClosing and -MaxLineLength 100, as CI does. With -CheckRuns among them, a
-    `gh pr edit` also hands the check -Head and the head `gh pr view` names for the pull request the
-    edit names in the word after `edit`, or for the current branch's where that word is an option,
-    as in
-    `gh pr edit -F b.md 459` (#455); where gh names none, the check reads no run and says so. With
-    -CheckClosing, it hands -PullRequest and the number `gh pr view` names for the same pull
-    request, so the check leaves that one out (#463); where gh names none, it hands none, and an
-    edit whose body closes an issue is then refused as closing it with its own pull request. A
-    `gh pr create` hands neither: the pull request does not exist yet. The check runs in `cwd`,
-    since it asks git about the commits a body cites, and gh which pull request a branch has. The
-    `case` keeps PowerShell from starting before every shell command: whatever is refused holds `gh`
-    and `pr`, or `gh` and `issue`.
+    -CheckRuns, -CheckClosing, -RequireRevertList and -MaxLineLength 100, as CI does. With
+    -CheckRuns among them, a `gh pr edit` also hands the check -Head and the head `gh pr view` names
+    for the pull request the edit names in the word after `edit`, or for the current branch's where
+    that word is an option, as in `gh pr edit -F b.md 459` (#455); where gh names none, the check
+    reads no run and says so. With -CheckClosing, it hands -PullRequest and the number `gh pr view`
+    names for the same pull request, so the check leaves that one out (#463); where gh names none,
+    it hands none, and an edit whose body closes an issue is then refused as closing it with its own
+    pull request. A `gh pr create` hands neither: the pull request does not exist yet. The check
+    runs in `cwd`, since it asks git about the commits a body cites, and gh which pull request a
+    branch has. The `case` keeps PowerShell from starting before every shell command: whatever is
+    refused holds `gh` and `pr`, or `gh` and `issue`.
 
     WHAT IT REFUSES, for each `gh pr create` and `gh pr edit` in the command (Truls's rulings on
     #259, 2026-10-26):
@@ -101,10 +100,11 @@
     The arguments that follow the body file on pr-body-check.ps1's command line: every argument this
     is given that it does not take itself. None by default. pr-body-check.ps1's header names its
     options; a consumer's gate may pass -CiteSiblings and -RequireSummaryVisual, as this
-    repository's does, which also passes -CheckRuns, -CheckClosing and -MaxLineLength 100. With
-    -CheckRuns, -Head is added on `gh pr edit`, and with -CheckClosing, -PullRequest, as HOW IT IS
-    WIRED says. -MaxLineLength and its value also go to markdown-check.ps1 -Body, as WHAT IT
-    REFUSES says; written -MaxLineLength:100, as one word, they do not.
+    repository's does, which also passes -CheckRuns, -CheckClosing, -RequireRevertList and
+    -MaxLineLength 100. With -CheckRuns, -Head is added on `gh pr edit`, and with -CheckClosing,
+    -PullRequest, as HOW IT IS WIRED says. -MaxLineLength and its value also go to
+    markdown-check.ps1 -Body, as WHAT IT REFUSES says; written -MaxLineLength:100, as one word, they
+    do not.
 
 .EXAMPLE
     The wired command: the PreToolUse hook a consumer puts in its .claude/settings.json, as HOW

@@ -459,8 +459,9 @@ holding `gh` and `issue` for these. A `-MaxLineLength` the wiring passes reaches
 `markdown-check.ps1 -Body` too (#483).
 
 This repository wires it in its tracked `.claude/settings.json`, with the arguments CI hands the
-check, `-CiteSiblings -RequireSummaryVisual -CheckRuns -CheckClosing -MaxLineLength 100`. A
-consumer's line is the first `.EXAMPLE` in [the script's header](scripts/refuse-pr-body.ps1), which passes none, and the
+check,
+`-CiteSiblings -RequireSummaryVisual -CheckRuns -CheckClosing -RequireRevertList -MaxLineLength 100`.
+A consumer's line is the first `.EXAMPLE` in [the script's header](scripts/refuse-pr-body.ps1), which passes none, and the
 consumer adds the arguments its own gate uses after the script's path ([ADR 0004](docs/adr/0004-a-shared-hook-is-wired-from-the-pin-by-each-consumer.md), decision 5).
 
 Every argument after the script, `-CheckArgs`, goes to `pr-body-check.ps1` after the body
@@ -739,11 +740,14 @@ With `-CheckClosing` it fails a body that closes an issue another open pull requ
 naming that pull request, and one where gh cannot list them (#463); `-PullRequest` names the
 body's own, which is left out. With `-MaxLineLength` it fails a prose line longer than the
 limit, by `markdown-check.ps1`'s rule, and names `markdown-rewrap.ps1` (#483). With
-`-Fragment` it reads text that is not a whole body, as a reviewer's report, and leaves out the
-template's headings, markers and Summary, saying so (#509).
+`-RequireRevertList` it fails a body that holds a table of reverts, its first header cell `Revert`
+or `Reverted`, and neither their `Reverts =` list in a code block nor a `revert-run.ps1` command
+with `-Defaults` or `-Conditions`, in a code span or a code block (#628). With `-Fragment` it reads
+text that is not a whole body, as a reviewer's report, and leaves out the template's headings,
+markers and Summary, saying so (#509).
 
-CI runs it, with `-CiteSiblings`, `-RequireSummaryVisual`, `-CheckRuns`, `-CheckClosing` and
-`-MaxLineLength 100`, on
+CI runs it, with `-CiteSiblings`, `-RequireSummaryVisual`, `-CheckRuns`, `-CheckClosing`,
+`-RequireRevertList` and `-MaxLineLength 100`, on
 the body of every pull request here, and again when the body is edited, in a workflow of its own,
 `body.yml`, so that an edit does not run the self-tests again (#627). A word that names no
 commit in the clone, such as one of another repository, is said to be unchecked and passes. What
