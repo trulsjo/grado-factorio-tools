@@ -22,8 +22,8 @@
     other folder is skipped, so one that is not cloned there, or is on a commit without the
     submodule, is not read, and no line says so: the last line counts those read.
 
-    WHAT IT READS. In each, `git fetch origin refs/heads/main`, then at the commit that gives,
-    documents included, not at what its checkout holds:
+    WHAT IT READS. In each, not in its submodules, `git fetch origin refs/heads/main`, then at the
+    commit that gives, documents included, not at what its checkout holds:
     - each line holding vendor/grado-factorio-tools/scripts/<script>;
     - each line that ends in vendor/grado-factorio-tools/scripts, with at most a slash, a quote and
       a closing parenthesis after it, as a path held to name a script apart from it does.
@@ -148,7 +148,7 @@ function Get-Consumer {
 # says the second there alone.
 function Find-Line {
     param([Parameter(Mandatory)] [string] $Folder, [Parameter(Mandatory)] [string] $Commit, [Parameter(Mandatory)] [string[]] $Pattern)
-    $grep = Read-Git $Folder (@('grep', '-n', '-z', '-I', '--no-color') + $Pattern + $Commit)
+    $grep = Read-Git $Folder (@('grep', '-n', '-z', '-I', '--no-color', '--no-recurse-submodules') + $Pattern + $Commit)
     if ($grep.Err -or $grep.Code -notin 0, 1) { throw "its grep failed: git exited $($grep.Code). $($grep.Err)".TrimEnd() }
     foreach ($hit in $grep.Out) {
         $path, $number, $null = $hit -split "`0", 3
@@ -161,7 +161,7 @@ function Get-ConsumerItem {
     param([Parameter(Mandatory)] [string] $Folder, [Parameter(Mandatory)] [string[]] $Names, [Parameter(Mandatory)] [string] $Date)
     $paths = Read-Submodule $Folder
     if ($paths.Code) { throw "its .gitmodules could not be read: $($paths.Err)" }
-    $fetch = Read-Git $Folder @('fetch', '--quiet', 'origin', 'refs/heads/main')
+    $fetch = Read-Git $Folder @('fetch', '--quiet', '--no-recurse-submodules', 'origin', 'refs/heads/main')
     if ($fetch.Code) { throw "its fetch failed: $($fetch.Err)" }
     # The fetch's own answer: origin/main may be one an earlier fetch left.
     $commit = (Read-Git $Folder @('rev-parse', 'FETCH_HEAD')).Out[0]
@@ -204,11 +204,12 @@ function Invoke-BlastRadius {
 function Invoke-SelfTest {
     $temp = Join-Path ([IO.Path]::GetTempPath()) "blast-radius-selftest-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     New-Item -ItemType Directory -Path $temp -Force | Out-Null
-    # A global config of the fixtures' own, which would break a grep read without its options, and
-    # holds none of the machine's, as a core.hooksPath.
+    # A global config of the fixtures' own, which would break a fetch or a grep run without its
+    # options, and holds none of the machine's, as a core.hooksPath.
     $config = Join-Path $temp 'global.gitconfig'
     Set-Content -LiteralPath $config -Value '[user]', 'name = self-test', 'email = self-test@example.invalid', '[init]', 'defaultBranch = main',
-    '[color]', 'ui = always', '[grep]', 'column = true', '[core]', 'autocrlf = false'
+    '[color]', 'ui = always', '[grep]', 'column = true', '[core]', 'autocrlf = false',
+    '[submodule]', 'recurse = true', '[protocol "file"]', 'allow = always'
     $env:GIT_CONFIG_GLOBAL = $config
     $script:n = 0; $script:failures = 0
     $check = {
@@ -390,6 +391,25 @@ function Invoke-SelfTest {
             }
         }
         & $check 'a grep that ends below 0 or above 1 is a failure, though it wrote nothing' (-not $passed) ($passed -join "`n")
+
+        # A consumer whose submodule is checked out, holds a hit of its own, and has an origin
+        # that is not there.
+        $library = Join-Path $temp 'library'
+        New-Item -ItemType Directory -Path $library -Force | Out-Null
+        git -C $library init --quiet
+        & $write (Join-Path $library 'own.md') "vendor/grado-factorio-tools/scripts/a.ps1`n"
+        $null = & $commit $library 'its own'
+        $full = Join-Path $temp 'full'
+        New-Item -ItemType Directory -Path $full -Force | Out-Null
+        $origin = & $consumer $full 'full' 'full' @{ 'use.md' = "vendor/grado-factorio-tools/scripts/a.ps1`n" }
+        git -C $origin submodule --quiet add $library $SUBMODULE
+        $null = & $commit $origin 'the submodule'
+        git -C (Join-Path $full 'full') pull --quiet --no-recurse-submodules
+        git -C (Join-Path $full 'full') submodule --quiet update --init
+        git -C (Join-Path $full "full/$SUBMODULE") remote set-url origin (Join-Path $temp 'not-there')
+        $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $full
+        & $check 'with submodule.recurse set, the submodule is neither fetched nor read: its own line is not the consumer''s' (
+            $r.Code -eq 0 -and $r.Lines.Count -eq 4 -and $r.Lines[1] -ceq '  `use.md:1` names `a.ps1`.') ($r.Lines -join "`n")
 
         # Each run that would read nothing.
         $empty = Join-Path $temp 'empty'
