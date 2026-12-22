@@ -1108,13 +1108,12 @@ function Invoke-SelfTest {
             ($runs, $open) | ForEach-Object { Write-Host ($_.Text.TrimEnd() -replace '(?m)^', '    ') }
             $runs.Code -eq 1 -and $runs.Text -match 'run 111111111 could not be read: HTTP 404: Not Found' -and
                 $open.Code -eq 1 -and $open.Text -match 'the open pull requests could not be listed, .*: HTTP 404: Not Found' } }
-        @{ Name = 'with -MaxLineLength 40, a prose line over 40 fails the body, named with its length, and the failure line names markdown-rewrap.ps1 with the body''s file, or with none for -Body; a link''s target is not counted, as markdown-check.ps1 counts; 0 is refused (#483)'; Test = {
+        @{ Name = 'with -MaxLineLength 40, a prose line over 40 fails the body, named with its length, and the failure line names markdown-rewrap.ps1 with the body''s file, or with none for -Body; a link''s target is not counted, as markdown-check.ps1 counts (#483)'; Test = {
             $file = Join-Path $temp "body-long's.md"
             $text = "## Summary`n`nThis prose line runs well past the forty character limit.`n`nSee [it](https://example.com/a/very/long/address/not/counted/at/all) now.`n`n$marked"
             Set-Content -LiteralPath $file -Value $text
             $byPath = & $run @($file, '-MaxLineLength', '40')
             $byBody = & $run @('-Body', $text, '-MaxLineLength', '40')
-            $zero = & $run @($file, '-MaxLineLength', '0')
             Write-Host ($byPath.Text.TrimEnd() -replace '(?m)^', '    ')
             $named = '(?m)^pr-body-check: line 3: the line is 57 characters, over the limit of 40, link targets and addresses not counted\.\r?$'
             # The rewrap beside this script, from the directory $run runs in, and the body's own
@@ -1125,8 +1124,14 @@ function Invoke-SelfTest {
             $byPath.Code -eq 1 -and $byPath.Text -match $named -and @([regex]::Matches($byPath.Text, '(?m)^pr-body-check: line ')).Count -eq 1 -and
                 $byPath.Text -match "(?m)^FAILED - pr-body-check: .*, and 1 line\(s\) over 40 characters\. 1 line\(s\) over 40 are rewrapped by markdown-rewrap\.ps1: $rewrap -Path $quotedFile -MaxLineLength 40\r?$" -and
                 $byBody.Code -eq 1 -and $byBody.Text -match $named -and
-                $byBody.Text -match "(?m)rewrapped by markdown-rewrap\.ps1: $rewrap -Path <the body, saved as a \.md file> -MaxLineLength 40\r?$" -and
-                $zero.Code -ne 0 -and $zero.Text -match '-MaxLineLength must be 1 or more' } }
+                $byBody.Text -match "(?m)rewrapped by markdown-rewrap\.ps1: $rewrap -Path <the body, saved as a \.md file> -MaxLineLength 40\r?$" } }
+        @{ Name = '-MaxLineLength 0 is refused, not taken as no limit: exit 1, and one FAILED line of its own on stderr, with no error view (#501)'; Test = {
+            $file = Join-Path $temp 'zero.md'
+            Set-Content -LiteralPath $file -Value "## Summary`n`nA change.`n`n$marked"
+            $zero = & $run @($file, '-MaxLineLength', '0')
+            $onOut = (& pwsh -NoProfile -File $PSCommandPath $file -MaxLineLength 0 2>$null | Out-String).Trim()
+            Write-Host ($zero.Text.TrimEnd() -replace '(?m)^', '    ')
+            $zero.Code -eq 1 -and $zero.Text -cmatch '\AFAILED - pr-body-check: -MaxLineLength must be 1 or more\. Leave it out for no limit\.\r?\n\z' -and $onOut -ceq '' } }
         @{ Name = 'with -MaxLineLength 40, a long line where a file has front matter is named as rewrapped by hand, by file or by -Body, as the rewrap reads a file and leaves it; one after that block is not (PR #522''s panel review)'; Test = {
             $file = Join-Path $temp 'body-hand.md'
             $line = 'This prose line runs well past the forty character limit.'
@@ -1194,7 +1199,10 @@ if ($SelfTest) {
 
 # A limit that came out as 0 must not pass for a limit that was never asked for, as in
 # markdown-check.ps1.
-if ($PSBoundParameters.ContainsKey('MaxLineLength') -and $MaxLineLength -lt 1) { throw '-MaxLineLength must be 1 or more. Leave it out for no limit.' }
+if ($PSBoundParameters.ContainsKey('MaxLineLength') -and $MaxLineLength -lt 1) {
+    [Console]::Error.WriteLine('FAILED - pr-body-check: -MaxLineLength must be 1 or more. Leave it out for no limit.')
+    exit 1
+}
 $top = git rev-parse --show-toplevel
 if ($LASTEXITCODE -ne 0) { throw 'git found no repository here. Run it inside the repository.' }
 if ($Path) { $Body = Get-Content -LiteralPath $Path -Raw }
