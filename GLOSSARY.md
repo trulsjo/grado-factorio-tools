@@ -73,6 +73,15 @@ Running a consumer's forms at the old pin and the new one, in clones of the cons
 `main`, and tabling the differences. What a pin move cites.
 _Avoid_: pin test, pin check — it asserts nothing about the pin, so it is not a **check**.
 
+**Form**:
+One entry of a consumer's forms file, the file `pin-measure.ps1` reads with `-Forms`: a script,
+where it is found (this repository's copy at the pin, or the consumer's own), and its arguments. A
+pin measurement runs each form at both pins and compares the two runs. A form whose arguments take a
+pull request body is run once for each body it is given. `pin-measure.ps1`'s header holds the forms
+file's shape.
+_Avoid_: case (a self-test's cases are what it counts as "all 48 cases"), check (a form may
+run a **check** without being one), measurement (that is the whole run)
+
 **Branch measurement**:
 A pin measurement made in clones of a commit of the consumer's own checkout instead of GitHub's
 `main`. Cited only by the consumer's pull request whose branch it measured, never by a pin move.
