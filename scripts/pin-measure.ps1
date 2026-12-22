@@ -13,10 +13,12 @@
     was discarded; PR #380 discarded a first run of its -Body form. The why of measuring in a clone,
     and what the clone cannot see, stay on that page.
 
-    WHERE IT RUNS. From the sibling's vendor/grado-factorio-tools/scripts/, with the submodule
-    checked out at the new pin. The sibling is the repository the submodule sits in. Both pins must
-    be commits of the submodule's repository, from which both copies are made with `git archive`;
-    where either is not, it refuses, naming the commit.
+    WHERE IT RUNS. From any directory, but the copy run must be the one in the sibling's
+    vendor/grado-factorio-tools/scripts/, with the submodule checked out at the new pin: the sibling
+    is the repository that submodule sits in, and a copy in no submodule is refused, naming it. A
+    relative -Out is read from the directory pwsh starts in. Both pins must be commits of the
+    submodule's repository, from which both copies are made with `git archive`; where either is not,
+    it refuses, naming the commit.
 
     WHAT IT DOES, in -Out, which must be empty or not there:
     - ls-remote.txt: `git ls-remote <origin> refs/heads/main`, origin being the sibling's.
@@ -117,7 +119,8 @@
     The commit the pin moves to.
 
 .PARAMETER Out
-    The directory everything is written to; empty or not there. Nothing in it is committed.
+    The directory everything is written to; empty or not there. A relative path is read from the
+    directory pwsh starts in. Nothing in it is committed.
 
 .PARAMETER Forms
     The forms file. A relative path is read in the clone of the sibling at origin's main; an
@@ -144,10 +147,10 @@
     naming a local branch, both clones are at its commit with origin/main at origin's, a script only
     it adds is run, and table.md names the -Ref and the files uncommitted or untracked; and that a
     -Ref naming no commit fails with -Out not written. Then run this script itself: copied into the
-    tools repository, with a pin that is not there, it exits 1, naming it; copied into a sibling
-    that holds the tools repository as its submodule, with forms that differ and none that reads gh,
-    it exits 0, and with a -Ref naming no commit or an empty one, 1. Needs git, and no game and no
-    network.
+    tools repository, which is no submodule, it exits 1 with a pin that is not there, naming it, and
+    with both pins there, naming the copy, -Out not written; copied into a sibling that holds the
+    tools repository as its submodule, with forms that differ and none that reads gh, it exits 0,
+    and with a -Ref naming no commit or an empty one, 1. Needs git, and no game and no network.
 
 .EXAMPLE
     From the sibling's root, with the submodule at the new pin:
@@ -765,6 +768,12 @@ if ($SelfTest) {
         Copy-Item -LiteralPath "$PSScriptRoot/breaking-lib.ps1" -Destination (Join-Path $toolsRepo 'scripts/breaking-lib.ps1')
         $said = & pwsh -NoProfile -File (Join-Path $toolsRepo 'scripts/pin-measure.ps1') -Old 0123456789abcdef -New $newPin -Out (Join-Path $temp 'out2') 2>&1 | Out-String
         & $check 'a pin missing from the tools repository: exit 1, naming it' ($LASTEXITCODE -eq 1 -and $said -match '0123456789abcdef') "$LASTEXITCODE $said"
+        $loose = Join-Path $toolsRepo 'scripts/pin-measure.ps1'
+        $outLoose = Join-Path $temp 'out-loose'
+        $said = & pwsh -NoProfile -File $loose -Old $oldPin -New $newPin -Out $outLoose 2>&1 | Out-String
+        & $check 'a copy in no submodule, with both pins there: exit 1, naming the copy and which one to run, and -Out not written' (
+            $LASTEXITCODE -eq 1 -and -not (Test-Path -LiteralPath $outLoose) -and
+            $said.Trim() -ceq "FAILED - pin-measure: this copy, $loose, is in no submodule of a sibling; run the copy in the sibling's vendor/grado-factorio-tools/scripts/ instead.") "$LASTEXITCODE $said"
         # The script itself, as a sibling runs it: from its submodule, with forms that differ.
         git -C $sib -c protocol.file.allow=always submodule add --quiet $toolsRepo vendor/grado-factorio-tools 2>&1 | Out-Null
         $inSub = Join-Path $sib 'vendor/grado-factorio-tools/scripts/pin-measure.ps1'
@@ -806,7 +815,7 @@ try {
         git -C $tools rev-parse --verify --quiet "$pin^{commit}" *> $null
         if ($LASTEXITCODE) { throw "the pin $pin is not a commit of $tools; fetch it there first." }
     }
-    if (-not $sibling) { throw "$tools is not a submodule of a sibling; run this from the sibling's vendor/grado-factorio-tools/scripts/." }
+    if (-not $sibling) { throw "this copy, $PSCommandPath, is in no submodule of a sibling; run the copy in the sibling's vendor/grado-factorio-tools/scripts/ instead." }
     Invoke-PinMeasure -Tools $tools -Sibling $sibling -Old $Old -New $New -Out $Out -Forms $Forms -Bodies $bodies -Ref $Ref
     Write-Host ''
     Write-Host "OK - pin-measure: measured $Old to $New; everything is in $Out."
