@@ -2,7 +2,8 @@
 # against one word of a GLOSSARY.md _Avoid_ entry, then why it is left. CI's glossary step and
 # scripts/check.ps1 both hand this file to the check by -LeftFile, so the two cannot differ
 # (grado-factorio-tools#443). Ruled on #348: on 2026-11-11, -All with none left counted 104
-# uses of copy, 76 of branch, 20 of share and 3 of port.
+# uses of copy, 76 of branch, 20 of share and 3 of port. case, check and measurement, which the
+# Form entry avoids, were ruled on #497.
 ^copy$ an ordinary word here; avoided only as a word for one term
 ^port$ an ordinary word here; avoided only as a word for one term
 ^share$ an ordinary word here; avoided only as a word for one term
