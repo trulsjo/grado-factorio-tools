@@ -22,8 +22,8 @@
     other folder is skipped, so one that is not cloned there, or is on a commit without the
     submodule, is not read, and no line says so: the last line counts those read.
 
-    WHAT IT READS. In each, `git fetch origin main`, then at the commit that gives, documents
-    included, not at what its checkout holds:
+    WHAT IT READS. In each, `git fetch origin refs/heads/main`, then at the commit that gives,
+    documents included, not at what its checkout holds:
     - each line holding vendor/grado-factorio-tools/scripts/<script>;
     - each line that ends in vendor/grado-factorio-tools/scripts, with at most a slash, a quote and
       a closing parenthesis after it, as a path held to name a script apart from it does.
@@ -36,8 +36,8 @@
 
     WHAT FAILS, exit 1. No script given and none changed since -Base; a named one that is not there;
     a -Base git cannot compare; a -Siblings that is no folder, or holds no consumer. Nothing is read
-    then. A consumer whose fetch or grep fails, as one whose origin has no main, is named, and the
-    others are still read and listed.
+    then. A consumer whose fetch or grep fails, as one whose origin has no branch main, is named,
+    and the others are still read and listed.
 
     WHAT IT CANNOT SEE. A script run through the second kind of line, which names none: each such
     line is read by hand for the scripts it reaches. A script named by a variable after the path, as
@@ -147,7 +147,7 @@ function Find-Line {
 # The list items of the consumer in $Folder. Throws where it could not be read.
 function Get-ConsumerItem {
     param([Parameter(Mandatory)] [string] $Folder, [Parameter(Mandatory)] [string[]] $Names, [Parameter(Mandatory)] [string] $Date)
-    $fetch = Read-Git $Folder @('fetch', '--quiet', 'origin', 'main')
+    $fetch = Read-Git $Folder @('fetch', '--quiet', 'origin', 'refs/heads/main')
     if ($fetch.Code) { throw "its fetch failed: $($fetch.Err)" }
     # The fetch's own answer: origin/main may be one an earlier fetch left.
     $commit = (Read-Git $Folder @('rev-parse', 'FETCH_HEAD')).Out[0]
@@ -341,6 +341,10 @@ function Invoke-SelfTest {
         $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $noMain
         & $check 'a consumer whose origin has no main any more exits 1, naming it, not read at the origin/main an earlier fetch left' (
             $r.Code -eq 1 -and $r.Lines[0] -match 'trunk was not read, as its fetch failed: .*main') ($r.Lines -join "`n")
+        git -C $origin tag main
+        $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $noMain
+        & $check 'a consumer whose origin has a tag main and no branch main is not read at the tag' (
+            $r.Code -eq 1 -and $r.Lines[0] -match 'trunk was not read, as its fetch failed: .*refs/heads/main') ($r.Lines -join "`n")
 
         # A file git cannot read: git grep exits 1, as for no hit, and says so on stderr alone.
         $torn = Join-Path $temp 'torn'
