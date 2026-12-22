@@ -43,10 +43,9 @@
     line is read by hand for the scripts it reaches. A script named by a variable after the path, as
     vendor/grado-factorio-tools/scripts/$hook.ps1 in a loop, or a tools path followed on its line by
     anything more, as `scripts; y`: `git grep vendor/grado-factorio-tools/scripts` there lists both.
-    A tools path built in more than one step, as
-    'vendor/grado-factorio-tools' and then 'scripts'. A script here that loads a changed one, which
-    a consumer may run: name it too. A binary file's lines. Whether a consumer's pin holds the
-    script at all.
+    A tools path built in more than one step, as 'vendor/grado-factorio-tools' and then 'scripts',
+    or written with backslashes. A script here that loads a changed one, which a consumer may run:
+    name it too. A binary file's lines. Whether a consumer's pin holds the script at all.
 
 .PARAMETER Script
     The changed scripts, comma-separated, each by its path under scripts/.
