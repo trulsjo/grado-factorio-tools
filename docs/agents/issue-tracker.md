@@ -182,25 +182,35 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
   runs the script is run at the branch's `scripts/`, and the body cites the command and what it
   printed. Either of two ways, each in Git Bash and in a clone made for it, `<scratch>` being a
   folder outside every repository, `<tools>` this repository's checkout and `<branch>` the branch.
-  By `pin-measure.ps1`, which runs every form of the consumer's forms file, with the branch as the
-  new pin:
+  Each recipe is one subshell, which ends at the first step that fails: a step run after a failed
+  clone would act on the checkout it was started in. By `pin-measure.ps1`, which runs every form of
+  the consumer's forms file, with the branch as the new pin:
 
   ```sh
-  git clone -q https://github.com/trulsjo/<consumer> <scratch>/consumer && cd <scratch>/consumer
-  git submodule update --init vendor/grado-factorio-tools
-  git -C vendor/grado-factorio-tools fetch -q <tools> <branch>
-  git -C vendor/grado-factorio-tools checkout -q --detach FETCH_HEAD
-  pwsh -NoProfile -File vendor/grado-factorio-tools/scripts/pin-measure.ps1 -Old "$(git rev-parse HEAD:vendor/grado-factorio-tools)" -New HEAD -Out <scratch>/measured
+  (
+    set -euo pipefail
+    git clone -q https://github.com/trulsjo/<consumer> <scratch>/by-pin
+    cd <scratch>/by-pin
+    git submodule update --init vendor/grado-factorio-tools
+    git -C vendor/grado-factorio-tools fetch -q <tools> <branch>
+    git -C vendor/grado-factorio-tools checkout -q --detach FETCH_HEAD
+    old=$(git rev-parse HEAD:vendor/grado-factorio-tools)
+    pwsh -NoProfile -File vendor/grado-factorio-tools/scripts/pin-measure.ps1 -Old "$old" -New HEAD -Out <scratch>/measured
+  )
   ```
 
   Or by hand, for one form or gate, at the commit the greps read:
 
   ```sh
-  git clone -q https://github.com/trulsjo/<consumer> <scratch>/consumer
-  git -C <scratch>/consumer checkout -q --detach <commit>
-  mkdir -p <scratch>/consumer/vendor/grado-factorio-tools
-  git -C <tools> archive <branch> scripts | tar -x -C <scratch>/consumer/vendor/grado-factorio-tools
-  cd <scratch>/consumer && pwsh -NoProfile -File <the form's or gate's script> <its arguments>
+  (
+    set -euo pipefail
+    git clone -q https://github.com/trulsjo/<consumer> <scratch>/by-hand
+    cd <scratch>/by-hand
+    git checkout -q --detach <commit>
+    mkdir -p vendor/grado-factorio-tools
+    git -C <tools> archive <branch> scripts | tar -x -C vendor/grado-factorio-tools
+    pwsh -NoProfile -File <the form's or gate's script> <its arguments>
+  )
   ```
 
   A break that cannot be run is named as unmeasured, and no ticket, ruling or `BREAKING CHANGE:`
