@@ -12,11 +12,12 @@
 .DESCRIPTION
     WHY (grado-factorio-tools#259). PR #252 was opened with a body the check failed. The session ran
     `pr-body-check.ps1 ... 2>&1 | tail -4 && gh pr create ...`: the pipe's exit code was tail's, 0,
-    so `&&` went on. docs/agents/issue-tracker.md asks for that chain, and the session's memory held
-    that a pipe hides an exit code; neither stopped it (the account is in that page's
-    issue-tracker-evidence.md). CI checks the body only once the pull request exists. Of a comment
-    or an issue (#386): in PR #374's session a review comment was posted after its check refused the
-    file, and six tickets were filed with no check run.
+    so `&&` went on. docs/agents/issue-tracker.md asks for the check and the create joined with
+    `&&`, with no pipe, and the session's memory held that a pipe hides an exit code; neither
+    stopped it (the account is in that page's issue-tracker-evidence.md). CI checks the body only
+    once the pull request exists. Of a comment or an issue (#386): in PR #374's session a review
+    comment was posted after its check refused the file, and six tickets were filed with no check
+    run.
 
     HOW IT IS WIRED. In .claude/settings.json, a PreToolUse hook on the two shell tools, matcher
     `Bash|PowerShell`, as refuse-git-hook-skip.ps1 is. A consumer's command is the first example
