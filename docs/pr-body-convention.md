@@ -4,14 +4,17 @@
 repositories that link to it, on
 [ADR 0002](adr/0002-the-commit-convention-is-declared-in-one-document.md)'s pattern: the check and
 the page that declares it live in one repository. The script's header says how each rule is read,
-and what it cannot see. Each repository's `docs/agents/issue-tracker.md` links this page and keeps
-its own additions beside the link.
+and what it cannot see. That check does not read which of three ways names a branch commit, under
+*Naming a branch commit*, nor what a claim carries, under *A claim offered as evidence*. Each
+repository's `docs/agents/issue-tracker.md` links this page and keeps its own additions beside the
+link.
 
 Ruled by Truls on 2026-11-06 in
 [*Rulings: pull request body rules*](https://github.com/trulsjo/grado-factorio-tools/issues/326),
 rulings 1, 2 and 4. Gathered from three tracker pages, read 2026-11-06:
 trulsjo/grado-factorio-tools at `e70669f`, trulsjo/grado-factorio-modpack at `987e638` and
-trulsjo/realistic-fusion-refreshed at `9fd78b5`.
+trulsjo/realistic-fusion-refreshed at `9fd78b5`. *A claim offered as evidence* was ruled by Truls on
+2026-12-23, at the triage of [#638](https://github.com/trulsjo/grado-factorio-tools/issues/638).
 
 ## The five rules every run checks
 
@@ -103,6 +106,27 @@ and a repository may use any of them (ruling 2):
 - **its subject, in quotes**.
 
 The check cannot tell these apart, and they do not conflict.
+
+## A claim offered as evidence
+
+**A claim a body offers as evidence, in any section of it, follows the four rules of
+[`claim-grades.md`](claim-grades.md#tickets-and-ruling-comments)'s *Tickets and ruling comments***
+(#638), so that a reader can check it. Four things are a pull request's own:
+
+- **A CI run is cited by its ID.** One offered for the check passing is "run <id>", which
+  `-CheckRuns` holds to the head. One that shows something else, as a failure the change mends, is
+  written "`databaseId` <id>", which that switch passes over.
+- **A commit of the branch is named by its subject, or by a command that prints it.** That is
+  narrower than *Naming a branch commit*, whose other two ways do not lead a reader to the commit.
+  As there, it is never named by its hash.
+- **A command is given so that it runs as it stands**, with the text of a script it runs that the
+  repository does not hold. A placeholder stands only for the pull request's own base or head.
+- **A comparison names a base that does not move**, as a commit on `main`, or the parent of a commit
+  of the branch named as above, and not "the head of the pull request below": a push to that one
+  moves its head, and not the parent, until the branch itself is rebased. `<base>` alone does for
+  the pull request's own diff.
+
+**No script checks this.** The author follows it, and the reviewer reads the body against it.
 
 ## Before a create
 

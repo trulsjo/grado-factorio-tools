@@ -92,3 +92,8 @@ trulsjo/realistic-fusion-refreshed's `docs/agents/code-review.md` at `9fd78b5`. 
 - **A command that printed nothing is run again on an input that should print something.** An
   empty output shows what the command prints for that input only. Before a ticket, a page or a
   pull request records what the command does, the record shows both runs.
+
+**The four rules reach a pull request body too**, for a claim it offers as evidence (Truls,
+2026-12-23, at the triage of [#638](https://github.com/trulsjo/grado-factorio-tools/issues/638)), by
+[`pr-body-convention.md`](pr-body-convention.md#a-claim-offered-as-evidence)'s *A claim offered as
+evidence*, which adds what is a pull request's own. That sets no scope for the three grades.
