@@ -113,7 +113,7 @@ these inputs (#630's count); each input names the findings that showed it, by pu
 letter in its combined review comment.
 
 - **The user's own git settings**, as an attributes file or `submodule.recurse`: what the script
-  writes or lists must not change with them (#617 A, #623 E).
+  writes or lists must not change with one it does not mean to read (#617 A, #623 E).
 - **Git's environment variables**, as `GIT_ATTR_SOURCE`: a run must neither fail nor answer
   otherwise for one the script does not mean to read (#617 C).
 - **A git that crashes or fails**: its exit code must not read as an ordinary answer (#617 B,
