@@ -1,8 +1,7 @@
 # Code review — this repository's values
 
 **The procedure is [`docs/code-review-procedure.md`](../code-review-procedure.md), and the shared
-rules [`docs/code-review-rules.md`](../code-review-rules.md).** This page gives this repository's
-values and its own steps. The evidence is in [code-review-evidence.md](code-review-evidence.md).
+rules [`docs/code-review-rules.md`](../code-review-rules.md).** The evidence is in [code-review-evidence.md](code-review-evidence.md).
 
 ## How a review is run
 
@@ -10,13 +9,13 @@ values and its own steps. The evidence is in [code-review-evidence.md](code-revi
   no argument of it changes when or how the review is recorded.
 - **When: on the pull request, and inside `/implement` and `/implement-spec`.** There it is
   `/mattpocock-skills:code-review`, no other `/code-review` skill, on work committed first, by its
-  own steps but four: each pull request is reviewed alone, from its base, against the tickets it
-  closes; one that touches a script gets two agents, Standards and Spec, any other one for both; an
-  answer has no word limit; and the body is drafted first and handed over. Findings the session
-  agrees with are fixed before the first push, under `/implement-spec` before its draft is marked
-  ready, the rest listed in the body. Any other skill skips its review step. Before the first push
-  the session walks the absolute-words list, and before each it runs whatever its diff or message
-  says a script or a command does, prints, refuses or exits with.
+  own steps but four: each pull request is reviewed alone, from its base to its own head, against
+  the tickets it closes; one that touches a script gets two agents, Standards and Spec, any other
+  one for both; an answer has no word limit; and the body is drafted first and handed over. Findings
+  the session agrees with are fixed before the first push, under `/implement-spec` before its draft
+  is marked ready, the rest listed in the body. Any other skill skips its review step. Before the
+  first push the session walks the absolute-words list, and before each it runs whatever its diff or
+  message says a script or a command does, prints, refuses or exits with.
 - **Second pass: `on request`**, the [panel](review-panel.md), when Truls asks.
 - **Trigger page:** this page. **Brief template:** [review-brief.md](review-brief.md).
   **Reviewer's copy:** a clone. **Raw output:** none. **Merge workflow:** `check.yml`
