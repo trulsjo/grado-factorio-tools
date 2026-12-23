@@ -210,16 +210,17 @@
     that shows what each revert did and leaves out the list cannot be run again by its reader. The
     review panel found it by hand on five of the eight PRs #617 to #624. A table of reverts is one
     whose header row's first cell is `Revert` or `Reverted` alone, in any case, as revert-run.ps1's
-    own table opens. Its row is told by the delimiter row under it. What passes every such table of
-    the body is a code block with a line holding `Reverts = @(`, its key quoted or not, the opening
-    of the list revert-run.ps1 -List reads; or a revert-run.ps1 command with -Defaults or
-    -Conditions, which write their own reverts, in a code span, over more than one line or not, or
-    on one line of a code block. A code block is a fenced one or an indented one, by the rules the
-    Summary's visual is read by, and a table inside one is text shown, not a table of the body.
-    `Reverts =` in prose, a code span of it too, is no list. That one is there is checked, not that
-    it covers each row (Truls, 2026-12-22, on #628). It is asked for, by the same ruling: a consumer
-    that does not ask checks what it did before. This repository's CI asks, and so does the
-    refuse-pr-body.ps1 hook as wired here.
+    own table opens. Its row is told by the delimiter row under it, which has as many cells and is
+    more than a run of dashes: GitHub shows no table for unequal cells, and a heading for a line
+    over dashes alone. What passes every such table of the body is a code block with a line holding
+    `Reverts = @(`, its key quoted or not, the opening of the list revert-run.ps1 -List reads; or a
+    revert-run.ps1 command with -Defaults or -Conditions, which write their own reverts, in a code
+    span, over more than one line or not, or on one line of a code block. A code block is a fenced
+    one or an indented one, by the rules the Summary's visual is read by, and a table inside one is
+    text shown, not a table of the body. `Reverts =` in prose, a code span of it too, is no list.
+    That one is there is checked, not that it covers each row (Truls, 2026-12-22, on #628). It is
+    asked for, by the same ruling: a consumer that does not ask checks what it did before. This
+    repository's CI asks, and so does the refuse-pr-body.ps1 hook as wired here.
 
     TEXT THAT IS NOT A WHOLE BODY, WITH -Fragment (grado-factorio-tools#509). A reviewer's report
     pasted into a body, or a comment, carries no template, so it failed on the headings and markers
@@ -578,6 +579,8 @@ function Get-RevertTableProblem {
     $header = '^\s*\|?\s*Revert(?:ed)?\s*(?:\||$)'
     $delimiter = '^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$'
     $tables = [System.Collections.Generic.List[int]]::new()
+    # How many cells a row holds: an outer pipe is optional, and a `\|` stands inside a cell.
+    $cells = { param([string] $Row) ($Row.Trim() -replace '^\|' -replace '\|$' -split '(?<!\\)\|').Count }
     # The lines of the block of prose being read, for its code spans, which may run over lines.
     $block = [System.Collections.Generic.List[string]]::new()
     # Ends that block: empties it, and says whether a code span of it held the command.
@@ -602,7 +605,9 @@ function Get-RevertTableProblem {
             $blank = $false
             $item = $line -match '^\s*(?:[-*+]|\d+[.)])\s'
             if ($item) { $inList = $true } elseif ($line -match '^\S') { $inList = $false }
-            if ($last -match $header -and $line -match $delimiter -and "$last$line".Contains('|')) { $tables.Add($n - 1) }
+            # As GitHub reads them: a run of dashes alone makes the line above a heading, and a
+            # delimiter row with more or fewer cells than the header row makes no table.
+            if ($last -match $header -and $line -match $delimiter -and $line -notmatch '^\s*-+\s*$' -and (& $cells $last) -eq (& $cells $line)) { $tables.Add($n - 1) }
             if ($item -and (& $closeBlock)) { return }
             $block.Add($line.Trim()); $last = $line
             continue
@@ -1246,7 +1251,7 @@ function Invoke-SelfTest {
             $got = & $run @($linked, '-MaxLineLength', '40')
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
             $got.Code -eq 0 -and $got.Text -match ' No prose line is over 40 characters\.' } }
-        @{ Name = 'a table of reverts with no list is found by its header row''s line, under Reverted or Revert, in any case, in a list item and with no outer pipes; a cell of more words, a second cell, a row with no delimiter row under it and a rule under a line of prose are none (#628)'; Test = {
+        @{ Name = 'a table of reverts with no list is found by its header row''s line, under Reverted or Revert, in any case, in a list item and with no outer pipes; a cell of more words, a second cell, a row with no delimiter row under it, one with more or fewer cells than it, and a heading over a run of dashes, a pipe in it or not, are none (#628)'; Test = {
             $at = { param([string] $Text) @(Get-RevertTableProblem $Text) -join ',' }
             $tables = [ordered]@{
                 'Reverted' = "Text.`n`n| Reverted | Result |`n|---|---|`n| x | fails |"
@@ -1254,6 +1259,10 @@ function Invoke-SelfTest {
                 'small' = "Text.`r`n`r`n| reverted | Result |`r`n| - | - |`r`n"
                 'in an item' = "- Text:`n`n  | Reverted | Result |`n  |---|---|"
                 'no outer pipes' = "Text.`n`nReverted | Result`n---|---"
+                'one cell' = "Text.`n`n| Reverted |`n|---|"
+                'one cell, colon' = "Text.`n`nReverted`n:---"
+                'one outer pipe each' = "Text.`n`n| Reverted | Result`n---|---|"
+                'an escaped pipe' = "Text.`n`n| Reverted | a \| b |`n|---|---|"
             }
             $none = [ordered]@{
                 'none' = 'No table at all.'
@@ -1261,6 +1270,10 @@ function Invoke-SelfTest {
                 'second cell' = "| Name | Reverted |`n|---|---|"
                 'no delimiter' = "| Reverted | Result |`n| x | fails |"
                 'a heading' = "Reverted`n---"
+                'a heading with a pipe' = "Reverted | something`n---"
+                'a heading in pipes' = "| Reverted |`n---"
+                'a cell too few' = "| Reverted | Result |`n|---|"
+                'a cell too many' = "| Reverted | Result |`n|---|---|---|"
             }
             $two = & $at "| Reverted | a |`n|---|---|`n`n| Revert | b |`n|---|---|"
             $wrong = @($tables.Keys | Where-Object { (& $at $tables[$_]) -cne '3' }) + @($none.Keys | Where-Object { (& $at $none[$_]) -cne '' })
