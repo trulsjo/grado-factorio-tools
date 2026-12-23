@@ -20,8 +20,8 @@ rules [`docs/code-review-rules.md`](../code-review-rules.md).** The evidence is 
 - **Trigger page:** this page. **Brief template:** [review-brief.md](review-brief.md).
   **Reviewer's copy:** a clone. **Raw output:** none. **Merge workflow:** `check.yml`
   and `body.yml`.
-- **Two lanes.** A bug scan; and a prose lane, which takes in the plugin's `CLAUDE.md` and
-  code-comment lanes and alone loads the **further reading**,
+- **Two lanes.** A bug scan; and a prose lane, which takes in the `/code-review` plugin's
+  `CLAUDE.md` and code-comment lanes and alone loads the **further reading**,
   [code-review-prose.md](code-review-prose.md).
 - **Check run: the bug scan runs `scripts/check.ps1` unless CI's check passes on the commit the
   review reads.** The session looks before the lane starts, with
