@@ -80,15 +80,15 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
 - **What a pull request body must hold, and how a branch commit is named, are on
   [`docs/pr-body-convention.md`](../pr-body-convention.md)**, the page that declares what
   `scripts/pr-body-check.ps1` checks. Here CI and the `refuse-pr-body.ps1` hook run the check
-  with six of its switches, `-CiteSiblings`, `-RequireSummaryVisual`, `-CheckRuns`,
-  `-CheckClosing`, `-RequireRevertList` and `-MaxLineLength 100`, and not `-Fragment`; the hook
-  gives `-CheckRuns` a head, and `-CheckClosing` the pull request's number, on `gh pr edit` only,
-  and CI on every run.
+  with seven of its switches, `-CiteSiblings`, `-RequireSummaryVisual`, `-CheckRuns`,
+  `-CheckClosing`, `-RequireRevertList`, `-CheckMarkdown` and `-MaxLineLength 100`, and not
+  `-Fragment`; the hook gives `-CheckRuns` a head, and `-CheckClosing` the pull request's number,
+  on `gh pr edit` only, and CI on every run.
 - **The title and the body are checked before the create, in one command joined with `&&`**, so
   that a failure of either stops it. The body file is drafted first, by the pr skill, as
   *Pull request body* below says:
 
-      pwsh -File scripts/commit-check.ps1 -ScopeFile commit-scopes.txt -Title "<title>" && pwsh -File scripts/pr-body-check.ps1 <body file> -CiteSiblings -RequireSummaryVisual -RequireRevertList -MaxLineLength 100 && gh pr create --title "<title>" --body-file <body file>
+      pwsh -File scripts/commit-check.ps1 -ScopeFile commit-scopes.txt -Title "<title>" && pwsh -File scripts/pr-body-check.ps1 <body file> -CiteSiblings -RequireSummaryVisual -RequireRevertList -CheckMarkdown -MaxLineLength 100 && gh pr create --title "<title>" --body-file <body file>
 
   `scripts/refuse-pr-body.ps1`, a session hook, refuses a `gh pr create` or `gh pr edit` whose
   body the check fails, or whose body is not a file named in full (#259). The chain is still

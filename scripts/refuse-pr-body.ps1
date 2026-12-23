@@ -27,18 +27,18 @@
     stdin: this reads `tool_input.command` and `cwd`. Every argument the wiring passes goes to
     pr-body-check.ps1 unchanged, after the body file; the example passes none, the check's defaults,
     and a consumer adds on its own line the ones its gate uses (ADR 0004 decision 5). This
-    repository passes -CiteSiblings -RequireSummaryVisual, as CI and the create command do, and
-    -CheckRuns, -CheckClosing, -RequireRevertList and -MaxLineLength 100, as CI does. With
-    -CheckRuns among them, a `gh pr edit` also hands the check -Head and the head `gh pr view` names
-    for the pull request the edit names in the word after `edit`, or for the current branch's where
-    that word is an option, as in `gh pr edit -F b.md 459` (#455); where gh names none, the check
-    reads no run and says so. With -CheckClosing, it hands -PullRequest and the number `gh pr view`
-    names for the same pull request, so the check leaves that one out (#463); where gh names none,
-    it hands none, and an edit whose body closes an issue is then refused as closing it with its own
-    pull request. A `gh pr create` hands neither: the pull request does not exist yet. The check
-    runs in `cwd`, since it asks git about the commits a body cites, and gh which pull request a
-    branch has. The `case` keeps PowerShell from starting before every shell command: whatever is
-    refused holds `gh` and `pr`, or `gh` and `issue`.
+    repository passes -CiteSiblings, -RequireSummaryVisual, -RequireRevertList, -CheckMarkdown and
+    -MaxLineLength 100, as CI and the create command do, and -CheckRuns and -CheckClosing, as CI
+    does. With -CheckRuns among them, a `gh pr edit` also hands the check -Head and the head
+    `gh pr view` names for the pull request the edit names in the word after `edit`, or for the
+    current branch's where that word is an option, as in `gh pr edit -F b.md 459` (#455); where gh
+    names none, the check reads no run and says so. With -CheckClosing, it hands -PullRequest and
+    the number `gh pr view` names for the same pull request, so the check leaves that one out
+    (#463); where gh names none, it hands none, and an edit whose body closes an issue is then
+    refused as closing it with its own pull request. A `gh pr create` hands neither: the pull
+    request does not exist yet. The check runs in `cwd`, since it asks git about the commits a body
+    cites, and gh which pull request a branch has. The `case` keeps PowerShell from starting before
+    every shell command: whatever is refused holds `gh` and `pr`, or `gh` and `issue`.
 
     WHAT IT REFUSES, for each `gh pr create` and `gh pr edit` in the command (Truls's rulings on
     #259, 2026-10-26):
@@ -49,7 +49,8 @@
       input), or a path holding `$`, `%`, a backtick or
       a leading `~`, which the shell expands and this cannot;
     - a path, taken against `cwd` where it is relative, that names no file;
-    - a body file pr-body-check.ps1 fails, with that check's report.
+    - a body file pr-body-check.ps1 fails, with that check's report. Wired with -CheckMarkdown, as
+      here, that holds it to the rules a comment's body is held to (#639; Truls, 2026-12-23).
 
     For each `gh pr comment`, `gh issue create` and `gh issue comment` (#386): a body file given no
     path, `-`, a path through the shell, or one that names no file, as for a pull request's body;
@@ -101,9 +102,9 @@
     The arguments that follow the body file on pr-body-check.ps1's command line: every argument this
     is given that it does not take itself. None by default. pr-body-check.ps1's header names its
     options; a consumer's gate may pass -CiteSiblings and -RequireSummaryVisual, as this
-    repository's does, which also passes -CheckRuns, -CheckClosing, -RequireRevertList and
-    -MaxLineLength 100. With -CheckRuns, -Head is added on `gh pr edit`, and with -CheckClosing,
-    -PullRequest, as HOW IT IS WIRED says. -MaxLineLength and its value also go to
+    repository's does, which also passes -CheckRuns, -CheckClosing, -RequireRevertList,
+    -CheckMarkdown and -MaxLineLength 100. With -CheckRuns, -Head is added on `gh pr edit`, and with
+    -CheckClosing, -PullRequest, as HOW IT IS WIRED says. -MaxLineLength and its value also go to
     markdown-check.ps1 -Body, as WHAT IT REFUSES says; written -MaxLineLength:100, as one word, they
     do not.
 
@@ -281,6 +282,9 @@ if ($SelfTest) {
     Set-Content -LiteralPath $wide -Value 'A plain comment whose one line runs past the forty character limit.'
     $wideBody = Join-Path $tmp 'wide-body.md'
     Set-Content -LiteralPath $wideBody -NoNewline -Value ($body -f "    a visual`n`nThis prose line runs well past the forty character limit.")
+    # An open code span in a pull request's body that otherwise passes (#639).
+    $openBody = Join-Path $tmp 'open-body.md'
+    Set-Content -LiteralPath $openBody -NoNewline -Value ($body -f "    a visual`n`nAn open ``span.")
     $rel = [IO.Path]::GetRelativePath($root, $good) -replace '\\', '/'
     $msys = $good -replace '\\', '/' -replace '^([a-zA-Z]):', { '/' + $_.Groups[1].Value.ToLower() }
     $visual = '-CiteSiblings', '-RequireSummaryVisual'
@@ -331,6 +335,9 @@ if ($SelfTest) {
         @("gh pr comment 5 -F `"$wide`"", $visual, $null),
         @("gh pr create -F `"$wideBody`"", ($visual + '-MaxLineLength', '40'), 'fails pr-body-check\.ps1 -CiteSiblings -RequireSummaryVisual -MaxLineLength 40\.'),
         @("gh pr create -F `"$wideBody`"", $visual, $null),
+        # The wiring's -CheckMarkdown reaches pr-body-check.ps1; without it, the same body passes.
+        @("gh pr create -F `"$openBody`"", ($visual + '-CheckMarkdown'), '(?s)fails pr-body-check\.ps1 -CiteSiblings -RequireSummaryVisual -CheckMarkdown\..*a code span opened with'),
+        @("gh pr create -F `"$openBody`"", $visual, $null),
         @('gh issue create --title t --body-file=', @(), 'no path'),
         @('gh pr comment 5 --body-file=', @(), 'no path'),
         @('gh issue comment 5 --body "inline, not seen"', @(), $null),
