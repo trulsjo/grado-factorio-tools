@@ -53,18 +53,21 @@ its cost was not measured.
 rulings at its triage, which replace #585's in part: the fixed point is `main` only for a pull
 request based on it, and the skill's own steps no longer set the number of agents, the length of an
 answer or what the agents are handed. The rest of #585's rulings stand, `/implement-spec`'s among
-them. That day the session building PRs #617 to #624 ran the review once over all eight tickets: one
-Standards agent and one Spec agent, each given the stack's whole diff and told to answer in under
-500 words, before any body was written; the skill says under 400. The panel's first turn on the
-eight then raised 47 findings, of 60 over all its turns (counted from the eight combined comments).
-Those 47 are not all that review's misses: the panel is three reviewers who read more, and 11 of the
-60 are about the bodies, which it could not have seen. By the new rule that stack takes 13 agents,
-two for each of the five pull requests that touch a script and one for each of the other three; what
-they would have found was not measured.
+them. The diff ends at the pull request's own head, as the skill reads up to `HEAD`, which from the
+tip of a stack is all of it (panel finding A on PR #634, 2026-12-23). On 2026-12-22 the session
+building PRs #617 to #624 ran the review once over all eight tickets: one Standards agent and one
+Spec agent, each given the stack's whole diff and told to answer in under 500 words, before any body
+was written; the skill says under 400. The panel's first turn on the eight then raised 47 findings,
+of 60 over all its turns (counted from the eight combined comments). Those 47 are not all that
+review's misses: the panel is three reviewers who read more, and 11 of the 60 are about the bodies,
+which it could not have seen. By the new rule that stack takes 13 agents, two for each of the five
+pull requests that touch a script and one for each of the other three; what they would have found
+was not measured.
 
-The room on the rules page came from three passages that gave a reason or an example and bound
-nobody, each as it stood:
+The room on the rules page came from four passages that gave a reason or an example, or said what
+the title says, and bound nobody, each as it stood:
 
+- of the page itself, "This page gives this repository's values and its own steps."
 - of the arguments of `/code-review`, none of which changes how the review is recorded, "`--comment`
   among them".
 - of the working tree that stays on the branch the lanes read, "a check run across a switch reads
