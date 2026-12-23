@@ -292,10 +292,12 @@
     command, `Reverts = @( )`, or a command given -List too, whose list is left out; one whose first
     header cell says more or other than the one word, markup round it too, as `**Reverted**`;
     reverts told with no table; a table in a block quote, on a list marker's own line or in HTML; a
-    list whose `@(` stands on the line after `Reverts =`, which is not found; a list in an indented
-    code block inside a list item, or in any code block inside a block quote, which is not found;
-    and a revert-run.ps1 command in a code block continued on the next line, whose -Defaults or
-    -Conditions stands there, which is not found, so the table fails.
+    table shown in a fence inside another fence, as three backticks inside four, where the fence
+    rule above reads the inner fence as the end of the outer, so the table is taken for one of the
+    body and can fail it; a list whose `@(` stands on the line after `Reverts =`, which is not
+    found; a list in an indented code block inside a list item, or in any code block inside a block
+    quote, which is not found; and a revert-run.ps1 command in a code block continued on the next
+    line, whose -Defaults or -Conditions stands there, which is not found, so the table fails.
 
 .PARAMETER Path
     The file holding the body, as handed to `gh pr create --body-file`.
