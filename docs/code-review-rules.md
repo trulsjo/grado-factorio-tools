@@ -104,7 +104,9 @@ keeps its own prose checks beside its link to this page; these are shared.
 **Where the change adds or alters a script that calls git, or a recipe on a page that does, the
 reviewer runs it against each input below**, or says why one does not apply. This is the reviewer's
 work, and not asked of the session that wrote the change. Each run is on repositories made for it in
-a scratch folder, never in a checkout someone works in. Of the review panel's 60 findings on
+a scratch folder, never in a checkout someone works in. A git setting to try stands in a file there,
+which `GIT_CONFIG_GLOBAL` names for that run, and a variable is set for that run alone: the
+reviewer's own settings and environment are left as they are. Of the review panel's 60 findings on
 trulsjo/grado-factorio-tools's PRs #617 to #624, 11 came from a script or a recipe tried only on a
 healthy repository with plain settings (#630's count); each input names the findings that showed it,
 by pull request and by letter in its combined review comment.
