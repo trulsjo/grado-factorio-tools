@@ -353,6 +353,13 @@
     it starts, reads a global config of its own, empty (#544), so a value the machine's global
     config sets, as a core.hooksPath, is not seen by it.
 
+    Most cases call the check in the self-test's own process, as starting the script takes about 3 s
+    (#641). Such a case does not see how the command line binds a switch or the process's exit code,
+    though its name may say the script is run: it reads the code the check gives, which the script
+    exits with. Nor does it see a variable the check reads and never sets, where the self-test has
+    one of that name. The cases that start the script hold each switch's way to the check, and an
+    exit of 0 and of 1. No case sees which stream a line reaches, but for a refused -MaxLineLength.
+
 .EXAMPLE
     pwsh -File scripts/pr-body-check.ps1 ../scratch/body.md
 
@@ -624,6 +631,127 @@ function Get-RevertTableProblem {
     $tables
 }
 
+function Invoke-BodyCheck {
+    <#  The check of one body, as a run of the script and the self-test make it: each problem and
+        the FAILED or the OK line printed by Write-Host, and the exit code, 1 or 0, its one output.
+        The body is the file at $Path where one is given, $Body where none is, and the repository
+        the one the current location is in. The rest are the script's parameters.  #>
+    param([string] $Path, [string] $Body, [Parameter(Mandatory)] [string] $Main, [switch] $CiteSiblings, [switch] $RequireSummaryVisual,
+        [switch] $CheckRuns, [string] $Head, [switch] $CheckClosing, [int] $PullRequest, [int] $MaxLineLength, [switch] $RequireRevertList, [switch] $Fragment)
+    $top = git rev-parse --show-toplevel
+    if ($LASTEXITCODE -ne 0) { throw 'git found no repository here. Run it inside the repository.' }
+    if ($Path) { $Body = Get-Content -LiteralPath $Path -Raw }
+
+    $read = Test-Body -Text "$Body" -Top $top -Main $Main
+    foreach ($word in $read.Off) {
+        Write-Host "pr-body-check: $word is a commit that is not on $Main. A rebase-merge rewrites it: cite the pull request, or the commit once it is on main."
+    }
+    $closing = @(Get-ClosingKeyword -Text "$Body")
+    foreach ($c in $closing) {
+        Write-Host "pr-body-check: line $($c.Line) says `"$($c.Found)`", which GitHub reads as closing that issue when this merges. If it is meant, give it a line of its own, as Closes #N; if not, reword it."
+    }
+    # Every line, prose, heading and code block alike, and in a fragment too: the rule is about the
+    # text, not the template (#563).
+    $format = @(Get-FormatCharacter -Text "$Body")
+    # Get-Content takes a body file's byte-order mark off, but whether gh sends it, as U+FEFF before
+    # the body, is not shown: so a file that opens with one fails (PR #567's review, K).
+    $firstBytes = @(if ($Path) { Get-Content -LiteralPath $Path -AsByteStream -TotalCount 3 })
+    if ($firstBytes.Count -eq 3 -and $firstBytes[0] -eq 0xEF -and $firstBytes[1] -eq 0xBB -and $firstBytes[2] -eq 0xBF) {
+        Write-Host 'pr-body-check: line 1, column 1 holds a byte-order mark, which may reach the body on GitHub as U+FEFF, a format character (Unicode category Cf) that reads as nothing. Save the file without one.'
+        $format = @([pscustomobject] @{ Line = 1; Column = 1; CodePoint = 'a byte-order mark' }) + $format
+    }
+    foreach ($f in $format | Where-Object CodePoint -ne 'a byte-order mark') {
+        Write-Host "pr-body-check: line $($f.Line), column $($f.Column) holds $($f.CodePoint), a format character (Unicode category Cf) that reads as nothing. Delete it."
+    }
+    # A fragment carries no template, so neither its headings, its markers nor its Summary is
+    # read (#509).
+    $headings = @(if (-not $Fragment) { Get-HeadingProblem -Text "$Body" })
+    foreach ($h in $headings) {
+        Write-Host "pr-body-check: $h. The body carries ## Summary, ## Evidence and ## Merge Danger, once each and in that order."
+    }
+    $markers = @(if (-not $Fragment) { Get-MarkerProblem -Text "$Body" })
+    foreach ($m in $markers) {
+        Write-Host "pr-body-check: $m. Under ## Evidence the body carries **Before:** and **After:**, each saying none where there is nothing to show, and under ## Merge Danger **Door:** and **Blast Radius:**."
+    }
+    $visual = @(if ($RequireSummaryVisual -and -not $Fragment) { Get-VisualProblem -Text "$Body" })
+    foreach ($v in $visual) {
+        Write-Host "pr-body-check: $v. The pr skill's Summary is the smallest diagram, diff sketch, tree or pseudocode that makes the point, in a code block."
+    }
+    $unlisted = @(if ($RequireRevertList) { Get-RevertTableProblem -Text "$Body" })
+    foreach ($t in $unlisted) {
+        Write-Host "pr-body-check: line $t opens a table of reverts, and the body holds nothing to run them again from. Give their list in a code block, the ``@{ Reverts = @( ... ) }`` that revert-run.ps1 -List reads, or, where the run wrote its own, the revert-run.ps1 command with its -Defaults or -Conditions, in a code span or a code block."
+    }
+    $siblings = @(if ($CiteSiblings) { Get-SiblingProblem -Text "$Body" })
+    foreach ($s in $siblings) {
+        Write-Host "pr-body-check: line $($s.Line) says `"$($s.Sentence)`", a statement about a sibling with no $($s.Missing -replace '^an? ' -replace ' and an? ', ' and no '). Give it the commit and the date it was read at."
+    }
+    $long = @(if ($MaxLineLength) { Get-LongLine -Text "$Body" -Max $MaxLineLength })
+    foreach ($l in $long) { Write-Host "pr-body-check: line $($l.Line): $($l.Message)." }
+    # The rewrap, named as markdown-check.ps1 names it; a body given inline has no file to name. Its
+    # long lines where a file has front matter are left to the hand, as there.
+    $byHand = if ($long) { $reader = [IO.StringReader]::new("$Body"); Get-BodyHandWrapCount -Lines @(while ($null -ne ($l = $reader.ReadLine())) { $l }) -LongAt @($long | ForEach-Object { $_.Line }) }
+    $rewrapHint = if (-not $long) { '' }
+        elseif ($Path -match '\.md$') { Get-RewrapHint -Long $long.Count -Max $MaxLineLength -Reading " -Path $(ConvertTo-QuotedArgument $Path)" -ByHand $byHand }
+        else { Get-RewrapHint -Long $long.Count -Max $MaxLineLength -Reading ' -Path <the body, saved as a .md file>' -ByHand $byHand }
+    $runs = @()
+    $runNote = ''
+    # This repository, as origin names it on github.com, for the addresses of its runs and issues.
+    $repo = ''
+    if ($CheckRuns -or $CheckClosing) {
+        $origin = git -C $top remote get-url origin 2>$null
+        $repo = if ("$origin" -match 'github\.com[/:]([^/]+/[^/]+?)(?:\.git)?/?$') { $Matches[1] } else { '' }
+    }
+    $overlaps = @()
+    $closingNote = ''
+    if ($CheckClosing) {
+        $listOpen = { Read-GhJson -Arguments @('pr', 'list', '--state', 'open', '--limit', '1000', '--json', 'number,body') }
+        $closingCheck = Get-ClosingOverlap -Text "$Body" -Own $PullRequest -Repo $repo -ListOpen $listOpen
+        $overlaps = @($closingCheck.Problems)
+        foreach ($o in $overlaps) {
+            Write-Host "pr-body-check: $o. Two open pull requests that close one issue carry its change twice: close it in one of them, or say in each why both stand."
+        }
+        $closingNote = if (-not $closingCheck.Closes) { ' It closes no issue, so no open pull request was compared.' }
+            elseif (-not $overlaps) { " No other open pull request, of $($closingCheck.Listed) compared, closes an issue it closes." }
+            else { '' }
+    }
+    if ($CheckRuns) {
+        $readRun = { param([string] $Id) Read-GhJson -Arguments @('run', 'view', $Id, '--json', 'headSha,workflowName,jobs') }
+        $check = Get-RunCheck -Text "$Body" -Head $Head -Top $top -Repo $repo -ReadRun $readRun
+        $runs = @($check.Problems)
+        foreach ($r in $runs) {
+            Write-Host "pr-body-check: $r. A cited run of the check workflow is on the pull request's head, $Head, and its check.ps1 step passed on every job."
+        }
+        $cited = @($check.Ids).Count
+        $runNote = if (-not $Head) { " No head was given, so the $cited cited run(s) were NOT read." }
+            elseif (-not $runs) { " $cited cited run(s) of the check workflow, each on the head, with its check.ps1 step passed on every job." }
+            else { '' }
+    }
+    $unchecked = if ($read.Unknown) { " $($read.Unknown) named no commit here and were NOT checked." } else { '' }
+    $unchecked += $runNote + $closingNote
+    if ($Fragment) { $unchecked += " Read as a fragment, so the pr template's headings, markers and Summary were NOT checked." }
+    $found = @("$($read.Off.Count) word(s) of the body name a commit that is not on $Main", "$($closing.Count) closing keyword(s) stand outside a Closes #N line",
+        "$($format.Count) format character(s)")
+    if (-not $Fragment) { $found += "$($headings.Count) problem(s) with the pr template's three headings", "$($markers.Count) marker(s) of the pr template missing" }
+    if ($RequireSummaryVisual -and -not $Fragment) { $found += "$($visual.Count) Summary with no visual" }
+    if ($CiteSiblings) { $found += "$($siblings.Count) statement(s) about a sibling lack a commit or an ISO date" }
+    if ($CheckRuns -and $Head) { $found += "$($runs.Count) problem(s) with the cited runs" }
+    if ($CheckClosing) { $found += "$($overlaps.Count) problem(s) with the issues it closes and the other open pull requests" }
+    if ($RequireRevertList) { $found += "$($unlisted.Count) table(s) of reverts with no revert list" }
+    if ($MaxLineLength) { $found += "$($long.Count) line(s) over $MaxLineLength characters" }
+    if ($read.Off -or $closing -or $format -or $headings -or $markers -or $visual -or $siblings -or $runs -or $overlaps -or $unlisted -or $long) {
+        Write-Host ''
+        Write-Host "FAILED - pr-body-check: $(($found | Select-Object -SkipLast 1) -join ', '), and $($found[-1]).$unchecked$rewrapHint"
+        return 1
+    }
+    $cited = if ($CiteSiblings) { ' Each statement about a sibling carries a commit and an ISO date.' } else { '' }
+    $drawn = if ($RequireSummaryVisual -and -not $Fragment) { ' ## Summary holds a visual.' } else { '' }
+    $listed = if ($RequireRevertList) { ' No table of reverts stands with no revert list or command that writes one.' } else { '' }
+    $short = if ($MaxLineLength) { " No prose line is over $MaxLineLength characters." } else { '' }
+    $template = if ($Fragment) { '' } else { ", and the pr template's three headings stand once each, in order, with ## Evidence and ## Merge Danger each carrying its markers" }
+    Write-Host "OK - pr-body-check: $($read.On) word(s) of the body name a commit, each on $Main$(if ($Fragment) { ', and' } else { ',' }) no closing keyword stands outside a Closes #N line$template.$drawn$cited$listed$short$unchecked No line holds a format character this rule refuses."
+    return 0
+}
+
 function Invoke-SelfTest {
     $temp = Join-Path ([IO.Path]::GetTempPath()) "pr-body-check-selftest-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     $repo = Join-Path $temp 'repo'
@@ -656,11 +784,29 @@ function Invoke-SelfTest {
     $check = { param([string] $text, [string] $top = $repo, [string] $main = 'origin/main') Test-Body -Text $text -Top $top -Main $main }
     # The two headings that carry markers, each with its markers, for a body that is to pass.
     $marked = "## Evidence`n`n**Before:** none`n**After:** none`n`n## Merge Danger`n`n**Door:** two-way`n`n**Blast Radius:** none"
+    # The script started as a process of its own, in the fixture repository, for the cases about its
+    # command line: about 3 s each on the development machine, so few cases use it (#641).
     $run = {
         param([string[]] $Arguments)
         Push-Location $repo
         try { $text = (& pwsh -NoProfile -File $PSCommandPath @Arguments 2>&1 | Out-String) } finally { Pop-Location }
         @{ Code = $LASTEXITCODE; Text = $text }
+    }
+    # The same check in this process, $Asked its parameters by name: what it prints and the code it
+    # gives. An output that is not that one code fails the case, as `exit` would be handed it.
+    $call = {
+        param([hashtable] $Asked)
+        $lines = [System.Collections.Generic.List[string]]::new()
+        $codes = [System.Collections.Generic.List[object]]::new()
+        Push-Location $repo
+        try {
+            foreach ($o in (Invoke-BodyCheck -Main 'origin/main' @Asked 2>&1 6>&1)) {
+                if ($o -is [System.Management.Automation.InformationRecord] -or $o -is [System.Management.Automation.ErrorRecord]) { $lines.Add("$o") } else { $codes.Add($o) }
+            }
+        }
+        finally { Pop-Location }
+        if ($codes.Count -ne 1 -or $codes[0] -isnot [int]) { throw "Invoke-BodyCheck gave $($codes.Count) output(s), not one exit code: $($codes -join ' | ')" }
+        @{ Code = $codes[0]; Text = ($lines -join [Environment]::NewLine) + [Environment]::NewLine }
     }
     # Runs as `gh run view --json headSha,workflowName,jobs` gives them, by id, with gh stood in
     # (#455): each with two jobs, whose body step failed, as it did after a push until #627.
@@ -713,6 +859,13 @@ function Invoke-SelfTest {
         $kept = $env:PATH
         $env:PATH = "$Bin$([IO.Path]::PathSeparator)$env:PATH"
         try { & $run $Arguments } finally { $env:PATH = $kept }
+    }
+    # The check in this process with $Asked, and the gh in $Bin first on the path.
+    $callWith = {
+        param([string] $Bin, [hashtable] $Asked)
+        $kept = $env:PATH
+        $env:PATH = "$Bin$([IO.Path]::PathSeparator)$env:PATH"
+        try { & $call $Asked } finally { $env:PATH = $kept }
     }
     # The FAILED line of a body with these counts, and none of the other problems each run reads, as
     # a pattern; $Last is what the line says after them, up to its last period.
@@ -771,9 +924,9 @@ function Invoke-SelfTest {
         @{ Name = 'run on a body file it exits 1 naming the branch commit, and 0 on a body that cites none'; Test = {
             $file = Join-Path $temp 'body.md'
             Set-Content -LiteralPath $file -Value "## Summary`n`n## Evidence`n`nRun at ``$($onBranch.Substring(0, 7))``, after $($onMain.Substring(0, 7)) and 0123abc.`n`n## Merge Danger"
-            $refused = & $run @($file)
+            $refused = & $call @{ Path = $file }
             Set-Content -LiteralPath $file -Value "## Summary`n`nRun on PR #94, after $($onMain.Substring(0, 7)).`n`n$marked"
-            $passed = & $run @($file)
+            $passed = & $call @{ Path = $file }
             Write-Host ($refused.Text.TrimEnd() -replace '(?m)^', '    ')
             Write-Host ($passed.Text.TrimEnd() -replace '(?m)^', '    ')
             $refused.Code -eq 1 -and $refused.Text -match "(?m)^pr-body-check: $($onBranch.Substring(0, 7)) is a commit that is not on origin/main" -and
@@ -795,9 +948,9 @@ function Invoke-SelfTest {
             $file = Join-Path $temp 'body.md'
             $start = "## Summary`n`nTruls ruled on 2026-10-11 that ``name-check.ps1`` stays in ``realistic-fusion-refreshed`` for now.`n"
             Set-Content -LiteralPath $file -Value ($start + 'No ticket is closed: #103, the measurement, closed with #104.')
-            $refused = & $run @($file)
+            $refused = & $call @{ Path = $file }
             Set-Content -LiteralPath $file -Value ($start + 'This pull request closes no ticket. The measurement''s ticket, #103, went with #104.' + "`n`n$marked")
-            $passed = & $run @($file)
+            $passed = & $call @{ Path = $file }
             Write-Host ($refused.Text.TrimEnd() -replace '(?m)^', '    ')
             Write-Host ($passed.Text.TrimEnd() -replace '(?m)^', '    ')
             $refused.Code -eq 1 -and $refused.Text -match '(?m)^pr-body-check: line 4 says "closed: #103"' -and $refused.Text -match '(?m)^FAILED - pr-body-check: .*1 closing keyword' -and
@@ -833,10 +986,10 @@ function Invoke-SelfTest {
             $joined = [char]::ConvertFromUtf32(0x1F468) + [char] 0x200D + [char]::ConvertFromUtf32(0x1F467)
             $utf8 = [Text.UTF8Encoding]::new($false)
             [IO.File]::WriteAllText($file, "## Summary`n`n    a visual`n`nA word,$([char] 0xFEFF) then another.`n`n$marked`n", $utf8)
-            $refused = & $run @($file)
-            $fragment = & $run @($file, '-Fragment')
+            $refused = & $call @{ Path = $file }
+            $fragment = & $call @{ Path = $file; Fragment = $true }
             [IO.File]::WriteAllText($file, "## Summary`n`n    a visual`n`n♻️ and $joined, in a body.`n`n$marked`n", $utf8)
-            $passed = & $run @($file)
+            $passed = & $call @{ Path = $file }
             ($refused, $fragment, $passed) | ForEach-Object { Write-Host ($_.Text.TrimEnd() -replace '(?m)^', '    ') }
             $refused.Code -eq 1 -and $refused.Text -match '(?m)^pr-body-check: line 5, column 8 holds U\+FEFF, a format character' -and
                 $refused.Text -match '(?m)^FAILED - pr-body-check: .*1 format character\(s\)' -and
@@ -848,10 +1001,10 @@ function Invoke-SelfTest {
             $file = Join-Path $temp 'format-tag.md'
             $utf8 = [Text.UTF8Encoding]::new($false)
             [IO.File]::WriteAllText($file, "## Summary`n`n    a visual`n`nA tag$([char]::ConvertFromUtf32(0xE0067)) here.`n`n$marked`n", $utf8)
-            $tag = & $run @($file)
+            $tag = & $call @{ Path = $file }
             $england = -join (0x1F3F4, 0xE0067, 0xE0062, 0xE0065, 0xE006E, 0xE0067, 0xE007F | ForEach-Object { [char]::ConvertFromUtf32($_) })
             [IO.File]::WriteAllText($file, "## Summary`n`n    a visual`n`nA flag, $england, in a body.`n`n$marked`n", $utf8)
-            $flag = & $run @($file)
+            $flag = & $call @{ Path = $file }
             ($tag, $flag) | ForEach-Object { Write-Host ($_.Text.TrimEnd() -replace '(?m)^', '    ') }
             $tag.Code -eq 1 -and $tag.Text -match '(?m)^pr-body-check: line 5, column 6 holds U\+E0067, a format character' -and
                 $flag.Code -eq 0 } }
@@ -862,10 +1015,10 @@ function Invoke-SelfTest {
             $utf8 = [Text.UTF8Encoding]::new($false)
             $after = -join (0x1F3F4, 0xE0067, 0xE0062, 0xE0065, 0xE006E, 0xE0067, 0xE007F, 0xE0067 | ForEach-Object { [char]::ConvertFromUtf32($_) })
             [IO.File]::WriteAllText($file, "## Summary`n`n    a visual`n`nA flag, $after, in a body.`n`n$marked`n", $utf8)
-            $extra = & $run @($file)
+            $extra = & $call @{ Path = $file }
             $open = -join (0x1F3F4, 0xE0067, 0xE0062 | ForEach-Object { [char]::ConvertFromUtf32($_) })
             [IO.File]::WriteAllText($file, "## Summary`n`n    a visual`n`nA flag, $open, in a body.`n`n$marked`n", $utf8)
-            $uncancelled = & $run @($file)
+            $uncancelled = & $call @{ Path = $file }
             ($extra, $uncancelled) | ForEach-Object { Write-Host ($_.Text.TrimEnd() -replace '(?m)^', '    ') }
             $extra.Code -eq 1 -and $extra.Text -match '(?m)^pr-body-check: line 5, column 23 holds U\+E0067, a format character' -and
                 $uncancelled.Code -eq 1 -and $uncancelled.Text -match '(?m)^pr-body-check: line 5, column 11 holds U\+E0067, a format character' } }
@@ -874,7 +1027,7 @@ function Invoke-SelfTest {
         @{ Name = 'a body holding U+200D between two letters fails naming line 5, column 6 (PR #567''s review, D)'; Test = {
             $file = Join-Path $temp 'format-zwj.md'
             [IO.File]::WriteAllText($file, "## Summary`n`n    a visual`n`nA sub$([char] 0x200D)ject here.`n`n$marked`n", [Text.UTF8Encoding]::new($false))
-            $zwj = & $run @($file)
+            $zwj = & $call @{ Path = $file }
             Write-Host ($zwj.Text.TrimEnd() -replace '(?m)^', '    ')
             $zwj.Code -eq 1 -and $zwj.Text -match '(?m)^pr-body-check: line 5, column 6 holds U\+200D, a format character' } }
         @{ Name = 'the three headings in order pass, with other sections before, between and after them, trailing whitespace, and CRLF line endings (whose carriage return the trim takes)'; Test = {
@@ -899,7 +1052,7 @@ function Invoke-SelfTest {
         @{ Name = 'run on a body without the headings, or an empty one, it exits 1 naming each heading missing'; Test = {
             $file = Join-Path $temp 'body.md'
             Set-Content -LiteralPath $file -Value 'Just prose, with no headings.'
-            $refused = & $run @($file)
+            $refused = & $call @{ Path = $file }
             $empty = & $run @('-Body', '')
             Write-Host ($refused.Text.TrimEnd() -replace '(?m)^', '    ')
             $refused.Code -eq 1 -and $empty.Code -eq 1 -and
@@ -956,8 +1109,8 @@ function Invoke-SelfTest {
         @{ Name = 'run with -CiteSiblings on such a body it exits 1 naming the line; without it, as a sibling''s CI runs it, the same body passes'; Test = {
             $file = Join-Path $temp 'body.md'
             Set-Content -LiteralPath $file -Value "## Summary`n`nNo sibling calls it until its pin moves.`n`n$marked"
-            $refused = & $run @($file, '-CiteSiblings')
-            $passed = & $run @($file)
+            $refused = & $call @{ Path = $file; CiteSiblings = $true }
+            $passed = & $call @{ Path = $file }
             Write-Host ($refused.Text.TrimEnd() -replace '(?m)^', '    ')
             $refused.Code -eq 1 -and $refused.Text -match '(?m)^pr-body-check: line 3 says "No sibling calls it until its pin moves\.", a statement about a sibling with no commit and no ISO date' -and
                 $refused.Text -match '(?m)^FAILED - pr-body-check: .*1 statement' -and $passed.Code -eq 0 } }
@@ -965,14 +1118,14 @@ function Invoke-SelfTest {
             $listed = @(Get-MarkerProblem "## Summary`n`n## Evidence`n`nRun.`n`n### Runs`n`n- **Before:** 3 failed`n- **After:** none failed`n`n## Merge Danger`n`n**Door:** one-way`n`nWhy.`n`n**Blast Radius:** consumers`n`n## Review")
             $file = Join-Path $temp 'body.md'
             Set-Content -LiteralPath $file -Value "## Summary`n`nA change.`n`n$marked"
-            $passed = & $run @($file)
+            $passed = & $call @{ Path = $file }
             Write-Host ($passed.Text.TrimEnd() -replace '(?m)^', '    ')
             $listed.Count -eq 0 -and @(Get-MarkerProblem "## Summary`n`n$marked").Count -eq 0 -and
                 $passed.Code -eq 0 -and $passed.Text -match '(?m)^OK - pr-body-check: .*, in order, with ## Evidence and ## Merge Danger each carrying its markers\.' } }
         @{ Name = 'a body with the three headings and no marker is refused, naming each of the four and its heading; one under the wrong heading, in other case, without its colon, or only in a fenced block is missing'; Test = {
             $file = Join-Path $temp 'body.md'
             Set-Content -LiteralPath $file -Value "## Summary`n`nA change.`n`n## Evidence`n`nIt works.`n`n## Merge Danger`n`nLow."
-            $refused = & $run @($file)
+            $refused = & $call @{ Path = $file }
             Write-Host ($refused.Text.TrimEnd() -replace '(?m)^', '    ')
             $named = @('Before', 'After' | ForEach-Object { "\*\*${_}:\*\*`` is missing under ``## Evidence``" }) + @('Door', 'Blast Radius' | ForEach-Object { "\*\*${_}:\*\*`` is missing under ``## Merge Danger``" })
             $wrong = @(Get-MarkerProblem ("## Summary`n`n**Before:** none`n`n## Evidence`n`n**after:** none`n**Before** none`n**Door:** two-way`n`n" +
@@ -997,10 +1150,10 @@ function Invoke-SelfTest {
         @{ Name = 'run with -RequireSummaryVisual on a Summary with no visual it exits 1 saying so; without it the same body passes, and with it a body with one passes'; Test = {
             $file = Join-Path $temp 'body.md'
             Set-Content -LiteralPath $file -Value "## Summary`n`nA change.`n`n$marked"
-            $refused = & $run @($file, '-RequireSummaryVisual')
-            $passed = & $run @($file)
+            $refused = & $call @{ Path = $file; RequireSummaryVisual = $true }
+            $passed = & $call @{ Path = $file }
             Set-Content -LiteralPath $file -Value "## Summary`n`n``````text`nscripts/`n```````n`n$marked"
-            $drawn = & $run @($file, '-RequireSummaryVisual')
+            $drawn = & $call @{ Path = $file; RequireSummaryVisual = $true }
             Write-Host ($refused.Text.TrimEnd() -replace '(?m)^', '    ')
             $refused.Code -eq 1 -and $refused.Text -match '(?m)^pr-body-check: `## Summary` holds no visual' -and
                 $refused.Text -match '(?m)^FAILED - pr-body-check: .*1 Summary with no visual' -and
@@ -1055,8 +1208,8 @@ function Invoke-SelfTest {
         @{ Name = 'with -CheckRuns and no head the check passes and says it read no run; without -CheckRuns a run id passes as unchecked, as before (#455)'; Test = {
             $file = Join-Path $temp 'body.md'
             Set-Content -LiteralPath $file -Value "## Summary`n`nCI's run 43513588892 passed.`n`n$marked"
-            $noHead = & $run @($file, '-CheckRuns')
-            $off = & $run @($file)
+            $noHead = & $call @{ Path = $file; CheckRuns = $true }
+            $off = & $call @{ Path = $file }
             Write-Host ($noHead.Text.TrimEnd() -replace '(?m)^', '    ')
             $noHead.Code -eq 0 -and $noHead.Text -match 'No head was given, so the 1 cited run\(s\) were NOT read\.' -and
                 $off.Code -eq 0 -and $off.Text -match '1 named no commit here and were NOT checked\.' -and $off.Text -notmatch 'cited run' } }
@@ -1100,10 +1253,10 @@ function Invoke-SelfTest {
             $kept = $env:PATH
             $env:PATH = "$bin$([IO.Path]::PathSeparator)$env:PATH"
             try {
-                $off = & $run @($file)
+                $off = & $call @{ Path = $file }
                 $offCalls = Test-Path -LiteralPath $calls
-                $refused = & $run @($file, '-CheckClosing')
-                $own = & $run @($file, '-CheckClosing', '-PullRequest', '12')
+                $refused = & $call @{ Path = $file; CheckClosing = $true }
+                $own = & $call @{ Path = $file; CheckClosing = $true; PullRequest = 12 }
             }
             finally { $env:PATH = $kept }
             $said = @(if (Test-Path -LiteralPath $calls) { Get-Content -LiteralPath $calls })
@@ -1117,8 +1270,8 @@ function Invoke-SelfTest {
             $file = Join-Path $temp 'hinted.md'
             Set-Content -LiteralPath $file -Value "Closes #7`n`n## Summary`n`nCI's run 111111111 passed.`n`n$marked"
             $runJson = '{"headSha":"' + $onBranch + '","workflowName":"check","jobs":[{"name":"ubuntu-latest","steps":[{"name":"' + $step + '","conclusion":"success"}]}]}'
-            $runs = & $runWith (& $standIn 'hinted-run' $runJson $hint) @($file, '-CheckRuns', '-Head', $onBranch)
-            $open = & $runWith (& $standIn 'hinted-list' '[{"number":12,"body":"Closes #7"}]' $hint) @($file, '-CheckClosing')
+            $runs = & $callWith (& $standIn 'hinted-run' $runJson $hint) @{ Path = $file; CheckRuns = $true; Head = $onBranch }
+            $open = & $callWith (& $standIn 'hinted-list' '[{"number":12,"body":"Closes #7"}]' $hint) @{ Path = $file; CheckClosing = $true }
             ($runs, $open) | ForEach-Object { Write-Host ($_.Text.TrimEnd() -replace '(?m)^', '    ') }
             $runs.Code -eq 0 -and $runs.Text -match '1 cited run\(s\) of the check workflow, each on the head' -and
                 $open.Code -eq 1 -and $open.Text -match '(?m)^pr-body-check: this body closes #7, which the open pull request #12 closes too\.' -and
@@ -1126,26 +1279,26 @@ function Invoke-SelfTest {
         @{ Name = 'a body whose one problem is a commit not on main exits 1, its FAILED line counting that alone (#500)'; Test = {
             $file = Join-Path $temp 'gate-off.md'
             Set-Content -LiteralPath $file -Value "## Summary`n`nMade in ``$($onBranch.Substring(0, 7))``.`n`n$marked"
-            $r = & $run @($file)
+            $r = & $call @{ Path = $file }
             Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ')
             $r.Code -eq 1 -and $r.Text -match (& $failedLine 1 0 0) } }
         @{ Name = 'a body whose one problem is a closing keyword outside a Closes #N line exits 1, its FAILED line counting that alone (#500)'; Test = {
             $file = Join-Path $temp 'gate-closing.md'
             Set-Content -LiteralPath $file -Value "## Summary`n`nIt fixes #4 in passing.`n`n$marked"
-            $r = & $run @($file)
+            $r = & $call @{ Path = $file }
             Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ')
             $r.Code -eq 1 -and $r.Text -match (& $failedLine 0 1 0) } }
         @{ Name = 'a body whose one problem is a missing template heading exits 1, its FAILED line counting that alone (#500)'; Test = {
             $file = Join-Path $temp 'gate-headings.md'
             Set-Content -LiteralPath $file -Value "A change.`n`n$marked"
-            $r = & $run @($file)
+            $r = & $call @{ Path = $file }
             Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ')
             $r.Code -eq 1 -and $r.Text -match '`## Summary` is missing' -and $r.Text -match (& $failedLine 0 0 1) } }
         @{ Name = 'with -CheckRuns, a body whose one problem is a cited run off the head exits 1, its FAILED line counting that alone (#500)'; Test = {
             $file = Join-Path $temp 'gate-runs.md'
             Set-Content -LiteralPath $file -Value "## Summary`n`nCI's run 111111111 passed.`n`n$marked"
             $offHead = '{"headSha":"' + $onMain + '","workflowName":"check","jobs":[{"name":"ubuntu-latest","steps":[{"name":"' + $step + '","conclusion":"success"}]}]}'
-            $r = & $runWith (& $standIn 'gate-runs' $offHead) @($file, '-CheckRuns', '-Head', $onBranch)
+            $r = & $callWith (& $standIn 'gate-runs' $offHead) @{ Path = $file; CheckRuns = $true; Head = $onBranch }
             Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ')
             $r.Code -eq 1 -and $r.Text -match "(?m)^pr-body-check: run 111111111 ran on $onMain, not on the head" -and
                 $r.Text -match (& $failedLine 0 0 0 ', and 1 problem\(s\) with the cited runs\. 1 named no commit here and were NOT checked') } }
@@ -1154,8 +1307,8 @@ function Invoke-SelfTest {
             Set-Content -LiteralPath $branch -Value "The reviewer read ``$($onBranch.Substring(0, 7))``."
             $closes = Join-Path $temp 'fragment-closes.md'
             Set-Content -LiteralPath $closes -Value "A plain report.`nIt fixes #4 in passing."
-            $named = & $run @($branch, '-Fragment')
-            $keyword = & $run @($closes, '-Fragment')
+            $named = & $call @{ Path = $branch; Fragment = $true }
+            $keyword = & $call @{ Path = $closes; Fragment = $true }
             ($named, $keyword) | ForEach-Object { Write-Host ($_.Text.TrimEnd() -replace '(?m)^', '    ') }
             $named.Code -eq 1 -and $named.Text -match "(?m)^pr-body-check: $($onBranch.Substring(0, 7)) is a commit that is not on origin/main\." -and
                 $keyword.Code -eq 1 -and $keyword.Text -match '(?m)^pr-body-check: line 2 says "fixes #4"' -and
@@ -1164,8 +1317,8 @@ function Invoke-SelfTest {
             $file = Join-Path $temp 'fragment-clean.md'
             # A Summary with no code block, which -RequireSummaryVisual would fail were it read.
             Set-Content -LiteralPath $file -Value "## Summary`n`nA plain report naming PR #499 and ``$($onMain.Substring(0, 7))``, on main."
-            $fragment = & $run @($file, '-Fragment', '-RequireSummaryVisual')
-            $whole = & $run @($file)
+            $fragment = & $call @{ Path = $file; Fragment = $true; RequireSummaryVisual = $true }
+            $whole = & $call @{ Path = $file }
             Write-Host ($fragment.Text.TrimEnd() -replace '(?m)^', '    ')
             $fragment.Code -eq 0 -and $fragment.Text -match '(?m)^OK - pr-body-check: 1 word\(s\) of the body name a commit, each on origin/main, and no closing keyword stands outside a Closes #N line\. Read as a fragment, so the pr template''s headings, markers and Summary were NOT checked\.' -and
                 $whole.Code -eq 1 -and $whole.Text -match '`## Evidence` is missing' } }
@@ -1173,8 +1326,8 @@ function Invoke-SelfTest {
             $file = Join-Path $temp 'fragment-switches.md'
             Set-Content -LiteralPath $file -Value "Closes #7`n`n## Summary`n`nThe sibling repository does this too, in a line over forty.`n`nCI's run 111111111 passed."
             $offHead = '{"headSha":"' + $onMain + '","workflowName":"check","jobs":[{"name":"ubuntu-latest","steps":[{"name":"' + $step + '","conclusion":"success"}]}]}'
-            $prose = & $runWith (& $standIn 'fragment-list' '[{"number":12,"body":"Closes #7"}]' '') @($file, '-Fragment', '-RequireSummaryVisual', '-CiteSiblings', '-MaxLineLength', '40', '-CheckClosing')
-            $runs = & $runWith (& $standIn 'fragment-run' $offHead '') @($file, '-Fragment', '-RequireSummaryVisual', '-CheckRuns', '-Head', $onBranch)
+            $prose = & $callWith (& $standIn 'fragment-list' '[{"number":12,"body":"Closes #7"}]' '') @{ Path = $file; Fragment = $true; RequireSummaryVisual = $true; CiteSiblings = $true; MaxLineLength = 40; CheckClosing = $true }
+            $runs = & $callWith (& $standIn 'fragment-run' $offHead '') @{ Path = $file; Fragment = $true; RequireSummaryVisual = $true; CheckRuns = $true; Head = $onBranch }
             ($prose, $runs) | ForEach-Object { Write-Host ($_.Text.TrimEnd() -replace '(?m)^', '    ') }
             $failed = { param([string] $Text) ($Text -split '\r?\n' | Where-Object { $_ -match '^FAILED - pr-body-check:' }) -join '' }
             $proseLine = & $failed $prose.Text; $runsLine = & $failed $runs.Text
@@ -1190,8 +1343,8 @@ function Invoke-SelfTest {
             $file = Join-Path $temp 'refused.md'
             Set-Content -LiteralPath $file -Value "Closes #7`n`n## Summary`n`nCI's run 111111111 passed.`n`n$marked"
             $bin = & $standIn 'refusing' '' 'HTTP 404: Not Found' 1
-            $runs = & $runWith $bin @($file, '-CheckRuns', '-Head', $onBranch)
-            $open = & $runWith $bin @($file, '-CheckClosing')
+            $runs = & $callWith $bin @{ Path = $file; CheckRuns = $true; Head = $onBranch }
+            $open = & $callWith $bin @{ Path = $file; CheckClosing = $true }
             ($runs, $open) | ForEach-Object { Write-Host ($_.Text.TrimEnd() -replace '(?m)^', '    ') }
             $runs.Code -eq 1 -and $runs.Text -match 'run 111111111 could not be read: HTTP 404: Not Found' -and
                 $open.Code -eq 1 -and $open.Text -match 'the open pull requests could not be listed, .*: HTTP 404: Not Found' } }
@@ -1199,11 +1352,11 @@ function Invoke-SelfTest {
             $file = Join-Path $temp "body-long's.md"
             $text = "## Summary`n`nThis prose line runs well past the forty character limit.`n`nSee [it](https://example.com/a/very/long/address/not/counted/at/all) now.`n`n$marked"
             Set-Content -LiteralPath $file -Value $text
-            $byPath = & $run @($file, '-MaxLineLength', '40')
-            $byBody = & $run @('-Body', $text, '-MaxLineLength', '40')
+            $byPath = & $call @{ Path = $file; MaxLineLength = 40 }
+            $byBody = & $call @{ Body = $text; MaxLineLength = 40 }
             Write-Host ($byPath.Text.TrimEnd() -replace '(?m)^', '    ')
             $named = '(?m)^pr-body-check: line 3: the line is 57 characters, over the limit of 40, link targets and addresses not counted\.\r?$'
-            # The rewrap beside this script, from the directory $run runs in, and the body's own
+            # The rewrap beside this script, from the directory $call runs in, and the body's own
             # file, each whole and quoted as a command line takes it, the file's apostrophe doubled:
             # a hint naming another folder's rewrap or another file, or quoting it so, fails.
             $rewrap = [regex]::Escape("pwsh -File $(ConvertTo-QuotedArgument ([IO.Path]::GetRelativePath($repo, (Join-Path $PSScriptRoot 'markdown-rewrap.ps1')) -replace '\\', '/'))")
@@ -1232,10 +1385,8 @@ function Invoke-SelfTest {
             # A blank line before the closing ---, so the long line is no setext heading's text.
             $text = "---`n$line`n`n---`n`n## Summary`n`n$line`n`n$marked"
             Set-Content -LiteralPath $file -Value $text
-            $byPath = & $run @($file, '-MaxLineLength', '40')
-            # -Body:<text>, as pwsh -File reads an argument that starts with - as a parameter's
-            # name.
-            $byBody = & $run @("-Body:$text", '-MaxLineLength', '40')
+            $byPath = & $call @{ Path = $file; MaxLineLength = 40 }
+            $byBody = & $call @{ Body = $text; MaxLineLength = 40 }
             ($byPath, $byBody) | ForEach-Object { Write-Host ($_.Text.TrimEnd() -replace '(?m)^', '    ') }
             # The command for the line after the block alone, then the one in it by hand.
             $hand = '1 line\(s\) over 40 are rewrapped by markdown-rewrap\.ps1: .* -MaxLineLength 40\. 1 line\(s\) over 40, in the block the body opens with from its first --- to the next or to its end, are rewrapped by hand'
@@ -1243,16 +1394,16 @@ function Invoke-SelfTest {
         @{ Name = 'with no -MaxLineLength, the same long line passes, and the OK line names no limit; with one, a body with no long line passes and says so (#483)'; Test = {
             $file = Join-Path $temp 'body-free.md'
             Set-Content -LiteralPath $file -Value "## Summary`n`nThis prose line runs well past the forty character limit.`n`n$marked"
-            $free = & $run @($file)
+            $free = & $call @{ Path = $file }
             $short = Join-Path $temp 'body-short.md'
             Set-Content -LiteralPath $short -Value "## Summary`n`nA short line.`n`n$marked"
-            $held = & $run @($short, '-MaxLineLength', '40')
+            $held = & $call @{ Path = $short; MaxLineLength = 40 }
             $free.Code -eq 0 -and $free.Text -match '(?m)^OK - pr-body-check: ' -and $free.Text -notmatch 'characters' -and
                 $held.Code -eq 0 -and $held.Text -match ' No prose line is over 40 characters\.' } }
         @{ Name = 'with -MaxLineLength, markdown-check.ps1''s other findings are not this check''s: a body with a relative link and no long line passes (#483)'; Test = {
             $linked = Join-Path $temp 'body-linked.md'
             Set-Content -LiteralPath $linked -Value "## Summary`n`nSee [the page](docs/page.md).`n`n$marked"
-            $got = & $run @($linked, '-MaxLineLength', '40')
+            $got = & $call @{ Path = $linked; MaxLineLength = 40 }
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
             $got.Code -eq 0 -and $got.Text -match ' No prose line is over 40 characters\.' } }
         @{ Name = 'a table of reverts with no list is found by its header row''s line, under Reverted or Revert, in any case, in a list item and with no outer pipes; a cell of more words, a second cell, a row with no delimiter row under it, one with more or fewer cells than it, and a heading over a run of dashes, a pipe in it or not, are none (#628)'; Test = {
@@ -1323,22 +1474,40 @@ function Invoke-SelfTest {
             $file = Join-Path $temp 'body-reverts.md'
             $table = "| Reverted | Result |`n|---|---|`n| x | fails |"
             Set-Content -LiteralPath $file -Value "## Summary`n`nA change.`n`n$table`n`n$marked"
-            $refused = & $run @($file, '-RequireRevertList')
-            $fragment = & $run @($file, '-RequireRevertList', '-Fragment')
-            $unasked = & $run @($file)
+            $refused = & $call @{ Path = $file; RequireRevertList = $true }
+            $fragment = & $call @{ Path = $file; RequireRevertList = $true; Fragment = $true }
+            $unasked = & $call @{ Path = $file }
             Set-Content -LiteralPath $file -Value "## Summary`n`nA change.`n`n$table`n`n``````powershell`n@{ Reverts = @( ) }`n```````n`n$marked"
-            $passed = & $run @($file, '-RequireRevertList')
+            $passed = & $call @{ Path = $file; RequireRevertList = $true }
             ($refused, $passed) | ForEach-Object { Write-Host ($_.Text.TrimEnd() -replace '(?m)^', '    ') }
             $named = '(?m)^pr-body-check: line 5 opens a table of reverts, .*Reverts = @\(.*-Defaults or -Conditions, in a code span or a code block\.\r?$'
             $refused.Code -eq 1 -and $refused.Text -match $named -and $refused.Text -match '(?m)^FAILED - pr-body-check: .*, and 1 table\(s\) of reverts with no revert list\.\r?$' -and
                 $fragment.Code -eq 1 -and $fragment.Text -match $named -and
                 $passed.Code -eq 0 -and $passed.Text -match ' No table of reverts stands with no revert list' -and
                 $unasked.Code -eq 0 -and $unasked.Text -notmatch 'revert' } }
+        @{ Name = 'started as a process, each switch reaches the check: one body, given every switch but -Fragment, is told of a problem by each, against the -Main, -Head and -PullRequest given; given none, of its branch commit alone, against origin/main; given -Fragment, that the template was not read; a sound body given by -Body exits 0, its one commit counted (#641)'; Test = {
+            $file = Join-Path $temp 'command-line.md'
+            Set-Content -LiteralPath $file -Value "Closes #7`n`n## Summary`n`nThe sibling repository does this too, in a line over forty.`n`nRun 111111111, ``$($onBranch.Substring(0, 7))``.`n`n| Reverted | Result |`n|---|---|`n| x | fails |`n`n$marked"
+            # One answer for both questions gh is asked: the run, off the head, and the list of open
+            # pull requests, whose one entry is the body's own, left out by its number.
+            $answer = '[{"headSha":"' + $onMain + '","workflowName":"check","jobs":[{"name":"ubuntu-latest","steps":[{"name":"' + $step + '","conclusion":"success"}]}],"number":12,"body":"Closes #7"}]'
+            $every = & $runWith (& $standIn 'command-line' $answer) @($file, '-Main', 'HEAD', '-CiteSiblings', '-RequireSummaryVisual', '-CheckRuns', '-Head', $onBranch,
+                '-CheckClosing', '-PullRequest', '12', '-RequireRevertList', '-MaxLineLength', '40')
+            $none = & $run @($file)
+            $fragment = & $run @($file, '-Fragment')
+            $sound = & $run @('-Body', "## Summary`n`nRun after $($onMain.Substring(0, 7)).`n`n$marked")
+            ($every, $none, $fragment, $sound) | ForEach-Object { Write-Host ($_.Text.TrimEnd() -replace '(?m)^', '    ') }
+            $every.Code -eq 1 -and $every.Text -match "(?m)^pr-body-check: run 111111111 ran on $onMain, not on the head, $onBranch\." -and
+                $every.Text -match ('(?m)^FAILED - pr-body-check: 0 word\(s\) of the body name a commit that is not on HEAD, .* 1 Summary with no visual, 1 statement\(s\) about a sibling .*, ' +
+                    '1 problem\(s\) with the cited runs, 0 problem\(s\) with the issues it closes .*, 1 table\(s\) of reverts with no revert list, and 1 line\(s\) over 40 characters\.') -and
+                $none.Code -eq 1 -and $none.Text -match ('(?m)^FAILED - pr-body-check: 1 word\(s\) of the body name a commit that is not on origin/main, .*, and 0 marker\(s\) of the pr template missing\. 1 named no commit here and were NOT checked\.\r?$') -and
+                $fragment.Code -eq 1 -and $fragment.Text -match '(?m)^FAILED - pr-body-check: 1 word.* Read as a fragment, so the pr template''s headings, markers and Summary were NOT checked\.\r?$' -and
+                $sound.Code -eq 0 -and $sound.Text -match '(?m)^OK - pr-body-check: 1 word\(s\) of the body name a commit, each on origin/main,' } }
         @{ Name = 'a body that fails for another reason, with or without -MaxLineLength, and has no long line, names no rewrap (#483)'; Test = {
             $bare = Join-Path $temp 'body-bare.md'
             Set-Content -LiteralPath $bare -Value 'No headings at all.'
-            $limited = & $run @($bare, '-MaxLineLength', '40')
-            $unlimited = & $run @($bare)
+            $limited = & $call @{ Path = $bare; MaxLineLength = 40 }
+            $unlimited = & $call @{ Path = $bare }
             Write-Host ($limited.Text.TrimEnd() -replace '(?m)^', '    ')
             $limited.Code -eq 1 -and $limited.Text -match '(?m)^FAILED - pr-body-check: .*, and 0 line\(s\) over 40 characters\.\r?$' -and
                 $unlimited.Code -eq 1 -and $unlimited.Text -match '(?m)^FAILED - pr-body-check: ' -and
@@ -1376,115 +1545,6 @@ if ($PSBoundParameters.ContainsKey('MaxLineLength') -and $MaxLineLength -lt 1) {
     [Console]::Error.WriteLine('FAILED - pr-body-check: -MaxLineLength must be 1 or more. Leave it out for no limit.')
     exit 1
 }
-$top = git rev-parse --show-toplevel
-if ($LASTEXITCODE -ne 0) { throw 'git found no repository here. Run it inside the repository.' }
-if ($Path) { $Body = Get-Content -LiteralPath $Path -Raw }
-
-$read = Test-Body -Text "$Body" -Top $top -Main $Main
-foreach ($word in $read.Off) {
-    Write-Host "pr-body-check: $word is a commit that is not on $Main. A rebase-merge rewrites it: cite the pull request, or the commit once it is on main."
-}
-$closing = @(Get-ClosingKeyword -Text "$Body")
-foreach ($c in $closing) {
-    Write-Host "pr-body-check: line $($c.Line) says `"$($c.Found)`", which GitHub reads as closing that issue when this merges. If it is meant, give it a line of its own, as Closes #N; if not, reword it."
-}
-# Every line, prose, heading and code block alike, and in a fragment too: the rule is about the
-# text, not the template (#563).
-$format = @(Get-FormatCharacter -Text "$Body")
-# Get-Content takes a body file's byte-order mark off, but whether gh sends it, as U+FEFF before
-# the body, is not shown: so a file that opens with one fails (PR #567's review, K).
-$firstBytes = @(if ($Path) { Get-Content -LiteralPath $Path -AsByteStream -TotalCount 3 })
-if ($firstBytes.Count -eq 3 -and $firstBytes[0] -eq 0xEF -and $firstBytes[1] -eq 0xBB -and $firstBytes[2] -eq 0xBF) {
-    Write-Host 'pr-body-check: line 1, column 1 holds a byte-order mark, which may reach the body on GitHub as U+FEFF, a format character (Unicode category Cf) that reads as nothing. Save the file without one.'
-    $format = @([pscustomobject] @{ Line = 1; Column = 1; CodePoint = 'a byte-order mark' }) + $format
-}
-foreach ($f in $format | Where-Object CodePoint -ne 'a byte-order mark') {
-    Write-Host "pr-body-check: line $($f.Line), column $($f.Column) holds $($f.CodePoint), a format character (Unicode category Cf) that reads as nothing. Delete it."
-}
-# A fragment carries no template, so neither its headings, its markers nor its Summary is
-# read (#509).
-$headings = @(if (-not $Fragment) { Get-HeadingProblem -Text "$Body" })
-foreach ($h in $headings) {
-    Write-Host "pr-body-check: $h. The body carries ## Summary, ## Evidence and ## Merge Danger, once each and in that order."
-}
-$markers = @(if (-not $Fragment) { Get-MarkerProblem -Text "$Body" })
-foreach ($m in $markers) {
-    Write-Host "pr-body-check: $m. Under ## Evidence the body carries **Before:** and **After:**, each saying none where there is nothing to show, and under ## Merge Danger **Door:** and **Blast Radius:**."
-}
-$visual = @(if ($RequireSummaryVisual -and -not $Fragment) { Get-VisualProblem -Text "$Body" })
-foreach ($v in $visual) {
-    Write-Host "pr-body-check: $v. The pr skill's Summary is the smallest diagram, diff sketch, tree or pseudocode that makes the point, in a code block."
-}
-$unlisted = @(if ($RequireRevertList) { Get-RevertTableProblem -Text "$Body" })
-foreach ($t in $unlisted) {
-    Write-Host "pr-body-check: line $t opens a table of reverts, and the body holds nothing to run them again from. Give their list in a code block, the ``@{ Reverts = @( ... ) }`` that revert-run.ps1 -List reads, or, where the run wrote its own, the revert-run.ps1 command with its -Defaults or -Conditions, in a code span or a code block."
-}
-$siblings = @(if ($CiteSiblings) { Get-SiblingProblem -Text "$Body" })
-foreach ($s in $siblings) {
-    Write-Host "pr-body-check: line $($s.Line) says `"$($s.Sentence)`", a statement about a sibling with no $($s.Missing -replace '^an? ' -replace ' and an? ', ' and no '). Give it the commit and the date it was read at."
-}
-$long = @(if ($MaxLineLength) { Get-LongLine -Text "$Body" -Max $MaxLineLength })
-foreach ($l in $long) { Write-Host "pr-body-check: line $($l.Line): $($l.Message)." }
-# The rewrap, named as markdown-check.ps1 names it; a body given inline has no file to name. Its
-# long lines where a file has front matter are left to the hand, as there.
-$byHand = if ($long) { $reader = [IO.StringReader]::new("$Body"); Get-BodyHandWrapCount -Lines @(while ($null -ne ($l = $reader.ReadLine())) { $l }) -LongAt @($long | ForEach-Object { $_.Line }) }
-$rewrapHint = if (-not $long) { '' }
-    elseif ($Path -match '\.md$') { Get-RewrapHint -Long $long.Count -Max $MaxLineLength -Reading " -Path $(ConvertTo-QuotedArgument $Path)" -ByHand $byHand }
-    else { Get-RewrapHint -Long $long.Count -Max $MaxLineLength -Reading ' -Path <the body, saved as a .md file>' -ByHand $byHand }
-$runs = @()
-$runNote = ''
-# This repository, as origin names it on github.com, for the addresses of its runs and issues.
-$repo = ''
-if ($CheckRuns -or $CheckClosing) {
-    $origin = git -C $top remote get-url origin 2>$null
-    $repo = if ("$origin" -match 'github\.com[/:]([^/]+/[^/]+?)(?:\.git)?/?$') { $Matches[1] } else { '' }
-}
-$overlaps = @()
-$closingNote = ''
-if ($CheckClosing) {
-    $listOpen = { Read-GhJson -Arguments @('pr', 'list', '--state', 'open', '--limit', '1000', '--json', 'number,body') }
-    $closingCheck = Get-ClosingOverlap -Text "$Body" -Own $PullRequest -Repo $repo -ListOpen $listOpen
-    $overlaps = @($closingCheck.Problems)
-    foreach ($o in $overlaps) {
-        Write-Host "pr-body-check: $o. Two open pull requests that close one issue carry its change twice: close it in one of them, or say in each why both stand."
-    }
-    $closingNote = if (-not $closingCheck.Closes) { ' It closes no issue, so no open pull request was compared.' }
-        elseif (-not $overlaps) { " No other open pull request, of $($closingCheck.Listed) compared, closes an issue it closes." }
-        else { '' }
-}
-if ($CheckRuns) {
-    $readRun = { param([string] $Id) Read-GhJson -Arguments @('run', 'view', $Id, '--json', 'headSha,workflowName,jobs') }
-    $check = Get-RunCheck -Text "$Body" -Head $Head -Top $top -Repo $repo -ReadRun $readRun
-    $runs = @($check.Problems)
-    foreach ($r in $runs) {
-        Write-Host "pr-body-check: $r. A cited run of the check workflow is on the pull request's head, $Head, and its check.ps1 step passed on every job."
-    }
-    $cited = @($check.Ids).Count
-    $runNote = if (-not $Head) { " No head was given, so the $cited cited run(s) were NOT read." }
-        elseif (-not $runs) { " $cited cited run(s) of the check workflow, each on the head, with its check.ps1 step passed on every job." }
-        else { '' }
-}
-$unchecked = if ($read.Unknown) { " $($read.Unknown) named no commit here and were NOT checked." } else { '' }
-$unchecked += $runNote + $closingNote
-if ($Fragment) { $unchecked += " Read as a fragment, so the pr template's headings, markers and Summary were NOT checked." }
-$found = @("$($read.Off.Count) word(s) of the body name a commit that is not on $Main", "$($closing.Count) closing keyword(s) stand outside a Closes #N line",
-    "$($format.Count) format character(s)")
-if (-not $Fragment) { $found += "$($headings.Count) problem(s) with the pr template's three headings", "$($markers.Count) marker(s) of the pr template missing" }
-if ($RequireSummaryVisual -and -not $Fragment) { $found += "$($visual.Count) Summary with no visual" }
-if ($CiteSiblings) { $found += "$($siblings.Count) statement(s) about a sibling lack a commit or an ISO date" }
-if ($CheckRuns -and $Head) { $found += "$($runs.Count) problem(s) with the cited runs" }
-if ($CheckClosing) { $found += "$($overlaps.Count) problem(s) with the issues it closes and the other open pull requests" }
-if ($RequireRevertList) { $found += "$($unlisted.Count) table(s) of reverts with no revert list" }
-if ($MaxLineLength) { $found += "$($long.Count) line(s) over $MaxLineLength characters" }
-if ($read.Off -or $closing -or $format -or $headings -or $markers -or $visual -or $siblings -or $runs -or $overlaps -or $unlisted -or $long) {
-    Write-Host ''
-    Write-Host "FAILED - pr-body-check: $(($found | Select-Object -SkipLast 1) -join ', '), and $($found[-1]).$unchecked$rewrapHint"
-    exit 1
-}
-$cited = if ($CiteSiblings) { ' Each statement about a sibling carries a commit and an ISO date.' } else { '' }
-$drawn = if ($RequireSummaryVisual -and -not $Fragment) { ' ## Summary holds a visual.' } else { '' }
-$listed = if ($RequireRevertList) { ' No table of reverts stands with no revert list or command that writes one.' } else { '' }
-$short = if ($MaxLineLength) { " No prose line is over $MaxLineLength characters." } else { '' }
-$template = if ($Fragment) { '' } else { ", and the pr template's three headings stand once each, in order, with ## Evidence and ## Merge Danger each carrying its markers" }
-Write-Host "OK - pr-body-check: $($read.On) word(s) of the body name a commit, each on $Main$(if ($Fragment) { ', and' } else { ',' }) no closing keyword stands outside a Closes #N line$template.$drawn$cited$listed$short$unchecked No line holds a format character this rule refuses."
-exit 0
+exit (Invoke-BodyCheck -Path $Path -Body $Body -Main $Main -CiteSiblings:$CiteSiblings -RequireSummaryVisual:$RequireSummaryVisual `
+        -CheckRuns:$CheckRuns -Head $Head -CheckClosing:$CheckClosing -PullRequest $PullRequest -MaxLineLength $MaxLineLength `
+        -RequireRevertList:$RequireRevertList -Fragment:$Fragment)
