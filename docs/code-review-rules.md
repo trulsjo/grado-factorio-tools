@@ -109,15 +109,20 @@ trulsjo/grado-factorio-tools's PRs #617 to #624, 11 came from a script or a reci
 healthy repository with plain settings (#630's count); each input names the findings that showed it,
 by pull request and by letter in its combined review comment.
 
-- **The user's own git settings**, as an attributes file or `submodule.recurse` (#617 A, #623 E).
-- **Git's environment variables**, as `GIT_ATTR_SOURCE` (#617 C).
+- **The user's own git settings**, as an attributes file or `submodule.recurse`: what the script
+  writes or lists must not change with them (#617 A, #623 E).
+- **Git's environment variables**, as `GIT_ATTR_SOURCE`: a run must neither fail nor answer
+  otherwise for one the script does not mean to read (#617 C).
 - **A git that crashes or fails**: its exit code must not read as an ordinary answer (#617 B,
   #623 D).
 - **A step that fails**: nothing after it may run (#622 A).
-- **A folder inside another repository, a bare repository, and a clone with a broken `.git`** (#623
-  A, K and M).
-- **A tag that has the branch's name, and no such branch** (#623 B).
-- **A file git cannot parse**, as a broken `.gitmodules` (#623 C).
+- **A folder inside another repository, a bare repository, and a clone with a broken `.git`**: the
+  first two must not be taken for a checkout of their own, and the third must be named, not left out
+  with no word (#623 A, K and M).
+- **A tag that has the branch's name, and no such branch**: the run must fail, and not read the tag
+  as the branch (#623 B).
+- **A file git cannot parse**, as a broken `.gitmodules`: the run must name it, and not exit as if
+  all was read (#623 C).
 
 The report names each input run, with what it gave, and each that does not apply, with why. What is
 found is graded as the repository grades any finding, so a case no one is likely to meet can be
