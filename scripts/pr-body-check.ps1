@@ -20,8 +20,9 @@
     limit, by markdown-check.ps1's rule, and exit 1 names each line that is, and
     markdown-rewrap.ps1. With -RequireRevertList, an eleventh: a body with a table of reverts holds
     a revert list, or a revert-run.ps1 command that writes its own, and exit 1 names each such
-    table's line where it holds neither. With -Fragment, the template's headings, markers and
-    Summary are not checked, and exit 0 says nothing of them.
+    table's line where it holds neither. With -CheckMarkdown, a twelfth: markdown-check.ps1 -Body
+    has no finding on the body, a line's length aside, and exit 1 names each it has. With -Fragment,
+    the template's headings, markers and Summary are not checked, and exit 0 says nothing of them.
 
 .DESCRIPTION
     WHY (grado-factorio-tools#96). Pull requests here are rebase-merged, which rewrites every SHA on
@@ -196,17 +197,33 @@
     NO LINE OVER THE LIMIT, WITH -MaxLineLength (grado-factorio-tools#483). PR #477's body went out
     twice with prose lines over 100 characters: its session chained markdown-check.ps1
     -MaxLineLength by hand, and the chain was missing the check once and gated on the wrong exit
-    code once. The rule is markdown-check.ps1 -Body -MaxLineLength's, not a copy of it: Get-LongLine
-    asks Test-Markdown in markdown-lib.ps1 for the body's findings at the limit and keeps the long
-    lines alone, so what that check counts, passes over, and says of a line is said here, and the
-    failure line names markdown-rewrap.ps1 as that check's does, through the same Get-RewrapHint.
-    That check's other findings, as a relative link, are not this script's: a body that fails one
-    passes here. A body given by -Body has no file, so the rewrap's command names none. A long line
-    in the block a body opens with, from its first `---` to the next or to its end, is named as
-    rewrapped by hand, as that check names it: the rewrap reads a file, and leaves the block as
-    front matter. The rewrap's command is named for the other long lines alone.
+    code once. The rule is markdown-check.ps1 -Body -MaxLineLength's, not a copy of it: the body's
+    findings at the limit are asked of Test-Markdown in markdown-lib.ps1 and the long lines alone
+    are this switch's, so what that check counts, passes over, and says of a line is said here, and
+    the failure line names markdown-rewrap.ps1 as that check's does, through the same
+    Get-RewrapHint. That check's other findings, as a relative link, are -CheckMarkdown's, below: a
+    body that fails one passes this switch. A body given by -Body has no file, so the rewrap's
+    command names none. A long line in the block a body opens with, from its first `---` to the next
+    or to its end, is named as rewrapped by hand, as that check names it: the rewrap reads a file,
+    and leaves the block as front matter. The rewrap's command is named for the other long lines
+    alone.
     With no limit, no length is checked, so a consumer that does not ask checks what it did before.
     This repository's CI passes 100, and so does the refuse-pr-body.ps1 hook as wired here.
+
+    MARKDOWN-CHECK.PS1'S OTHER FINDINGS, WITH -CheckMarkdown (grado-factorio-tools#639). PR #632's
+    body held a command with a backtick in a code span of one backtick, so GitHub showed code and
+    prose swapped to the end of the item: markdown-check.ps1 -Body fails that, and nothing ran it on
+    a pull request's body. With this switch each finding that check has on the body, an open code
+    span or emphasis, a broken table row, a figure split across a line end or a relative link among
+    them, fails it, with the line and that check's own words, by the same Test-Markdown call as the
+    long lines. A line's length is -MaxLineLength's alone: with both switches each finding is told
+    once, and with this one alone no length is checked. The two read a body's text alike, but for a
+    body with no text, or blank lines alone: markdown-check.ps1 refuses it as nothing checked, and
+    here the template's headings fail it, or, with -Fragment, nothing does. What the rules see, and
+    do not, is in that check's header, under WITH -Body. Truls ruled at the triage, 2026-12-23,
+    changing his ruling 2 on #386, which left these rules off a pull request's body. It is asked
+    for, by a switch of its own, as a consumer that gives -MaxLineLength has its checks unchanged.
+    This repository's CI asks, and so does the refuse-pr-body.ps1 hook as wired here.
 
     A TABLE OF REVERTS HAS THEIR LIST, WITH -RequireRevertList (grado-factorio-tools#628). A body
     that shows what each revert did and leaves out the list cannot be run again by its reader. The
@@ -338,6 +355,10 @@
     Without it, length is not checked. Below 1 a check is refused: exit 1, one FAILED line on
     stderr, and nothing read. -SelfTest does not read it.
 
+.PARAMETER CheckMarkdown
+    Fail the body for each finding markdown-check.ps1 -Body has on it, a line's length aside, as
+    above. Off unless asked.
+
 .PARAMETER RequireRevertList
     Fail a body that holds a table of reverts and neither their list nor a revert-run.ps1 command
     with -Defaults or -Conditions, as above. Off unless asked.
@@ -387,6 +408,7 @@ param(
     [switch] $CheckClosing,
     [int] $PullRequest,
     [int] $MaxLineLength = 0,
+    [switch] $CheckMarkdown,
     [switch] $RequireRevertList,
     [switch] $Fragment
 )
@@ -426,7 +448,7 @@ function Test-Body {
 # What a closing keyword before an issue reference is, read the same way for a commit message by
 # commit-check.ps1 (#472).
 . "$PSScriptRoot/closing-keyword-lib.ps1"
-# The length rule, markdown-check.ps1's own, read as that check reads a body (#483).
+# markdown-check.ps1's rules, the length's among them, read as that check reads a body (#483, #639).
 . "$PSScriptRoot/markdown-lib.ps1"
 # What a format character is, read the same way for a commit message by commit-check.ps1 (#563).
 . "$PSScriptRoot/format-character-lib.ps1"
@@ -437,15 +459,15 @@ function Test-Body {
 # push by push-body-check.ps1 (#487).
 . "$PSScriptRoot/cited-run-lib.ps1"
 
-function Get-LongLine {
-    <#  Each line of $Text over $Max characters, as @{ Line; Message }, by the rule
-        markdown-check.ps1 -Body -MaxLineLength holds a body to: Test-Markdown's, its other
-        findings left out. Lines are split as that check splits them.  #>
+function Get-MarkdownFinding {
+    <#  Each finding markdown-check.ps1 -Body has on $Text, as @{ Line; Message }, by line: a line
+        over $Max characters among them, where $Max is not 0. Lines are split as that check splits
+        them.  #>
     param([Parameter(Mandatory)] [AllowEmptyString()] [string] $Text, [Parameter(Mandatory)] [int] $Max)
     $reader = [IO.StringReader]::new($Text)
     $lines = @(while ($null -ne ($l = $reader.ReadLine())) { $l })
     Test-Markdown -Lines $lines -Path 'body' -Body -Exists { $false } -Anchors { $null } -MaxLineLength $Max |
-        Where-Object { Test-LongLineFinding $_ } | Sort-Object { $_.Line }
+        Sort-Object { $_.Line }
 }
 
 # A line that is `Closes #N` alone, the one form docs/pr-body-convention.md asks for.
@@ -637,7 +659,7 @@ function Invoke-BodyCheck {
         The body is the file at $Path where one is given, $Body where none is, and the repository
         the one the current location is in. The rest are the script's parameters.  #>
     param([string] $Path, [string] $Body, [Parameter(Mandatory)] [string] $Main, [switch] $CiteSiblings, [switch] $RequireSummaryVisual,
-        [switch] $CheckRuns, [string] $Head, [switch] $CheckClosing, [int] $PullRequest, [int] $MaxLineLength, [switch] $RequireRevertList, [switch] $Fragment)
+        [switch] $CheckRuns, [string] $Head, [switch] $CheckClosing, [int] $PullRequest, [int] $MaxLineLength, [switch] $CheckMarkdown, [switch] $RequireRevertList, [switch] $Fragment)
     $top = git rev-parse --show-toplevel
     if ($LASTEXITCODE -ne 0) { throw 'git found no repository here. Run it inside the repository.' }
     if ($Path) { $Body = Get-Content -LiteralPath $Path -Raw }
@@ -685,7 +707,11 @@ function Invoke-BodyCheck {
     foreach ($s in $siblings) {
         Write-Host "pr-body-check: line $($s.Line) says `"$($s.Sentence)`", a statement about a sibling with no $($s.Missing -replace '^an? ' -replace ' and an? ', ' and no '). Give it the commit and the date it was read at."
     }
-    $long = @(if ($MaxLineLength) { Get-LongLine -Text "$Body" -Max $MaxLineLength })
+    $markdown = @(if ($MaxLineLength -or $CheckMarkdown) { Get-MarkdownFinding -Text "$Body" -Max $MaxLineLength })
+    # Without -CheckMarkdown, what is not a line's length is not told (#639).
+    $prose = @(if ($CheckMarkdown) { $markdown | Where-Object { -not (Test-LongLineFinding $_) } })
+    foreach ($p in $prose) { Write-Host "pr-body-check: line $($p.Line): $($p.Message)." }
+    $long = @($markdown | Where-Object { Test-LongLineFinding $_ })
     foreach ($l in $long) { Write-Host "pr-body-check: line $($l.Line): $($l.Message)." }
     # The rewrap, named as markdown-check.ps1 names it; a body given inline has no file to name. Its
     # long lines where a file has front matter are left to the hand, as there.
@@ -737,8 +763,9 @@ function Invoke-BodyCheck {
     if ($CheckRuns -and $Head) { $found += "$($runs.Count) problem(s) with the cited runs" }
     if ($CheckClosing) { $found += "$($overlaps.Count) problem(s) with the issues it closes and the other open pull requests" }
     if ($RequireRevertList) { $found += "$($unlisted.Count) table(s) of reverts with no revert list" }
+    if ($CheckMarkdown) { $found += "$($prose.Count) other finding(s) of markdown-check.ps1 -Body" }
     if ($MaxLineLength) { $found += "$($long.Count) line(s) over $MaxLineLength characters" }
-    if ($read.Off -or $closing -or $format -or $headings -or $markers -or $visual -or $siblings -or $runs -or $overlaps -or $unlisted -or $long) {
+    if ($read.Off -or $closing -or $format -or $headings -or $markers -or $visual -or $siblings -or $runs -or $overlaps -or $unlisted -or $prose -or $long) {
         Write-Host ''
         Write-Host "FAILED - pr-body-check: $(($found | Select-Object -SkipLast 1) -join ', '), and $($found[-1]).$unchecked$rewrapHint"
         return 1
@@ -746,9 +773,10 @@ function Invoke-BodyCheck {
     $cited = if ($CiteSiblings) { ' Each statement about a sibling carries a commit and an ISO date.' } else { '' }
     $drawn = if ($RequireSummaryVisual -and -not $Fragment) { ' ## Summary holds a visual.' } else { '' }
     $listed = if ($RequireRevertList) { ' No table of reverts stands with no revert list or command that writes one.' } else { '' }
+    $sound = if ($CheckMarkdown) { ' It has no other finding of markdown-check.ps1 -Body.' } else { '' }
     $short = if ($MaxLineLength) { " No prose line is over $MaxLineLength characters." } else { '' }
     $template = if ($Fragment) { '' } else { ", and the pr template's three headings stand once each, in order, with ## Evidence and ## Merge Danger each carrying its markers" }
-    Write-Host "OK - pr-body-check: $($read.On) word(s) of the body name a commit, each on $Main$(if ($Fragment) { ', and' } else { ',' }) no closing keyword stands outside a Closes #N line$template.$drawn$cited$listed$short$unchecked No line holds a format character this rule refuses."
+    Write-Host "OK - pr-body-check: $($read.On) word(s) of the body name a commit, each on $Main$(if ($Fragment) { ', and' } else { ',' }) no closing keyword stands outside a Closes #N line$template.$drawn$cited$listed$sound$short$unchecked No line holds a format character this rule refuses."
     return 0
 }
 
@@ -1406,6 +1434,40 @@ function Invoke-SelfTest {
             $got = & $call @{ Path = $linked; MaxLineLength = 40 }
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
             $got.Code -eq 0 -and $got.Text -match ' No prose line is over 40 characters\.' } }
+        @{ Name = 'with -CheckMarkdown, a body with an open code span fails, its line named in markdown-check.ps1''s words, counted in the FAILED line; without the switch the same body passes and nothing is said of it (#639)'; Test = {
+            $file = Join-Path $temp 'body-span.md'
+            Set-Content -LiteralPath $file -Value "## Summary`n`nRun ``git grep -n x and read it.`n`n$marked"
+            $refused = & $call @{ Path = $file; CheckMarkdown = $true }
+            $unasked = & $call @{ Path = $file }
+            Write-Host ($refused.Text.TrimEnd() -replace '(?m)^', '    ')
+            $refused.Code -eq 1 -and $refused.Text -match '(?m)^pr-body-check: line 3: a code span opened with ` is not closed in its paragraph\.\r?$' -and
+                $refused.Text -match '(?m)^FAILED - pr-body-check: .*, and 1 other finding\(s\) of markdown-check\.ps1 -Body\.\r?$' -and
+                $unasked.Code -eq 0 -and $unasked.Text -notmatch 'markdown-check' } }
+        @{ Name = 'with -CheckMarkdown, a body with a relative link fails, its line named, and so do one with a broken table row and one with an open emphasis; one with none of them passes, saying it has no other finding; two findings are told by line (#639)'; Test = {
+            $given = [ordered]@{ 'link' = 'See [the page](docs/page.md).'; 'row' = "| a | b |`n|---|---|`n| x |"; 'emphasis' = 'An *open emphasis.'; 'two' = "An open ``span.`n`nSee [the page](docs/page.md)."; 'none' = 'See [it](https://example.com/), *read* as ``*.ps1``.' }
+            $got = @{}
+            foreach ($k in $given.Keys) { $got[$k] = & $call @{ Body = "## Summary`n`n$($given[$k])`n`n$marked"; CheckMarkdown = $true }; Write-Host ($got[$k].Text.TrimEnd() -replace '(?m)^', '    ') }
+            $got.link.Code -eq 1 -and $got.link.Text -match '(?m)^pr-body-check: line 3: .*docs/page\.md' -and
+                $got.row.Code -eq 1 -and $got.row.Text -match '(?m)^pr-body-check: line 5: ' -and
+                $got.emphasis.Code -eq 1 -and $got.emphasis.Text -match '(?m)^pr-body-check: line 3: ' -and
+                $got.two.Text -match '(?s)pr-body-check: line 3: .*pr-body-check: line 5: .*, and 2 other finding' -and
+                $got.none.Code -eq 0 -and $got.none.Text -match ' It has no other finding of markdown-check\.ps1 -Body\.' } }
+        @{ Name = 'a body with a long line and an open code span is told of each once with -MaxLineLength and -CheckMarkdown both, the FAILED line counting each apart; with -CheckMarkdown alone a long line passes (#639)'; Test = {
+            $long = 'This prose line runs well past the forty character limit.'
+            $both = & $call @{ Body = "## Summary`n`n$long`n`nAn open ``span.`n`n$marked"; CheckMarkdown = $true; MaxLineLength = 40 }
+            $alone = & $call @{ Body = "## Summary`n`n$long`n`n$marked"; CheckMarkdown = $true }
+            ($both, $alone) | ForEach-Object { Write-Host ($_.Text.TrimEnd() -replace '(?m)^', '    ') }
+            $both.Code -eq 1 -and @([regex]::Matches($both.Text, '(?m)^pr-body-check: ')).Count -eq 2 -and
+                @([regex]::Matches($both.Text, '(?m)^pr-body-check: line 3: the line is 57 characters')).Count -eq 1 -and
+                @([regex]::Matches($both.Text, '(?m)^pr-body-check: line 5: a code span')).Count -eq 1 -and
+                $both.Text -match '(?m)^FAILED - pr-body-check: .*, 1 other finding\(s\) of markdown-check\.ps1 -Body, and 1 line\(s\) over 40 characters\.' -and
+                $alone.Code -eq 0 -and $alone.Text -notmatch 'characters' } }
+        @{ Name = 'with -Fragment, -CheckMarkdown runs as asked: a fragment with an open code span fails, its line named, and one with none passes (#639)'; Test = {
+            $refused = & $call @{ Body = 'A report, with an open `span.'; Fragment = $true; CheckMarkdown = $true }
+            $passed = & $call @{ Body = 'A report, with a `span`.'; Fragment = $true; CheckMarkdown = $true }
+            Write-Host ($refused.Text.TrimEnd() -replace '(?m)^', '    ')
+            $refused.Code -eq 1 -and $refused.Text -match '(?m)^pr-body-check: line 1: a code span' -and $refused.Text -match 'Read as a fragment' -and
+                $passed.Code -eq 0 -and $passed.Text -match ' It has no other finding of markdown-check\.ps1 -Body\.' } }
         @{ Name = 'a table of reverts with no list is found by its header row''s line, under Reverted or Revert, in any case, in a list item and with no outer pipes; a cell of more words, a second cell, a row with no delimiter row under it, one with more or fewer cells than it, and a heading over a run of dashes, a pipe in it or not, are none (#628)'; Test = {
             $at = { param([string] $Text) @(Get-RevertTableProblem $Text) -join ',' }
             $tables = [ordered]@{
@@ -1487,19 +1549,19 @@ function Invoke-SelfTest {
                 $unasked.Code -eq 0 -and $unasked.Text -notmatch 'revert' } }
         @{ Name = 'started as a process, each switch reaches the check: one body, given every switch but -Fragment, is told of a problem by each, against the -Main, -Head and -PullRequest given; given none, of its branch commit alone, against origin/main; given -Fragment, that the template was not read; a sound body given by -Body exits 0, its one commit counted (#641)'; Test = {
             $file = Join-Path $temp 'command-line.md'
-            Set-Content -LiteralPath $file -Value "Closes #7`n`n## Summary`n`nThe sibling repository does this too, in a line over forty.`n`nRun 111111111, ``$($onBranch.Substring(0, 7))``.`n`n| Reverted | Result |`n|---|---|`n| x | fails |`n`n$marked"
+            Set-Content -LiteralPath $file -Value "Closes #7`n`n## Summary`n`nThe sibling repository does this too, in a line over forty.`n`nRun 111111111, ``$($onBranch.Substring(0, 7))``.`n`nAn open ``span.`n`n| Reverted | Result |`n|---|---|`n| x | fails |`n`n$marked"
             # One answer for both questions gh is asked: the run, off the head, and the list of open
             # pull requests, whose one entry is the body's own, left out by its number.
             $answer = '[{"headSha":"' + $onMain + '","workflowName":"check","jobs":[{"name":"ubuntu-latest","steps":[{"name":"' + $step + '","conclusion":"success"}]}],"number":12,"body":"Closes #7"}]'
             $every = & $runWith (& $standIn 'command-line' $answer) @($file, '-Main', 'HEAD', '-CiteSiblings', '-RequireSummaryVisual', '-CheckRuns', '-Head', $onBranch,
-                '-CheckClosing', '-PullRequest', '12', '-RequireRevertList', '-MaxLineLength', '40')
+                '-CheckClosing', '-PullRequest', '12', '-RequireRevertList', '-CheckMarkdown', '-MaxLineLength', '40')
             $none = & $run @($file)
             $fragment = & $run @($file, '-Fragment')
             $sound = & $run @('-Body', "## Summary`n`nRun after $($onMain.Substring(0, 7)).`n`n$marked")
             ($every, $none, $fragment, $sound) | ForEach-Object { Write-Host ($_.Text.TrimEnd() -replace '(?m)^', '    ') }
             $every.Code -eq 1 -and $every.Text -match "(?m)^pr-body-check: run 111111111 ran on $onMain, not on the head, $onBranch\." -and
                 $every.Text -match ('(?m)^FAILED - pr-body-check: 0 word\(s\) of the body name a commit that is not on HEAD, .* 1 Summary with no visual, 1 statement\(s\) about a sibling .*, ' +
-                    '1 problem\(s\) with the cited runs, 0 problem\(s\) with the issues it closes .*, 1 table\(s\) of reverts with no revert list, and 1 line\(s\) over 40 characters\.') -and
+                    '1 problem\(s\) with the cited runs, 0 problem\(s\) with the issues it closes .*, 1 table\(s\) of reverts with no revert list, 1 other finding\(s\) of markdown-check\.ps1 -Body, and 1 line\(s\) over 40 characters\.') -and
                 $none.Code -eq 1 -and $none.Text -notmatch 'not one exit code' -and $none.Text -match ('(?m)^FAILED - pr-body-check: 1 word\(s\) of the body name a commit that is not on origin/main, .*, and 0 marker\(s\) of the pr template missing\. 1 named no commit here and were NOT checked\.\r?$') -and
                 $fragment.Code -eq 1 -and $fragment.Text -match '(?m)^FAILED - pr-body-check: 1 word.* Read as a fragment, so the pr template''s headings, markers and Summary were NOT checked\.\r?$' -and
                 $sound.Code -eq 0 -and $sound.Text -match '(?m)^OK - pr-body-check: 1 word\(s\) of the body name a commit, each on origin/main,' } }
@@ -1560,6 +1622,6 @@ if ($PSBoundParameters.ContainsKey('MaxLineLength') -and $MaxLineLength -lt 1) {
 # pass is 0 and nothing else (PR #644's review, A).
 $code = "$(Invoke-BodyCheck -Path $Path -Body $Body -Main $Main -CiteSiblings:$CiteSiblings -RequireSummaryVisual:$RequireSummaryVisual `
         -CheckRuns:$CheckRuns -Head $Head -CheckClosing:$CheckClosing -PullRequest $PullRequest -MaxLineLength $MaxLineLength `
-        -RequireRevertList:$RequireRevertList -Fragment:$Fragment)"
+        -CheckMarkdown:$CheckMarkdown -RequireRevertList:$RequireRevertList -Fragment:$Fragment)"
 if ($code -notin '0', '1') { [Console]::Error.WriteLine("FAILED - pr-body-check: the check gave `"$code`" and not one exit code, so the body is not passed.") }
 exit $(if ($code -ceq '0') { 0 } else { 1 })

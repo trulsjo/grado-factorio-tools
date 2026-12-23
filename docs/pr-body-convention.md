@@ -62,6 +62,9 @@ A run with `-Fragment`, below, checks the first three alone.
 - **`-MaxLineLength`**, with a limit: no prose line of the body is longer than it, by
   `markdown-check.ps1 -Body -MaxLineLength`'s rule, and a failure names `markdown-rewrap.ps1`
   (#483).
+- **`-CheckMarkdown`**: `markdown-check.ps1 -Body` has no finding on the body, as an open code span,
+  an open emphasis, a broken table row or a relative link (#639; Truls, 2026-12-23, at its triage).
+  A line's length is `-MaxLineLength`'s alone.
 - **`-RequireRevertList`**: a body with a table whose first header cell is `Revert` or `Reverted`
   holds the reverts' list, a code block with `Reverts = @(`, or a `scripts/revert-run.ps1` command
   with `-Defaults` or `-Conditions`, which write their own, in a code span or a code block (#628;
