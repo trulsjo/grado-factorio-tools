@@ -73,7 +73,8 @@ does not stop on a failure.
 body, its check piped to `tail`, whose 0 let `&&` go on.
 
 **A statement about consumers in general says *consumer*.** PR #283's first body was refused for
-five generic statements so worded, by that session's account (2026-10-28).
+five generic statements that said, in place of *consumer*, the word `-CiteSiblings` looks for, by
+that session's account (2026-10-28).
 
 **The pr skill is loaded before the body is drafted.** The session of PRs #249 to #252 and #257
 drafted without loading it, and their Summaries held no visual (#263).
