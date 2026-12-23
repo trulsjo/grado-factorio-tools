@@ -250,8 +250,8 @@ script counts where a gate runs that script, which its `.github/workflows/`, `.g
 branch is measured by running with `-Forms` given as that file's absolute path in the consumer's
 working tree**: a relative `-Forms` is read in the clone of GitHub's `main`, which lacks it (#464).
 Each form still runs in the clones of `main`,
-so a form that runs a script of the consumer's own, which only the branch adds, fails at both pins;
-it is measured in the next move. The ticket records the consumer's commit, and each command with
+so a form whose script, one of the consumer's own, only the branch adds fails at both pins; it is
+measured in the next move. The ticket records the consumer's commit, and each command with
 what it printed, as *Conventions* asks.
 
 **A branch measurement, `pin-measure.ps1 -Ref <commit-ish>`, is cited only by the sibling pull
