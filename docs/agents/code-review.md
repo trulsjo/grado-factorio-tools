@@ -24,10 +24,10 @@ rules [`docs/code-review-rules.md`](../code-review-rules.md).** The evidence is 
   code-comment lanes and alone loads the **further reading**,
   [code-review-prose.md](code-review-prose.md).
 - **Check run: the bug scan runs `scripts/check.ps1` unless CI's check passes on the commit the
-  review reads.** Look first, with
+  review reads.** The session looks before the lane starts, with
   `gh run list --workflow check.yml --commit <full SHA> --json databaseId,headSha,status,conclusion`.
-  Either way the bug scan runs each self-test that script's header says the change calls for
-  and CI does not run, those that need the game among them.
+  Either way the bug scan runs each self-test that script's header says the change calls for and CI
+  does not run, those that need the game among them.
 - **Test claims: `scripts/revert-run.ps1`.** The bug scan reverts each claim of a script on a
   copy, and each condition on a line the diff adds or changes that the claims leave out; a
   revert that fails nothing is a finding.
