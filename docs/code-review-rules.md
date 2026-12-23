@@ -117,7 +117,7 @@ by pull request and by letter in its combined review comment.
   otherwise for one the script does not mean to read (#617 C).
 - **A git that crashes or fails**: its exit code must not read as an ordinary answer (#617 B,
   #623 D).
-- **A step that fails**: nothing after it may run (#622 A).
+- **A step that fails**: nothing that rests on it may run (#622 A).
 - **A folder inside another repository, a bare repository, and a clone with a broken `.git`**: the
   first two must not be taken for a checkout of their own, and the third must be named, not left out
   with no word (#623 A, K and M).
