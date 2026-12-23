@@ -74,9 +74,8 @@ the title says, and bound nobody, each as it stood:
   two branches' files."
 - of a run that has nothing to check this time, "as a commit that stages no Markdown".
 
-The rest came from fewer words, with the meaning kept: "The session looks before the lane starts" to
-"Look first"; "in the pull request's body" to "in the body"; and the two sentences on the prose
-lane, made one.
+The rest came from fewer words, with the meaning kept: "in the pull request's body" to "in the
+body"; and the two sentences on the prose lane, made one.
 
 The rule against a header listing what the code lists was added 2026-10-06, settling
 [#61](https://github.com/trulsjo/grado-factorio-tools/issues/61): most findings across the reviews
