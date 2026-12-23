@@ -136,7 +136,8 @@ grado-factorio-modpack#413's run did not see the `follow-pin-selftest` form its 
 **A branch measurement, `pin-measure.ps1 -Ref`.** `-Ref` replaces the setup two sibling pull
 requests built by hand, a bare clone at a path ending `github.com\trulsjo\<repository>.git` with the
 branch as its `main`: realistic-fusion-refreshed PR #868 (`a41fd3e`, 2026-11-14) and
-true-nukes-refreshed PR #78 (`08795c3`, 2026-11-15), by #476's account.
+true-nukes-refreshed PR #78 (`08795c3`, 2026-11-15). The setup is by #476's account; each commit and
+its date were read from that repository's `main` on 2026-12-23.
 
 **Each breaking commit of the move is named.** The tracker page held a shell command of its own for
 the list until #255, whose triage grill (Truls, 2026-10-26) reversed #244's asking for it there, so
