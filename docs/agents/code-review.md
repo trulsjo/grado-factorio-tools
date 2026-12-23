@@ -10,7 +10,7 @@ rules [`docs/code-review-rules.md`](../code-review-rules.md).** The evidence is 
 - **When: on the pull request, and inside `/implement` and `/implement-spec`.** There it is
   `/mattpocock-skills:code-review`, no other `/code-review` skill, on work committed first, by its
   own steps but four: each pull request is reviewed alone, from its base to its own head, against
-  the tickets it closes; one that touches a script gets two agents, Standards and Spec, any other
+  the tickets it closes; one touching a script gets two agents, Standards and Spec, any other gets
   one for both; an answer has no word limit; and the body is drafted first and handed over. Findings
   the session agrees with are fixed before the first push, under `/implement-spec` before its draft
   is marked ready, the rest listed in the body. Any other skill skips its review step. Before the
