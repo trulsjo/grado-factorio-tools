@@ -203,7 +203,7 @@ if ($SelfTest) {
         Set-Content -LiteralPath $at -Value $text }
     $git = { git -C $repo -c user.name=selftest -c user.email=selftest@example.invalid -c core.autocrlf=false -c commit.gpgsign=false @args | Out-Null
         if ($LASTEXITCODE) { throw "git $args failed; the self-test needs git." } }
-    # The script's own default -Path, the one the pre-commit hook runs, so a case holds it.
+    # The script's own default -Path, which a caller that gives none gets, so a case holds it.
     $defaultPath = $Path
     $run = { param([string[]] $Path = $defaultPath, [switch] $All, [int] $Limit = 100)
         Invoke-CommentLineCheck -Root $repo -Path $Path -Limit $Limit -All:$All }

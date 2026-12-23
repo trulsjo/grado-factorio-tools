@@ -908,8 +908,8 @@ or with `-All` every tracked one. A refusal names the `markdown-rewrap.ps1 -Comm
 rewraps each refused file. It also names each help line the next line's first word would fit on,
 with the `-Comment -Fill` command, and does not fail on one (#442): with `-All` by their line
 numbers, and without it by their count, one line a file (#457). The `pre-commit` hook runs it
-on the staged scripts; a sibling that
-also reads its hooks and workflows passes them:
+on the staged scripts, hooks and workflows, and CI on every tracked one (#640), by a run for each
+kind. For all three in one run, pass them:
 
     pwsh -File scripts/comment-line-check.ps1 -All -Path 'scripts/*.ps1,.githooks/*,.github/workflows/*.yml'
 
@@ -1066,19 +1066,19 @@ self-test that needs neither the game nor the network, runs `param-check.ps1`,
 `line-cite-check.ps1` over the tracked files with CI's floors (#404) and
 `markdown-check.ps1` over the tracked Markdown, holds the agent pages to their size limits, and
 fails on a script parameter this README never names as `-<Name>` (#194), or a script's comment
-line over 100 characters; the `pre-commit` hook holds the staged scripts to that rule too, through
-`scripts/comment-line-check.ps1` (#225). CI runs it, and so does the `pre-push` hook, with
-`-SkipIfPassed`, which runs nothing when a recorded run passed this same tree; only what reads
-the index when only the index differs from that one (#426); no self-test when the tree differs
-only in whitespace between a script's tokens (#405), when the parse and the width check still run;
-and, when only scripts and Markdown changed, only the changed scripts' own self-tests, with the
-rest of the check, leaving to CI those of the scripts whose code names a changed file, in turn,
-which it names (#427, #539), and running the four checks over `scripts/` on the changed scripts
-alone, so a finding in a script not changed waits for CI (#550). Two pushes give the folder
-instead: one where a changed script's name holds a comma, which the list cannot carry, gives it to
-all four, and one that changes one of the four's own script gives it to that one, as a changed
-rule judges every script anew. Where no changed script remains on disk, as when only Markdown
-changed or the one changed script was deleted, none of the four runs, and where the changed
+line over 100 characters; the `pre-commit` hook holds the staged scripts, hooks and workflows to
+that rule, through `scripts/comment-line-check.ps1` (#225, #640). CI runs `check.ps1`, and so does
+the `pre-push` hook, with `-SkipIfPassed`, which runs nothing when a recorded run passed this same
+tree; only what reads the index when only the index differs from that one (#426); no self-test when
+the tree differs only in whitespace between a script's tokens (#405), when the parse and the width
+check still run; and, when only scripts and Markdown changed, only the changed scripts' own
+self-tests, with the rest of the check, leaving to CI those of the scripts whose code names a
+changed file, in turn, which it names (#427, #539), and running the four checks over `scripts/` on
+the changed scripts alone, so a finding in a script not changed waits for CI (#550). Two pushes give
+the folder instead: one where a changed script's name holds a comma, which the list cannot carry,
+gives it to all four, and one that changes one of the four's own script gives it to that one, as a
+changed rule judges every script anew. Where no changed script remains on disk, as when only
+Markdown changed or the one changed script was deleted, none of the four runs, and where the changed
 scripts are given alone and none sets strict mode, `strict-list-check.ps1` does not run; the notice
 names each not run, and why. With no record, it compares the tree with `origin/main` instead, and
 with no `origin/main` either it runs the whole check (#539). CI runs every self-test but those that
@@ -1123,8 +1123,9 @@ scripts/     PowerShell entry points, one job each, and the libraries they
              strict-list-check/, the fixtures strict-list-check.ps1 -SelfTest reads;
              commonmark-examples.json, CommonMark's examples, which
              markdown-check.ps1 -SelfTest reads (CC BY-SA 4.0)
-.githooks/   this repo's own pre-commit (the staged Markdown, the scripts' comment lines and
-             their strict-mode reads), commit-msg and pre-push hooks,
+.githooks/   this repo's own pre-commit (the staged Markdown, the comment lines of the
+             scripts, hooks and workflows, and the scripts' strict-mode reads),
+             commit-msg and pre-push hooks,
              opted into once per clone
 .claude/     settings.json, which wires the session hooks: one refuses a commit
              or push skipping those, one Python run from a heredoc, one a

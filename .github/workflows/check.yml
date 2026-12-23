@@ -1,10 +1,11 @@
 # What .githooks/pre-push runs, for a clone that never opted into the hooks, plus what a hook
 # does not run: the commits the tracked files cite, which reach origin/main only once pushed;
-# a citation of our own code by line number, read over the whole tree; and the Markdown lines a
-# pull request adds, against GLOSSARY.md and for a statement about a sibling repository with no
-# commit or date, as pr-body-check.ps1 -CiteSiblings reads a body. The title and the body are
-# body.yml's, a workflow of its own whose header says why, so an edit of either runs none of this
-# (grado-factorio-tools#627).
+# a citation of our own code by line number, read over the whole tree; the width of the comment
+# lines of every tracked hook and workflow, which pre-commit reads only as they are staged, and in
+# the same step of every script; and the Markdown lines a pull request adds, against GLOSSARY.md and
+# for a statement about a sibling repository with no commit or date, as pr-body-check.ps1
+# -CiteSiblings reads a body. The title and the body are body.yml's, a workflow of its own whose
+# header says why, so an edit of either runs none of this (grado-factorio-tools#627).
 #
 # On windows-latest and on ubuntu-latest, a job each (grado-factorio-tools#117): the scripts
 # were written on Windows, grado-factorio-modpack's check runs on ubuntu-latest (its
@@ -65,6 +66,23 @@ jobs:
       # This step stays, so CI's log shows the floors and the count it read on their own line.
       - name: Check that no prose cites our own code by line number
         run: pwsh -NoProfile -File scripts/line-cite-check.ps1 -MinCitations 50 -MinContinuations 4
+
+      # What pre-commit holds a commit's staged files to, over every tracked one, for a clone that
+      # never switched the hooks on (grado-factorio-tools#640): check.ps1 holds the scripts alone,
+      # so a hook or a workflow from such a clone went unread. The limit is
+      # check.ps1's, read as pre-commit reads it; with none found the step fails. A run for each
+      # kind, as the check fails one that lists no file: in one run for all three, a kind whose
+      # files had moved would go unread with no word said.
+      - name: Check the width of the comment lines of the scripts, the hooks and the workflows
+        shell: bash
+        run: |
+          LIMIT="$(sed -n 's/^\$MARKDOWN_LINE_LIMIT = \([0-9][0-9]*\)\r*$/\1/p' scripts/check.ps1)"
+          if [ -z "$LIMIT" ]; then echo "no \$MARKDOWN_LINE_LIMIT in scripts/check.ps1, so no comment line was checked."; exit 1; fi
+          STATUS=0
+          for KIND in 'scripts/*.ps1' '.githooks/*' '.github/workflows/*.yml'; do
+              pwsh -NoProfile -File scripts/comment-line-check.ps1 -All -Path "$KIND" -Limit "$LIMIT" || STATUS=1
+          done
+          exit $STATUS
 
       # The words GLOSSARY.md avoids, in the Markdown lines a pull request adds
       # (grado-factorio-tools#348). Three dots: two would judge a branch behind main on what main
