@@ -6,7 +6,8 @@
 #   file as staged;
 # - the comment-line rule check.ps1 holds every script to, scripts/comment-line-check.ps1
 #   (grado-factorio-tools#225, #344), which reads each staged scripts/*.ps1, hook and workflow,
-#   .yml or .yaml, as staged (#640), and says so when none is staged;
+#   .yml or .yaml, as staged (#640), and says so when none is staged. Every file under .githooks/
+#   is read as a hook, so in a page of notes there a long # heading is refused too;
 # - scripts/strict-list-check.ps1 (grado-factorio-tools#456), on each staged scripts/*.ps1 that
 #   sets strict mode, as staged, which check.ps1 runs over the whole of scripts/. On PR #452 a
 #   read strict mode throws on passed this hook on three commits and was refused only by the
