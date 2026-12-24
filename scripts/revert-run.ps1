@@ -1183,10 +1183,12 @@ function Invoke-SelfTest {
         @{ Code = $code; Text = ($said -join "`n") + "`n" } }
     $run = { param([string] $listPath) & $main @{ Copy = $repo; List = $listPath } }
     $same = { [IO.File]::ReadAllText($stubPath) -ceq "$stub`n" -and -not @(Get-DirtyPath -Root $repo) }
-    # The process a -PidFile names, while it runs; $null where the file is not there. The ID alone
-    # does not tell: Windows gives a free one to another process, so the start time has to match
-    # too, to a second, as two processes read one child's a few milliseconds apart on Linux (#614).
-    # PowerShell gives $null for a start time the account may not read: not the stub's child.
+    # The process a -PidFile names, while it runs, with its name, ID and start time in UTC, each
+    # read once, as a process may end between two reads; $null where the file is not there. The ID
+    # alone does not tell: Windows gives a free one to another process, so the start time has to
+    # match too, to a second, as two processes read one child's a few milliseconds apart on Linux
+    # (#614). PowerShell gives $null for a start time the account may not read: not the stub's
+    # child.
     $savedChild = { param([string] $f)
         if (-not (Test-Path -LiteralPath $f)) { return }
         $id, $at = (Get-Content -LiteralPath $f -Raw).Trim() -split ' '
@@ -1194,13 +1196,15 @@ function Invoke-SelfTest {
         if (-not $found) { return }
         $began = $found.StartTime
         if ($null -eq $began) { return }
+        $began = $began.ToUniversalTime()
         $saved = [datetime]::Parse($at, [cultureinfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
-        if (($began.ToUniversalTime() - $saved).Duration() -le [timespan]::FromSeconds(1)) { $found } }
+        if (($began - $saved).Duration() -le [timespan]::FromSeconds(1)) {
+            [pscustomobject] @{ Process = $found; Name = $found.ProcessName; Id = [int] $id; Began = $began } } }
     # Stops that process where it still runs, and gives its name, ID and start time; else nothing.
     $endSavedChild = { param([string] $f)
         & $savedChild $f | ForEach-Object {
-            '{0} ({1}), started {2:o}' -f $_.ProcessName, $_.Id, $_.StartTime.ToUniversalTime()
-            Stop-Process -InputObject $_ -Force } }
+            '{0} ({1}), started {2:o}' -f $_.Name, $_.Id, $_.Began
+            Stop-Process -InputObject $_.Process -Force } }
     # A repository of its own under $temp, for -Head (#600): the stub committed, then a second
     # commit on it; its folder and the two full IDs.
     $twoCommits = { param([string] $name)
@@ -1693,7 +1697,7 @@ function Invoke-SelfTest {
                 Write-Host "    taken for the child: $($taken -join ', '); still running: $running"
                 $taken.Count -eq 0 -and $running }
             finally { $own.Kill(); $own.WaitForExit() } } }
-        @{ Name = 'the process a stub saved is taken for its child by its ID and start time, a tenth of a second off either way too, named with both, and stopped (#614)'; Test = {
+        @{ Name = 'the process a stub saved is taken for its child by its ID and start time, a tenth of a second off either way too, named with both, and stopped; one that ends once its start time is read is named too (#614)'; Test = {
             $f = Join-Path $temp 'own.pid'
             $own = Start-Process ([Environment]::ProcessPath) -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 300' -NoNewWindow -PassThru # strict-lists: one
             try {
@@ -1702,10 +1706,22 @@ function Invoke-SelfTest {
                         Set-Content -LiteralPath $f -Value ('{0} {1:o}' -f $own.Id, $began.AddSeconds($seconds))
                         & $savedChild $f | ForEach-Object Id
                     })
+                # One that ends once its start time is read: PowerShell gives $null for the
+                # next read.
+                $reads = @{ Left = 1 }
+                $gone = & {
+                    function Get-Process {
+                        # GetNewClosure takes this function's own variables alone.
+                        $left, $at = $reads, $began
+                        [pscustomobject] @{ Id = $own.Id; ProcessName = 'gone' } | Add-Member -PassThru ScriptProperty StartTime {
+                            if ($left.Left-- -gt 0) { $at } }.GetNewClosure() }
+                    function Stop-Process { param($InputObject, [switch] $Force) }
+                    & $endSavedChild $f }
                 $ended = & $endSavedChild $f
                 $stopped = $own.WaitForExit(10000)
-                Write-Host "    ended: $ended; stopped: $stopped"
-                "$found" -ceq "$($own.Id) $($own.Id) $($own.Id)" -and $stopped -and $null -eq (& $savedChild $f) -and
+                Write-Host "    ended: $ended; stopped: $stopped; gone after one read: $gone"
+                $gone -ceq ('gone ({0}), started {1:o}' -f $own.Id, $began) -and
+                    "$found" -ceq "$($own.Id) $($own.Id) $($own.Id)" -and $stopped -and $null -eq (& $savedChild $f) -and
                     $ended -match "^\S+ \($($own.Id)\), started $([regex]::Escape($began.ToString('s')))\.\d+Z$" }
             finally { $own.Kill(); $own.WaitForExit() } } }
         @{ Name = 'the file is restored after each revert, and a copy left dirty by one is caught before the next'; Test = {
