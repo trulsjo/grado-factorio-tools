@@ -1050,7 +1050,7 @@ function Invoke-SelfTest {
     # A self-test stub: it fails when $a is reverted, passes whatever else changes, and with -Mode
     # throws before its summary line, leaves a file behind, runs past any time limit a case sets
     # waiting on a child of its own, or passes leaving a child running that holds its output open;
-    # each child's process id goes to -PidFile.
+    # each child's process id and its start time, in UTC, go to -PidFile.
     $stub = @(
         'param([switch] $SelfTest, [string] $Mode, [string] $PidFile, [int] $Wait, [string] $Started, [string] $Await)'
         "`$a = 'alpha'"
@@ -1075,7 +1075,7 @@ function Invoke-SelfTest {
         # As block, the stub first marked skip-worktree, so git's status reads it clean (#601).
         "if (`$Mode -eq 'hide') { git -C `$PSScriptRoot update-index --skip-worktree stub.ps1; Remove-Item -LiteralPath `$PSCommandPath; New-Item -ItemType Directory -Path `$PSCommandPath | Out-Null }"
         # -NoNewWindow hands the child this pwsh's pipes, so it holds them as long as it runs.
-        "if (`$Mode -in 'sleep', 'linger') { `$s = Start-Process ([Environment]::ProcessPath) -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 300' -NoNewWindow -PassThru; Set-Content -LiteralPath `$PidFile -Value `$s.Id }"
+        "if (`$Mode -in 'sleep', 'linger') { `$s = Start-Process ([Environment]::ProcessPath) -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 300' -NoNewWindow -PassThru; Set-Content -LiteralPath `$PidFile -Value ('{0} {1:o}' -f `$s.Id, `$s.StartTime.ToUniversalTime()) }"
         "if (`$Mode -eq 'sleep') { `$s.WaitForExit() }"
         "if (`$Mode -eq 'root' -and (Get-Location).Path -ne `$PSScriptRoot) { Write-Host 'FAILED - self-test: not run from the copy''s root.'; exit 1 }"
         "if (`$a -eq 'alpha') { Write-Host 'OK - self-test passed: all 1 cases.'; exit 0 }"
@@ -1183,6 +1183,24 @@ function Invoke-SelfTest {
         @{ Code = $code; Text = ($said -join "`n") + "`n" } }
     $run = { param([string] $listPath) & $main @{ Copy = $repo; List = $listPath } }
     $same = { [IO.File]::ReadAllText($stubPath) -ceq "$stub`n" -and -not @(Get-DirtyPath -Root $repo) }
+    # The process a -PidFile names, while it runs; $null where the file is not there. The ID alone
+    # does not tell: Windows gives a free one to another process, so the start time has to match
+    # too, to a second, as two processes read one child's a few milliseconds apart on Linux (#614).
+    # PowerShell gives $null for a start time the account may not read: not the stub's child.
+    $savedChild = { param([string] $f)
+        if (-not (Test-Path -LiteralPath $f)) { return }
+        $id, $at = (Get-Content -LiteralPath $f -Raw).Trim() -split ' '
+        $found = Get-Process -Id ([int] $id) -ErrorAction SilentlyContinue
+        if (-not $found) { return }
+        $began = $found.StartTime
+        if ($null -eq $began) { return }
+        $saved = [datetime]::Parse($at, [cultureinfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
+        if (($began.ToUniversalTime() - $saved).Duration() -le [timespan]::FromSeconds(1)) { $found } }
+    # Stops that process where it still runs, and gives its name, ID and start time; else nothing.
+    $endSavedChild = { param([string] $f)
+        & $savedChild $f | ForEach-Object {
+            '{0} ({1}), started {2:o}' -f $_.ProcessName, $_.Id, $_.StartTime.ToUniversalTime()
+            Stop-Process -InputObject $_ -Force } }
     # A repository of its own under $temp, for -Head (#600): the stub committed, then a second
     # commit on it; its folder and the two full IDs.
     $twoCommits = { param([string] $name)
@@ -1641,13 +1659,12 @@ function Invoke-SelfTest {
             if (-not $bounded) { $child.Kill($true); $child.WaitForExit(); & $git checkout -q -- stub.ps1; Write-Host '    the run was still going after 120 s, and was killed' }
             # The sleep's child is ended only by a kill of the whole tree; the linger's is left on
             # purpose, and holds this run's output too, so it is ended before that is read.
-            $alive = { param([string] $f) (Test-Path -LiteralPath $f) -and $null -ne (Get-Process -Id ([int] (Get-Content -LiteralPath $f -Raw).Trim()) -ErrorAction SilentlyContinue) }
-            $orphan = & $alive $sleepPid
-            foreach ($f in $sleepPid, $lingerPid) { if (& $alive $f) { Stop-Process -Id ([int] (Get-Content -LiteralPath $f -Raw).Trim()) -Force } }
+            $orphan = & $endSavedChild $sleepPid
+            [void] (& $endSavedChild $lingerPid)
             [void] [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]] @($out, $err), 10000)
             $text = (@($out, $err) | Where-Object IsCompleted | ForEach-Object Result) -join ''
             Write-Host ($text.TrimEnd() -replace '(?m)^', '    ')
-            if ($orphan) { Write-Host '    the sleeping self-test''s child was still running after the kill' }
+            if ($orphan) { Write-Host "    the sleeping self-test's child was still running after the kill: $orphan" }
             $after = if ($text -match '(?m)^revert-run: R -- timed out: killed after (\d+\.\d) s, at the limit of 20 s\r?$') { [double] $Matches[1] } else { -1 }
             # Under 60 s, not five past the limit: a loaded pre-push check.ps1 run killed it at
             # 26.8 s (#510).
@@ -1656,6 +1673,40 @@ function Invoke-SelfTest {
                 $text -match '(?m)^revert-run: R -- crashed \(exit 0\): its output was still held open 5 s after it exited, by a process it left running\r?$' -and
                 @([regex]::Matches($text, '(?m)^revert-run: R -- ')).Count -eq 3 -and $text -match '(?m)^revert-run: R -- passes \(exit 0\)' -and
                 $text -match '(?m)^OK - revert-run: 3 revert\(s\) run or refused: 1 crashed, 1 passes, 1 timed out\.' -and (& $same) } }
+        @{ Name = 'a process with the ID a stub saved is not taken for its child, nor stopped, where its start time is an hour or two seconds from the saved one either way, or cannot be read; nor is one where the file is not there (#614)'; Test = {
+            $f = Join-Path $temp 'reused.pid'
+            $own = Start-Process ([Environment]::ProcessPath) -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 300' -NoNewWindow -PassThru # strict-lists: one
+            try {
+                $began = $own.StartTime.ToUniversalTime()
+                $taken = @(foreach ($seconds in -3600, 3600, -2, 2) {
+                        Set-Content -LiteralPath $f -Value ('{0} {1:o}' -f $own.Id, $began.AddSeconds($seconds))
+                        if (& $savedChild $f) { "found at $seconds s" }
+                        if (& $endSavedChild $f) { "ended at $seconds s" }
+                    })
+                Set-Content -LiteralPath $f -Value ('{0} {1:o}' -f $own.Id, $began)
+                # One the account may not read, as PowerShell hands it over.
+                $taken += @(& { function Get-Process { [pscustomobject] @{ Id = $own.Id; ProcessName = 'other'; StartTime = $null } }
+                        if (& $savedChild $f) { 'found with no start time' } })
+                if (& $savedChild (Join-Path $temp 'no-such.pid')) { $taken += 'found with no file' }
+                $running = -not $own.WaitForExit(500)
+                Write-Host "    taken for the child: $($taken -join ', '); still running: $running"
+                $taken.Count -eq 0 -and $running }
+            finally { $own.Kill(); $own.WaitForExit() } } }
+        @{ Name = 'the process a stub saved is taken for its child by its ID and start time, a tenth of a second off either way too, named with both, and stopped (#614)'; Test = {
+            $f = Join-Path $temp 'own.pid'
+            $own = Start-Process ([Environment]::ProcessPath) -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 300' -NoNewWindow -PassThru # strict-lists: one
+            try {
+                $began = $own.StartTime.ToUniversalTime()
+                $found = @(foreach ($seconds in -0.1, 0.1, 0) {
+                        Set-Content -LiteralPath $f -Value ('{0} {1:o}' -f $own.Id, $began.AddSeconds($seconds))
+                        & $savedChild $f | ForEach-Object Id
+                    })
+                $ended = & $endSavedChild $f
+                $stopped = $own.WaitForExit(10000)
+                Write-Host "    ended: $ended; stopped: $stopped"
+                "$found" -ceq "$($own.Id) $($own.Id) $($own.Id)" -and $stopped -and $null -eq (& $savedChild $f) -and
+                    $ended -match "^\S+ \($($own.Id)\), started $([regex]::Escape($began.ToString('s')))\.\d+Z$" }
+            finally { $own.Kill(); $own.WaitForExit() } } }
         @{ Name = 'the file is restored after each revert, and a copy left dirty by one is caught before the next'; Test = {
             $both = "@{ Reverts = @( $(& $one "`$b = ''beta''" "`$b = ''other''" "; Args = @('-Mode', 'dirty')"), $(& $one "`$a = ''alpha''" "`$a = ''other''") ) }"
             $got = & $run (& $list 'dirty' $both)
