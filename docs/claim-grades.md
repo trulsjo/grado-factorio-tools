@@ -96,4 +96,7 @@ trulsjo/realistic-fusion-refreshed's `docs/agents/code-review.md` at `9fd78b5`. 
 **The four rules reach a pull request body too**, for a claim it offers as evidence (Truls,
 2026-12-23, at the triage of [#638](https://github.com/trulsjo/grado-factorio-tools/issues/638)), by
 [`pr-body-convention.md`](pr-body-convention.md#a-claim-offered-as-evidence)'s *A claim offered as
-evidence*, which adds what is a pull request's own. That sets no scope for the three grades.
+evidence*, which adds what is a pull request's own. That sets no scope for the three grades. No
+session implements a body, so there the reviewer runs the figure's command and the quantifier's
+search, a figure the command does not print is corrected in the body, and a statement marked as not
+run stays marked, with no acceptance criterion.
