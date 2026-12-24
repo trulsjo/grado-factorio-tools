@@ -117,9 +117,10 @@ The check cannot tell these apart, and they do not conflict.
   `-CheckRuns` holds to the head. One that shows something else, as a failure the change mends, is
   written `` `databaseId` <id> ``, which that switch passes over (Truls, 2026-12-24, on PR #642's
   review, B).
-- **A commit of the branch is named by its subject, in quotes, or by a command that prints it.**
-  That is narrower than *Naming a branch commit*, whose other two ways do not lead a reader to the
-  commit. As there, it is never named by its hash.
+- **A commit of the branch is named by its subject, in quotes, or by a command that prints it.** Of
+  the three ways of *Naming a branch commit*, that leaves out the pull request and the role, which
+  do not lead a reader to the commit, and it adds the command. As there, a commit is never named by
+  its hash.
 - **A command is given so that it runs as it stands**, with the text of a script it runs that the
   repository does not hold. A placeholder stands only for the pull request's own base or head.
 - **A comparison names a base that does not move**, as a commit on `main`, or the parent of a commit
