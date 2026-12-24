@@ -773,7 +773,8 @@ function Invoke-BodyCheck {
     $cited = if ($CiteSiblings) { ' Each statement about a sibling carries a commit and an ISO date.' } else { '' }
     $drawn = if ($RequireSummaryVisual -and -not $Fragment) { ' ## Summary holds a visual.' } else { '' }
     $listed = if ($RequireRevertList) { ' No table of reverts stands with no revert list or command that writes one.' } else { '' }
-    $sound = if ($CheckMarkdown) { ' It has no other finding of markdown-check.ps1 -Body.' } else { '' }
+    # A blank fragment passes, and markdown-check.ps1 -Body fails it, so nothing is said of it.
+    $sound = if ($CheckMarkdown -and "$Body".Trim()) { ' It has no other finding of markdown-check.ps1 -Body.' } else { '' }
     $short = if ($MaxLineLength) { " No prose line is over $MaxLineLength characters." } else { '' }
     $template = if ($Fragment) { '' } else { ", and the pr template's three headings stand once each, in order, with ## Evidence and ## Merge Danger each carrying its markers" }
     Write-Host "OK - pr-body-check: $($read.On) word(s) of the body name a commit, each on $Main$(if ($Fragment) { ', and' } else { ',' }) no closing keyword stands outside a Closes #N line$template.$drawn$cited$listed$sound$short$unchecked No line holds a format character this rule refuses."
@@ -1463,11 +1464,13 @@ function Invoke-SelfTest {
                 $both.Text -match '(?s)pr-body-check: line 3: .*pr-body-check: line 5: ' -and
                 $both.Text -match '(?m)^FAILED - pr-body-check: .*, 1 other finding\(s\) of markdown-check\.ps1 -Body, and 1 line\(s\) over 40 characters\.' -and
                 $alone.Code -eq 0 -and $alone.Text -notmatch 'characters' } }
-        @{ Name = 'with -Fragment, -CheckMarkdown runs as asked: a fragment with an open code span fails, its line named, and one with none passes (#639)'; Test = {
+        @{ Name = 'with -Fragment, -CheckMarkdown runs as asked: a fragment with an open code span fails, its line named, one with none passes, and a blank one passes with nothing said of markdown-check.ps1 (#639)'; Test = {
             $refused = & $call @{ Body = 'A report, with an open `span.'; Fragment = $true; CheckMarkdown = $true }
             $passed = & $call @{ Body = 'A report, with a `span`.'; Fragment = $true; CheckMarkdown = $true }
+            $blank = & $call @{ Body = " `n"; Fragment = $true; CheckMarkdown = $true }
             Write-Host ($refused.Text.TrimEnd() -replace '(?m)^', '    ')
             $refused.Code -eq 1 -and $refused.Text -match '(?m)^pr-body-check: line 1: a code span' -and $refused.Text -match 'Read as a fragment' -and
+                $blank.Code -eq 0 -and $blank.Text -match '(?m)^OK - ' -and $blank.Text -notmatch 'markdown-check' -and
                 $passed.Code -eq 0 -and $passed.Text -match ' It has no other finding of markdown-check\.ps1 -Body\.' } }
         @{ Name = 'a table of reverts with no list is found by its header row''s line, under Reverted or Revert, in any case, in a list item and with no outer pipes; a cell of more words, a second cell, a row with no delimiter row under it, one with more or fewer cells than it, and a heading over a run of dashes, a pipe in it or not, are none (#628)'; Test = {
             $at = { param([string] $Text) @(Get-RevertTableProblem $Text) -join ',' }
