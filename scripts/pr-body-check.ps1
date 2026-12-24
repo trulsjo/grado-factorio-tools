@@ -709,10 +709,10 @@ function Invoke-BodyCheck {
     }
     $markdown = @(if ($MaxLineLength -or $CheckMarkdown) { Get-MarkdownFinding -Text "$Body" -Max $MaxLineLength })
     # Without -CheckMarkdown, what is not a line's length is not told (#639).
-    $prose = @(if ($CheckMarkdown) { $markdown | Where-Object { -not (Test-LongLineFinding $_) } })
-    foreach ($p in $prose) { Write-Host "pr-body-check: line $($p.Line): $($p.Message)." }
-    $long = @($markdown | Where-Object { Test-LongLineFinding $_ })
-    foreach ($l in $long) { Write-Host "pr-body-check: line $($l.Line): $($l.Message)." }
+    $told = @($markdown | Where-Object { $CheckMarkdown -or (Test-LongLineFinding $_) })
+    foreach ($m in $told) { Write-Host "pr-body-check: line $($m.Line): $($m.Message)." }
+    $prose = @($told | Where-Object { -not (Test-LongLineFinding $_) })
+    $long = @($told | Where-Object { Test-LongLineFinding $_ })
     # The rewrap, named as markdown-check.ps1 names it; a body given inline has no file to name. Its
     # long lines where a file has front matter are left to the hand, as there.
     $byHand = if ($long) { $reader = [IO.StringReader]::new("$Body"); Get-BodyHandWrapCount -Lines @(while ($null -ne ($l = $reader.ReadLine())) { $l }) -LongAt @($long | ForEach-Object { $_.Line }) }
@@ -1452,7 +1452,7 @@ function Invoke-SelfTest {
                 $got.emphasis.Code -eq 1 -and $got.emphasis.Text -match '(?m)^pr-body-check: line 3: ' -and
                 $got.two.Text -match '(?s)pr-body-check: line 3: .*pr-body-check: line 5: .*, and 2 other finding' -and
                 $got.none.Code -eq 0 -and $got.none.Text -match ' It has no other finding of markdown-check\.ps1 -Body\.' } }
-        @{ Name = 'a body with a long line and an open code span is told of each once with -MaxLineLength and -CheckMarkdown both, the FAILED line counting each apart; with -CheckMarkdown alone a long line passes (#639)'; Test = {
+        @{ Name = 'a body with a long line and an open code span is told of each once, by line, with -MaxLineLength and -CheckMarkdown both, the FAILED line counting each apart; with -CheckMarkdown alone a long line passes (#639)'; Test = {
             $long = 'This prose line runs well past the forty character limit.'
             $both = & $call @{ Body = "## Summary`n`n$long`n`nAn open ``span.`n`n$marked"; CheckMarkdown = $true; MaxLineLength = 40 }
             $alone = & $call @{ Body = "## Summary`n`n$long`n`n$marked"; CheckMarkdown = $true }
@@ -1460,6 +1460,7 @@ function Invoke-SelfTest {
             $both.Code -eq 1 -and @([regex]::Matches($both.Text, '(?m)^pr-body-check: ')).Count -eq 2 -and
                 @([regex]::Matches($both.Text, '(?m)^pr-body-check: line 3: the line is 57 characters')).Count -eq 1 -and
                 @([regex]::Matches($both.Text, '(?m)^pr-body-check: line 5: a code span')).Count -eq 1 -and
+                $both.Text -match '(?s)pr-body-check: line 3: .*pr-body-check: line 5: ' -and
                 $both.Text -match '(?m)^FAILED - pr-body-check: .*, 1 other finding\(s\) of markdown-check\.ps1 -Body, and 1 line\(s\) over 40 characters\.' -and
                 $alone.Code -eq 0 -and $alone.Text -notmatch 'characters' } }
         @{ Name = 'with -Fragment, -CheckMarkdown runs as asked: a fragment with an open code span fails, its line named, and one with none passes (#639)'; Test = {
