@@ -21,9 +21,9 @@ followed.
 
 - **Create an issue**: `gh issue create --title "..." --body-file <path>`, after searching the open
   issues as the shared page says. This repository names no other tracker to search.
-- **A ticket's evidence**: the four rules for a ticket and a ruling comment, a figure carries its
-  command, a statement is read or marked as an account, a quantifier carries its search, and a
-  command that printed nothing is run again, are
+- **A ticket's evidence**: the four rules for a ticket, a ruling comment and a body's evidence, a
+  figure carries its command, a statement is read or marked as an account, a quantifier carries its
+  search, and a command that printed nothing is run again, are
   [`docs/claim-grades.md`](../claim-grades.md)'s *Tickets and ruling comments*.
 - **A ruling that replaces or removes a rule lists each case the old rule covered** (#446). The
   session that writes the agent brief makes the list at triage, from the page that holds the old
