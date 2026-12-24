@@ -63,8 +63,8 @@
     long; a block comment opened after code is read from its first line, code and all; and
     characters are counted as UTF-16 units, so a character outside the Basic Multilingual Plane
     counts as two. The rule is in comment-line-lib.ps1, which comment-line-check.ps1 loads too, and
-    the pre-commit hook runs that on the staged scripts before a commit (grado-factorio-tools#225,
-    #344).
+    the pre-commit hook runs that on the staged scripts, hooks and workflows before a commit
+    (grado-factorio-tools#225, #344, #640).
 
     README.MD NAMES EVERY SCRIPT PARAMETER (grado-factorio-tools#194). CLAUDE.md says README says
     what each script does, and PR #192 added markdown-check.ps1 -Path with no line there. Each
