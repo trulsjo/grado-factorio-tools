@@ -763,7 +763,7 @@ function Invoke-BodyCheck {
     if ($CheckRuns -and $Head) { $found += "$($runs.Count) problem(s) with the cited runs" }
     if ($CheckClosing) { $found += "$($overlaps.Count) problem(s) with the issues it closes and the other open pull requests" }
     if ($RequireRevertList) { $found += "$($unlisted.Count) table(s) of reverts with no revert list" }
-    if ($CheckMarkdown) { $found += "$($prose.Count) other finding(s) of markdown-check.ps1 -Body" }
+    if ($CheckMarkdown) { $found += "$($prose.Count) finding(s) of markdown-check.ps1 -Body other than line length" }
     if ($MaxLineLength) { $found += "$($long.Count) line(s) over $MaxLineLength characters" }
     if ($read.Off -or $closing -or $format -or $headings -or $markers -or $visual -or $siblings -or $runs -or $overlaps -or $unlisted -or $prose -or $long) {
         Write-Host ''
@@ -774,7 +774,7 @@ function Invoke-BodyCheck {
     $drawn = if ($RequireSummaryVisual -and -not $Fragment) { ' ## Summary holds a visual.' } else { '' }
     $listed = if ($RequireRevertList) { ' No table of reverts stands with no revert list or command that writes one.' } else { '' }
     # A blank fragment passes, and markdown-check.ps1 -Body fails it, so nothing is said of it.
-    $sound = if ($CheckMarkdown -and "$Body".Trim()) { ' It has no other finding of markdown-check.ps1 -Body.' } else { '' }
+    $sound = if ($CheckMarkdown -and "$Body".Trim()) { ' It has no finding of markdown-check.ps1 -Body other than line length.' } else { '' }
     $short = if ($MaxLineLength) { " No prose line is over $MaxLineLength characters." } else { '' }
     $template = if ($Fragment) { '' } else { ", and the pr template's three headings stand once each, in order, with ## Evidence and ## Merge Danger each carrying its markers" }
     Write-Host "OK - pr-body-check: $($read.On) word(s) of the body name a commit, each on $Main$(if ($Fragment) { ', and' } else { ',' }) no closing keyword stands outside a Closes #N line$template.$drawn$cited$listed$sound$short$unchecked No line holds a format character this rule refuses."
@@ -1442,17 +1442,17 @@ function Invoke-SelfTest {
             $unasked = & $call @{ Path = $file }
             Write-Host ($refused.Text.TrimEnd() -replace '(?m)^', '    ')
             $refused.Code -eq 1 -and $refused.Text -match '(?m)^pr-body-check: line 3: a code span opened with ` is not closed in its paragraph\.\r?$' -and
-                $refused.Text -match '(?m)^FAILED - pr-body-check: .*, and 1 other finding\(s\) of markdown-check\.ps1 -Body\.\r?$' -and
+                $refused.Text -match '(?m)^FAILED - pr-body-check: .*, and 1 finding\(s\) of markdown-check\.ps1 -Body other than line length\.\r?$' -and
                 $unasked.Code -eq 0 -and $unasked.Text -notmatch 'markdown-check' } }
-        @{ Name = 'with -CheckMarkdown, a body with a relative link fails, its line named, and so do one with a broken table row and one with an open emphasis; one with none of them passes, saying it has no other finding; two findings are told by line (#639)'; Test = {
+        @{ Name = 'with -CheckMarkdown, a body with a relative link fails, its line named, and so do one with a broken table row and one with an open emphasis; one with none of them passes, saying it has no such finding; two findings are told by line (#639)'; Test = {
             $given = [ordered]@{ 'link' = 'See [the page](docs/page.md).'; 'row' = "| a | b |`n|---|---|`n| x |"; 'emphasis' = 'An *open emphasis.'; 'two' = "An open ``span.`n`nSee [the page](docs/page.md)."; 'none' = 'See [it](https://example.com/), *read* as ``*.ps1``.' }
             $got = @{}
             foreach ($k in $given.Keys) { $got[$k] = & $call @{ Body = "## Summary`n`n$($given[$k])`n`n$marked"; CheckMarkdown = $true }; Write-Host ($got[$k].Text.TrimEnd() -replace '(?m)^', '    ') }
             $got.link.Code -eq 1 -and $got.link.Text -match '(?m)^pr-body-check: line 3: .*docs/page\.md' -and
                 $got.row.Code -eq 1 -and $got.row.Text -match '(?m)^pr-body-check: line 5: ' -and
                 $got.emphasis.Code -eq 1 -and $got.emphasis.Text -match '(?m)^pr-body-check: line 3: ' -and
-                $got.two.Text -match '(?s)pr-body-check: line 3: .*pr-body-check: line 5: .*, and 2 other finding' -and
-                $got.none.Code -eq 0 -and $got.none.Text -match ' It has no other finding of markdown-check\.ps1 -Body\.' } }
+                $got.two.Text -match '(?s)pr-body-check: line 3: .*pr-body-check: line 5: .*, and 2 finding\(s\) of' -and
+                $got.none.Code -eq 0 -and $got.none.Text -match ' It has no finding of markdown-check\.ps1 -Body other than line length\.' } }
         @{ Name = 'a body with a long line and an open code span is told of each once, by line, with -MaxLineLength and -CheckMarkdown both, the FAILED line counting each apart; with -CheckMarkdown alone a long line passes (#639)'; Test = {
             $long = 'This prose line runs well past the forty character limit.'
             $both = & $call @{ Body = "## Summary`n`n$long`n`nAn open ``span.`n`n$marked"; CheckMarkdown = $true; MaxLineLength = 40 }
@@ -1462,7 +1462,7 @@ function Invoke-SelfTest {
                 @([regex]::Matches($both.Text, '(?m)^pr-body-check: line 3: the line is 57 characters')).Count -eq 1 -and
                 @([regex]::Matches($both.Text, '(?m)^pr-body-check: line 5: a code span')).Count -eq 1 -and
                 $both.Text -match '(?s)pr-body-check: line 3: .*pr-body-check: line 5: ' -and
-                $both.Text -match '(?m)^FAILED - pr-body-check: .*, 1 other finding\(s\) of markdown-check\.ps1 -Body, and 1 line\(s\) over 40 characters\.' -and
+                $both.Text -match '(?m)^FAILED - pr-body-check: .*, 1 finding\(s\) of markdown-check\.ps1 -Body other than line length, and 1 line\(s\) over 40 characters\.' -and
                 $alone.Code -eq 0 -and $alone.Text -notmatch 'characters' } }
         @{ Name = 'with -Fragment, -CheckMarkdown runs as asked: a fragment with an open code span fails, its line named, one with none passes, and a blank one passes with nothing said of markdown-check.ps1 (#639)'; Test = {
             $refused = & $call @{ Body = 'A report, with an open `span.'; Fragment = $true; CheckMarkdown = $true }
@@ -1471,7 +1471,7 @@ function Invoke-SelfTest {
             Write-Host ($refused.Text.TrimEnd() -replace '(?m)^', '    ')
             $refused.Code -eq 1 -and $refused.Text -match '(?m)^pr-body-check: line 1: a code span' -and $refused.Text -match 'Read as a fragment' -and
                 $blank.Code -eq 0 -and $blank.Text -match '(?m)^OK - ' -and $blank.Text -notmatch 'markdown-check' -and
-                $passed.Code -eq 0 -and $passed.Text -match ' It has no other finding of markdown-check\.ps1 -Body\.' } }
+                $passed.Code -eq 0 -and $passed.Text -match ' It has no finding of markdown-check\.ps1 -Body other than line length\.' } }
         @{ Name = 'a table of reverts with no list is found by its header row''s line, under Reverted or Revert, in any case, in a list item and with no outer pipes; a cell of more words, a second cell, a row with no delimiter row under it, one with more or fewer cells than it, and a heading over a run of dashes, a pipe in it or not, are none (#628)'; Test = {
             $at = { param([string] $Text) @(Get-RevertTableProblem $Text) -join ',' }
             $tables = [ordered]@{
@@ -1565,7 +1565,7 @@ function Invoke-SelfTest {
             ($every, $none, $fragment, $sound) | ForEach-Object { Write-Host ($_.Text.TrimEnd() -replace '(?m)^', '    ') }
             $every.Code -eq 1 -and $every.Text -match "(?m)^pr-body-check: run 111111111 ran on $onMain, not on the head, $onBranch\." -and
                 $every.Text -match ('(?m)^FAILED - pr-body-check: 0 word\(s\) of the body name a commit that is not on HEAD, .* 1 Summary with no visual, 1 statement\(s\) about a sibling .*, ' +
-                    '1 problem\(s\) with the cited runs, 0 problem\(s\) with the issues it closes .*, 1 table\(s\) of reverts with no revert list, 1 other finding\(s\) of markdown-check\.ps1 -Body, and 1 line\(s\) over 40 characters\.') -and
+                    '1 problem\(s\) with the cited runs, 0 problem\(s\) with the issues it closes .*, 1 table\(s\) of reverts with no revert list, 1 finding\(s\) of markdown-check\.ps1 -Body other than line length, and 1 line\(s\) over 40 characters\.') -and
                 $none.Code -eq 1 -and $none.Text -notmatch 'not one exit code' -and $none.Text -match ('(?m)^FAILED - pr-body-check: 1 word\(s\) of the body name a commit that is not on origin/main, .*, and 0 marker\(s\) of the pr template missing\. 1 named no commit here and were NOT checked\.\r?$') -and
                 $fragment.Code -eq 1 -and $fragment.Text -match '(?m)^FAILED - pr-body-check: 1 word.* Read as a fragment, so the pr template''s headings, markers and Summary were NOT checked\.\r?$' -and
                 $sound.Code -eq 0 -and $sound.Text -match '(?m)^OK - pr-body-check: 1 word\(s\) of the body name a commit, each on origin/main,' } }
