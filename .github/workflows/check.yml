@@ -33,10 +33,11 @@ permissions:
 env:
   # On a machine with fewer processors than this, which .NET reads as hexadecimal, pwsh neither
   # reads nor writes its startup profile, ~/.cache/powershell/StartupProfileData-NonInteractive on
-  # Linux. Processes that run at once can damage that file, and a later start then dies on it, with
-  # exit 139 or 134, or with exit 0 and its script not run, in whichever self-test it serves
+  # Linux. Processes that run at once can damage that file, and a later start can then die on it,
+  # with exit 139 or 134, or with exit 0 and its script not run, in whichever self-test it serves
   # (#613): https://github.com/PowerShell/PowerShell/issues/26528 and
-  # https://github.com/dotnet/runtime/issues/121977. The setting is .NET's and undocumented. It can
+  # https://github.com/dotnet/runtime/issues/121977. That exit 139 comes from it is upstream's
+  # account, not reproduced for #613. The setting is .NET's and undocumented. It can
   # go once the runners' pwsh runs on a .NET with that last issue fixed. 7.7.0 survived each damaged
   # profile tried upstream, but was not tried with starts that run at once.
   DOTNET_MultiCoreJitMinNumCpus: '65535'
