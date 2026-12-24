@@ -81,7 +81,7 @@
     pwsh -File scripts/comment-line-check.ps1 -All
 
 .EXAMPLE
-    pwsh -File vendor/grado-factorio-tools/scripts/comment-line-check.ps1 -Path 'scripts/*.ps1,.githooks/*,.github/workflows/*.yml'
+    pwsh -File vendor/grado-factorio-tools/scripts/comment-line-check.ps1 -Path 'scripts/*.ps1,.githooks/*,.github/workflows/*.yml,.github/workflows/*.yaml'
 #>
 
 #Requires -Version 7

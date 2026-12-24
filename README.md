@@ -911,7 +911,7 @@ numbers, and without it by their count, one line a file (#457). The `pre-commit`
 on the staged scripts, hooks and workflows, and CI on every tracked one (#640), by a run for each
 kind. For all three in one run, pass them:
 
-    pwsh -File scripts/comment-line-check.ps1 -All -Path 'scripts/*.ps1,.githooks/*,.github/workflows/*.yml'
+    pwsh -File scripts/comment-line-check.ps1 -All -Path 'scripts/*.ps1,.githooks/*,.github/workflows/*.yml,.github/workflows/*.yaml'
 
 `-All` that reads no file fails. What it cannot see is in its header. `-SelfTest` runs it on a
 scratch repository. With `-All` too it reads the staged copy, and says so; it names each file
