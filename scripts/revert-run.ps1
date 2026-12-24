@@ -1660,15 +1660,16 @@ function Invoke-SelfTest {
             # The sleep's child is ended only by a kill of the whole tree; the linger's is left on
             # purpose, and holds this run's output too, so it is ended before that is read.
             $orphan = & $endSavedChild $sleepPid
-            [void] (& $endSavedChild $lingerPid)
+            $lingered = & $endSavedChild $lingerPid
             [void] [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]] @($out, $err), 10000)
             $text = (@($out, $err) | Where-Object IsCompleted | ForEach-Object Result) -join ''
             Write-Host ($text.TrimEnd() -replace '(?m)^', '    ')
             if ($orphan) { Write-Host "    the sleeping self-test's child was still running after the kill: $orphan" }
+            if (-not $lingered) { Write-Host "    the lingering self-test's child was not found by the ID and start time its stub saved" }
             $after = if ($text -match '(?m)^revert-run: R -- timed out: killed after (\d+\.\d) s, at the limit of 20 s\r?$') { [double] $Matches[1] } else { -1 }
             # Under 60 s, not five past the limit: a loaded pre-push check.ps1 run killed it at
             # 26.8 s (#510).
-            $bounded -and $child.ExitCode -eq 0 -and $after -ge 20 -and $after -lt 60 -and (Test-Path -LiteralPath $sleepPid) -and -not $orphan -and
+            $bounded -and $child.ExitCode -eq 0 -and $after -ge 20 -and $after -lt 60 -and (Test-Path -LiteralPath $sleepPid) -and -not $orphan -and $lingered -and
                 $text -match '(?m)^\| R \| timed out \|  \| killed after \d+\.\d s, at the limit of 20 s \|' -and
                 $text -match '(?m)^revert-run: R -- crashed \(exit 0\): its output was still held open 5 s after it exited, by a process it left running\r?$' -and
                 @([regex]::Matches($text, '(?m)^revert-run: R -- ')).Count -eq 3 -and $text -match '(?m)^revert-run: R -- passes \(exit 0\)' -and
