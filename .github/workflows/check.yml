@@ -79,7 +79,7 @@ jobs:
           LIMIT="$(sed -n 's/^\$MARKDOWN_LINE_LIMIT = \([0-9][0-9]*\)\r*$/\1/p' scripts/check.ps1)"
           if [ -z "$LIMIT" ]; then echo "no \$MARKDOWN_LINE_LIMIT in scripts/check.ps1, so no comment line was checked."; exit 1; fi
           STATUS=0
-          for KIND in 'scripts/*.ps1' '.githooks/*' '.github/workflows/*.yml'; do
+          for KIND in 'scripts/*.ps1' '.githooks/*' '.github/workflows/*.yml,.github/workflows/*.yaml'; do
               pwsh -NoProfile -File scripts/comment-line-check.ps1 -All -Path "$KIND" -Limit "$LIMIT" || STATUS=1
           done
           exit $STATUS

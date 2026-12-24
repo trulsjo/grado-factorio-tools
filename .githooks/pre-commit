@@ -5,8 +5,8 @@
 # - scripts/markdown-check.ps1 -All (grado-factorio-tools#182), which reads every tracked Markdown
 #   file as staged;
 # - the comment-line rule check.ps1 holds every script to, scripts/comment-line-check.ps1
-#   (grado-factorio-tools#225, #344), which reads each staged scripts/*.ps1, hook and workflow as
-#   staged (#640), and says so when none is staged;
+#   (grado-factorio-tools#225, #344), which reads each staged scripts/*.ps1, hook and workflow,
+#   .yml or .yaml, as staged (#640), and says so when none is staged;
 # - scripts/strict-list-check.ps1 (grado-factorio-tools#456), on each staged scripts/*.ps1 that
 #   sets strict mode, as staged, which check.ps1 runs over the whole of scripts/. On PR #452 a
 #   read strict mode throws on passed this hook on three commits and was refused only by the
@@ -60,7 +60,7 @@ else
 fi
 
 if [ -f scripts/comment-line-check.ps1 ]; then
-    pwsh -NoProfile -File scripts/comment-line-check.ps1 -Path 'scripts/*.ps1,.githooks/*,.github/workflows/*.yml' -Limit "$LIMIT" || STATUS=1
+    pwsh -NoProfile -File scripts/comment-line-check.ps1 -Path 'scripts/*.ps1,.githooks/*,.github/workflows/*.yml,.github/workflows/*.yaml' -Limit "$LIMIT" || STATUS=1
 else
     echo "pre-commit: scripts/comment-line-check.ps1 not found, so no comment line was checked." >&2
 fi
