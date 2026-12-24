@@ -1500,7 +1500,7 @@ function Invoke-SelfTest {
             $every.Code -eq 1 -and $every.Text -match "(?m)^pr-body-check: run 111111111 ran on $onMain, not on the head, $onBranch\." -and
                 $every.Text -match ('(?m)^FAILED - pr-body-check: 0 word\(s\) of the body name a commit that is not on HEAD, .* 1 Summary with no visual, 1 statement\(s\) about a sibling .*, ' +
                     '1 problem\(s\) with the cited runs, 0 problem\(s\) with the issues it closes .*, 1 table\(s\) of reverts with no revert list, and 1 line\(s\) over 40 characters\.') -and
-                $none.Code -eq 1 -and $none.Text -match ('(?m)^FAILED - pr-body-check: 1 word\(s\) of the body name a commit that is not on origin/main, .*, and 0 marker\(s\) of the pr template missing\. 1 named no commit here and were NOT checked\.\r?$') -and
+                $none.Code -eq 1 -and $none.Text -notmatch 'not one exit code' -and $none.Text -match ('(?m)^FAILED - pr-body-check: 1 word\(s\) of the body name a commit that is not on origin/main, .*, and 0 marker\(s\) of the pr template missing\. 1 named no commit here and were NOT checked\.\r?$') -and
                 $fragment.Code -eq 1 -and $fragment.Text -match '(?m)^FAILED - pr-body-check: 1 word.* Read as a fragment, so the pr template''s headings, markers and Summary were NOT checked\.\r?$' -and
                 $sound.Code -eq 0 -and $sound.Text -match '(?m)^OK - pr-body-check: 1 word\(s\) of the body name a commit, each on origin/main,' } }
         @{ Name = 'a body that fails for another reason, with or without -MaxLineLength, and has no long line, names no rewrap (#483)'; Test = {
@@ -1512,6 +1512,17 @@ function Invoke-SelfTest {
             $limited.Code -eq 1 -and $limited.Text -match '(?m)^FAILED - pr-body-check: .*, and 0 line\(s\) over 40 characters\.\r?$' -and
                 $unlimited.Code -eq 1 -and $unlimited.Text -match '(?m)^FAILED - pr-body-check: ' -and
                 $limited.Text -notmatch 'markdown-rewrap' -and $unlimited.Text -notmatch 'markdown-rewrap' } }
+        @{ Name = 'started as a process, a copy whose check gives a stray 0 beside its 1 on a failing body exits 1, and says that the check gave no one exit code (PR #644''s review, A)'; Test = {
+            $copy = New-Item -ItemType Directory -Path (Join-Path $temp 'stray') -Force
+            Copy-Item -Path (Join-Path $PSScriptRoot '*.ps1') -Destination $copy
+            $script = Join-Path $copy (Split-Path $PSCommandPath -Leaf)
+            $text = Get-Content -LiteralPath $PSCommandPath -Raw
+            $stray = $text -creplace '(?m)^ {8}return 1(?=\r?$)', '        0; return 1'
+            Set-Content -LiteralPath $script -NoNewline -Value $stray
+            Push-Location $repo
+            try { $said = (& pwsh -NoProfile -File $script -Body 'No headings at all.' 2>&1 | Out-String); $exit = $LASTEXITCODE } finally { Pop-Location }
+            Write-Host ($said.TrimEnd() -replace '(?m)^', '    ')
+            $stray -cne $text -and $exit -eq 1 -and $said -match '(?m)^FAILED - pr-body-check: 0 word' -and $said -match 'the check gave "0 1" and not one exit code' } }
     )
 
     $failures = 0
@@ -1545,6 +1556,10 @@ if ($PSBoundParameters.ContainsKey('MaxLineLength') -and $MaxLineLength -lt 1) {
     [Console]::Error.WriteLine('FAILED - pr-body-check: -MaxLineLength must be 1 or more. Leave it out for no limit.')
     exit 1
 }
-exit (Invoke-BodyCheck -Path $Path -Body $Body -Main $Main -CiteSiblings:$CiteSiblings -RequireSummaryVisual:$RequireSummaryVisual `
+# `exit` handed an array gives 0, so a stray output beside a failing body's 1 would pass it: a
+# pass is 0 and nothing else (PR #644's review, A).
+$code = "$(Invoke-BodyCheck -Path $Path -Body $Body -Main $Main -CiteSiblings:$CiteSiblings -RequireSummaryVisual:$RequireSummaryVisual `
         -CheckRuns:$CheckRuns -Head $Head -CheckClosing:$CheckClosing -PullRequest $PullRequest -MaxLineLength $MaxLineLength `
-        -RequireRevertList:$RequireRevertList -Fragment:$Fragment)
+        -RequireRevertList:$RequireRevertList -Fragment:$Fragment)"
+if ($code -notin '0', '1') { [Console]::Error.WriteLine("FAILED - pr-body-check: the check gave `"$code`" and not one exit code, so the body is not passed.") }
+exit $(if ($code -ceq '0') { 0 } else { 1 })
