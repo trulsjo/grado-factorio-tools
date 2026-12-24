@@ -36,7 +36,8 @@ env:
   # damage that file, and a later start then dies on it, with exit 139 or 134, in whichever
   # self-test it serves (#613): https://github.com/PowerShell/PowerShell/issues/26528 and
   # https://github.com/dotnet/runtime/issues/121977. The setting is .NET's and undocumented. It can
-  # go once the runners' pwsh is 7.7 or later: 7.7.0 survived each damaged profile tried upstream.
+  # go once the runners' pwsh runs on a .NET with that last issue fixed. 7.7.0 survived each damaged
+  # profile tried upstream, but was not tried with starts that run at once.
   DOTNET_MultiCoreJitMinNumCpus: '65535'
 
 jobs:
