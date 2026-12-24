@@ -113,9 +113,9 @@ The check cannot tell these apart, and they do not conflict.
 [`claim-grades.md`](claim-grades.md#tickets-and-ruling-comments)'s *Tickets and ruling comments***
 (#638), so that a reader can check it. Four things are a pull request's own:
 
-- **A CI run is cited by its ID.** One offered for the check passing is "run <id>", which
+- **A CI run is cited by its ID.** One offered for the check passing is `run <id>`, which
   `-CheckRuns` holds to the head. One that shows something else, as a failure the change mends, is
-  written "`databaseId` <id>", which that switch passes over.
+  written `` `databaseId` <id> ``, which that switch passes over.
 - **A commit of the branch is named by its subject, or by a command that prints it.** That is
   narrower than *Naming a branch commit*, whose other two ways do not lead a reader to the commit.
   As there, it is never named by its hash.
