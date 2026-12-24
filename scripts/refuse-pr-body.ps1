@@ -462,15 +462,18 @@ if ($SelfTest) {
         Push-Location -LiteralPath $tmp
         try { $issue = & $through 'gh issue create --title t --body-file linked.md' '.' }
         finally { Pop-Location }
+        # The settings' own -CheckMarkdown, which alone refuses this body (PR #645's review, A).
+        $open = & $through "gh pr create --title t --body-file `"$openBody`""
         $edit = & $through 'gh pr edit 1 --title t'
         $other = & $through 'git status'
         $ok = $refused.Code -eq 2 -and $refused.Text -match 'Refused' -and $refused.Text -match '--body-file' -and
             $issue.Code -eq 2 -and $issue.Text -match 'Refused: gh issue create''s body' -and
+            $open.Code -eq 2 -and $open.Text -match 'a code span opened with' -and
             $edit.Code -eq 0 -and -not $edit.Text.Trim() -and $other.Code -eq 0 -and -not $other.Text.Trim()
-        if (-not $ok) { foreach ($r in $refused, $issue, $edit, $other) { Write-Host "    $($r.Code) $($r.Text)" } }
+        if (-not $ok) { foreach ($r in $refused, $issue, $open, $edit, $other) { Write-Host "    $($r.Code) $($r.Text)" } }
     }
     Remove-Item -LiteralPath $tmp -Recurse -Force
-    Write-Host ("self-test {0}/{1}: the wired hook refuses an inline body, and an issue's body file the check fails, with exit 2 and a reason, and passes an edit of the title and a plain command -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
+    Write-Host ("self-test {0}/{1}: the wired hook refuses an inline body, an issue's body file the check fails, and a pull request's with an open code span, with exit 2 and a reason, and passes an edit of the title and a plain command -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
     if (-not $ok) { $failures++ }
     # A tool call it cannot read: exit 1 and a line on stderr, not a refusal.
     $n++
