@@ -119,7 +119,8 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
   second with the first (#286). `-CheckRuns` fails a body whose cited
   run is not on the head, or whose `check.ps1` step did not pass on every job, so after a push
   the body is edited to cite the new run once its `check.ps1` steps have passed (#455). A run of
-  an earlier commit is not cited beside it: every cited run is held to the head.
+  an earlier commit is cited beside it only in the shared page's `databaseId` form, which is not
+  held to the head.
   Both are written as the one line the shared page's
   [*The check.ps1 evidence item*](../pr-body-convention.md#the-checkps1-evidence-item) declares,
   which `scripts/set-check-evidence.ps1` rewrites (#486): `<body file>` alone gives the local-run

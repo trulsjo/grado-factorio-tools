@@ -91,10 +91,10 @@ The second stands until CI has passed on the head, and names the platform the ch
 
 `scripts/set-check-evidence.ps1 <body file>` rewrites the item to the second form, for the platform
 it runs on, and with `-Run <id>` to the first. A body with no such item, or with more than one, it
-refuses and leaves as it was. It edits that line alone: any other run the body names, in a fenced
-block too, `-CheckRuns` still reads as cited, and holds to the head. `pr-body-check.ps1` does not
-ask for the item: a body without one passes. When each form is due is each repository's own rule, in
-its `docs/agents/issue-tracker.md`.
+refuses and leaves as it was. It edits that line alone: any other run the body cites, in a fenced
+block too, `-CheckRuns` still holds to the head, but for one written with `databaseId`, as *A claim
+offered as evidence* has it. `pr-body-check.ps1` does not ask for the item: a body without one
+passes. When each form is due is each repository's own rule, in its `docs/agents/issue-tracker.md`.
 
 ## Naming a branch commit
 
@@ -115,7 +115,8 @@ The check cannot tell these apart, and they do not conflict.
 
 - **A CI run is cited by its ID.** One offered for the check passing is `run <id>`, which
   `-CheckRuns` holds to the head. One that shows something else, as a failure the change mends, is
-  written `` `databaseId` <id> ``, which that switch passes over.
+  written `` `databaseId` <id> ``, which that switch passes over (Truls, 2026-12-24, on PR #642's
+  review, B).
 - **A commit of the branch is named by its subject, or by a command that prints it.** That is
   narrower than *Naming a branch commit*, whose other two ways do not lead a reader to the commit.
   As there, it is never named by its hash.

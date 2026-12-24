@@ -150,8 +150,10 @@
     two forms: the address of a run of this repository, github.com/<owner>/<name>/actions/runs/<id>
     with what origin names on github.com, in any case; or the word `run`, or `run id`, then nine
     digits or more, as "run 43513588892" or "CI's run 43513588892". Passed over: an address of
-    another repository's run, a number alone, one of fewer than nine digits, and `run` inside a
-    longer word, as "rerun". Each cited run is read with
+    another repository's run, a number alone, one of fewer than nine digits, `run` inside a longer
+    word, as "rerun", and an id after `databaseId`, the form docs/pr-body-convention.md gives a run
+    that shows something else than the check passing, as a failure the change mends (#638; Truls,
+    2026-12-24, on PR #642's review, B). Each cited run is read with
     `gh run view <id> --json headSha,workflowName,jobs` and fails the body, named, where gh cannot
     read it, where it is not of the check workflow, where it ran on a commit other than -Head, or
     where the step that runs scripts/check.ps1 did not conclude success on every job. The workflow's
@@ -1016,10 +1018,10 @@ function Invoke-SelfTest {
             $want = "$at $at"
             if ($dates -ne $want) { Write-Host "    $($dates -join ' | ')" }
             $dates.Count -eq 3 -and -not ($dates -ne $want) } }
-        @{ Name = 'a cited run is an address of this repository''s run, or run, run id or CI''s run before nine digits or more; another repository''s address, a bare number and a short one are passed over (#455)'; Test = {
+        @{ Name = 'a cited run is an address of this repository''s run, or run, run id or CI''s run before nine digits or more; another repository''s address, a bare number, a short one and one after databaseId are passed over (#455, #638)'; Test = {
             $ids = @(Get-CitedRun -Repo 'octo/repo' -Text ("CI's run 43513588892 passed, as run id 40596186420 did; Run`n42486073408 too. " +
                     'See https://github.com/octo/repo/actions/runs/123456789/job/5 and https://github.com/OCTO/REPO/actions/runs/123456789. ' +
-                    'Not https://github.com/other/repo/actions/runs/987654321, nor 1234567890 alone, nor run 12345678, nor rerun 555555555.'))
+                    'Not https://github.com/other/repo/actions/runs/987654321, nor 1234567890 alone, nor run 12345678, nor rerun 555555555, nor `databaseId` 666666666.'))
             ($ids -join ',') -eq '43513588892,40596186420,42486073408,123456789' } }
         @{ Name = 'the check workflow''s name and the name of the step that runs check.ps1 are read from the workflow (#455)'; Test = {
             $wf = Get-CheckWorkflow -Text ("# a comment`nname: check`n`njobs:`n  check:`n    steps:`n      - uses: actions/checkout@x`n" +
