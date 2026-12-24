@@ -69,9 +69,10 @@ jobs:
 
       # What pre-commit holds a commit's staged files to, over every tracked one, for a clone that
       # never switched the hooks on (grado-factorio-tools#640): check.ps1 holds the scripts alone,
-      # so a hook or a workflow from such a clone went unread. The limit is
-      # check.ps1's, read as pre-commit reads it; with none found the step fails. A run for each
-      # kind, as the check fails one that lists no file: in one run for all three, a kind whose
+      # so a hook or a workflow from such a clone went unread. The scripts are read here too, as
+      # #640 asks, so this step's log shows the three kinds the hook reads, each with its count. The
+      # limit is check.ps1's, read as pre-commit reads it; with none found the step fails. A run for
+      # each kind, as the check fails one that lists no file: in one run for all three, a kind whose
       # files had moved would go unread with no word said.
       - name: Check the width of the comment lines of the scripts, the hooks and the workflows
         shell: bash
