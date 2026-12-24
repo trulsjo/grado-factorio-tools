@@ -736,7 +736,7 @@ and the copies a lift replaces are deleted by the contraction tickets named besi
 first, each sibling then moves its pin and switches over, and contracts last, the modpack first,
 then rf, then tn. The tickets were filed by
 [#334](https://github.com/trulsjo/grado-factorio-tools/issues/334).
-A copy that stays is named in its row's *Contraction* cell.
+Not every copy is deleted: a row's *Contraction* cell can name one that stays.
 
 **A lift's pull request cannot name its own commit on `main`**: a rebase merge rewrites every
 branch hash. So its row records the date and the pull request, and **the next lift's pull request
