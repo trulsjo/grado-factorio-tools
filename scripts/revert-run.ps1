@@ -1678,12 +1678,12 @@ function Invoke-SelfTest {
                 $text -match '(?m)^revert-run: R -- crashed \(exit 0\): its output was still held open 5 s after it exited, by a process it left running\r?$' -and
                 @([regex]::Matches($text, '(?m)^revert-run: R -- ')).Count -eq 3 -and $text -match '(?m)^revert-run: R -- passes \(exit 0\)' -and
                 $text -match '(?m)^OK - revert-run: 3 revert\(s\) run or refused: 1 crashed, 1 passes, 1 timed out\.' -and (& $same) } }
-        @{ Name = 'a process with the ID a stub saved is not taken for its child, nor stopped, where its start time is an hour or two seconds from the saved one either way, or cannot be read; nor is one where the file is not there (#614)'; Test = {
+        @{ Name = 'a process with the ID a stub saved is not taken for its child, nor stopped, where its start time is an hour or 1.1 seconds from the saved one either way, or cannot be read; nor is one where the file is not there (#614)'; Test = {
             $f = Join-Path $temp 'reused.pid'
             $own = Start-Process ([Environment]::ProcessPath) -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 300' -NoNewWindow -PassThru # strict-lists: one
             try {
                 $began = $own.StartTime.ToUniversalTime()
-                $taken = @(foreach ($seconds in -3600, 3600, -2, 2) {
+                $taken = @(foreach ($seconds in -3600, 3600, -1.1, 1.1) {
                         Set-Content -LiteralPath $f -Value ('{0} {1:o}' -f $own.Id, $began.AddSeconds($seconds))
                         if (& $savedChild $f) { "found at $seconds s" }
                         if (& $endSavedChild $f) { "ended at $seconds s" }
@@ -1697,12 +1697,12 @@ function Invoke-SelfTest {
                 Write-Host "    taken for the child: $($taken -join ', '); still running: $running"
                 $taken.Count -eq 0 -and $running }
             finally { $own.Kill(); $own.WaitForExit() } } }
-        @{ Name = 'the process a stub saved is taken for its child by its ID and start time, a tenth of a second off either way too, named with both, and stopped; one that ends once its start time is read is named too (#614)'; Test = {
+        @{ Name = 'the process a stub saved is taken for its child by its ID and start time, 0.9 seconds off either way too, named with both, and stopped; one that ends once its start time is read is named too (#614)'; Test = {
             $f = Join-Path $temp 'own.pid'
             $own = Start-Process ([Environment]::ProcessPath) -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 300' -NoNewWindow -PassThru # strict-lists: one
             try {
                 $began = $own.StartTime.ToUniversalTime()
-                $found = @(foreach ($seconds in -0.1, 0.1, 0) {
+                $found = @(foreach ($seconds in -0.9, 0.9, 0) {
                         Set-Content -LiteralPath $f -Value ('{0} {1:o}' -f $own.Id, $began.AddSeconds($seconds))
                         & $savedChild $f | ForEach-Object Id
                     })
