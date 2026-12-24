@@ -1183,8 +1183,16 @@ function Invoke-SelfTest {
         @{ Code = $code; Text = ($said -join "`n") + "`n" } }
     $run = { param([string] $listPath) & $main @{ Copy = $repo; List = $listPath } }
     $same = { [IO.File]::ReadAllText($stubPath) -ceq "$stub`n" -and -not @(Get-DirtyPath -Root $repo) }
+    # The ID and start time a -PidFile holds; $null where the file is not there, or is empty or cut
+    # short, as a stub killed while it writes the file can leave it.
+    $savedRecord = { param([string] $f)
+        if (-not (Test-Path -LiteralPath $f)) { return }
+        $at = [datetime]::MinValue
+        if ((Get-Content -LiteralPath $f -Raw) -match '^(\d{1,9}) (\S+)\s*$' -and
+            [datetime]::TryParseExact($Matches[2], 'o', [cultureinfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind, [ref] $at)) {
+            [pscustomobject] @{ ProcessId = [int] $Matches[1]; Began = $at } } }
     # The process a -PidFile names, while it runs, with its name, ID and start time in UTC, each
-    # read once, as a process may end between two reads; $null where the file is not there. The ID
+    # read once, as a process may end between two reads; $null where the file names none. The ID
     # alone does not tell: Windows gives a free one to another process, so the start time has to
     # match too, to a second, as two processes read one child's a few milliseconds apart on Linux
     # (#614). PowerShell gives $null for a handle or a start time the account may not read: not the
@@ -1192,17 +1200,16 @@ function Invoke-SelfTest {
     # ID to another process while a handle to its process is open, and .NET there reads the start
     # time and stops the process through the one it holds. Without it, each opens the ID again.
     $savedChild = { param([string] $f)
-        if (-not (Test-Path -LiteralPath $f)) { return }
-        $id, $at = (Get-Content -LiteralPath $f -Raw).Trim() -split ' '
-        $found = Get-Process -Id ([int] $id) -ErrorAction SilentlyContinue
+        $saved = & $savedRecord $f
+        if (-not $saved) { return }
+        $found = Get-Process -Id $saved.ProcessId -ErrorAction SilentlyContinue
         if (-not $found) { return }
         if ($null -eq $found.SafeHandle) { return }
         $began = $found.StartTime
         if ($null -eq $began) { return }
         $began = $began.ToUniversalTime()
-        $saved = [datetime]::Parse($at, [cultureinfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
-        if (($began - $saved).Duration() -le [timespan]::FromSeconds(1)) {
-            [pscustomobject] @{ Process = $found; Name = $found.ProcessName; Id = [int] $id; Began = $began } } }
+        if (($began - $saved.Began).Duration() -le [timespan]::FromSeconds(1)) {
+            [pscustomobject] @{ Process = $found; Name = $found.ProcessName; Id = $saved.ProcessId; Began = $began } } }
     # Stops that process where it still runs, and gives its name, ID and start time; else nothing.
     $endSavedChild = { param([string] $f)
         & $savedChild $f | ForEach-Object {
@@ -1668,20 +1675,22 @@ function Invoke-SelfTest {
             # purpose, and holds this run's output too, so it is ended before that is read.
             $orphan = & $endSavedChild $sleepPid
             $lingered = & $endSavedChild $lingerPid
+            $recorded = & $savedRecord $sleepPid
             [void] [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]] @($out, $err), 10000)
             $text = (@($out, $err) | Where-Object IsCompleted | ForEach-Object Result) -join ''
             Write-Host ($text.TrimEnd() -replace '(?m)^', '    ')
             if ($orphan) { Write-Host "    the sleeping self-test's child was still running after the kill: $orphan" }
+            if (-not $recorded) { Write-Host "    the sleeping self-test's stub saved no whole ID and start time, so whether its child outlived the kill is not known" }
             if (-not $lingered) { Write-Host "    the lingering self-test's child was not found by the ID and start time its stub saved" }
             $after = if ($text -match '(?m)^revert-run: R -- timed out: killed after (\d+\.\d) s, at the limit of 20 s\r?$') { [double] $Matches[1] } else { -1 }
             # Under 60 s, not five past the limit: a loaded pre-push check.ps1 run killed it at
             # 26.8 s (#510).
-            $bounded -and $child.ExitCode -eq 0 -and $after -ge 20 -and $after -lt 60 -and (Test-Path -LiteralPath $sleepPid) -and -not $orphan -and $lingered -and
+            $bounded -and $child.ExitCode -eq 0 -and $after -ge 20 -and $after -lt 60 -and $recorded -and -not $orphan -and $lingered -and
                 $text -match '(?m)^\| R \| timed out \|  \| killed after \d+\.\d s, at the limit of 20 s \|' -and
                 $text -match '(?m)^revert-run: R -- crashed \(exit 0\): its output was still held open 5 s after it exited, by a process it left running\r?$' -and
                 @([regex]::Matches($text, '(?m)^revert-run: R -- ')).Count -eq 3 -and $text -match '(?m)^revert-run: R -- passes \(exit 0\)' -and
                 $text -match '(?m)^OK - revert-run: 3 revert\(s\) run or refused: 1 crashed, 1 passes, 1 timed out\.' -and (& $same) } }
-        @{ Name = 'a process with the ID a stub saved is not taken for its child, nor stopped, where its start time is an hour or 1.1 seconds from the saved one either way, or cannot be read, or its handle cannot; nor is one where the file is not there (#614)'; Test = {
+        @{ Name = 'a process with the ID a stub saved is not taken for its child, nor stopped, where its start time is an hour or 1.1 seconds from the saved one either way, or cannot be read, or its handle cannot; nor is one where the file is not there, is empty or is cut short (#614)'; Test = {
             $f = Join-Path $temp 'reused.pid'
             $own = Start-Process ([Environment]::ProcessPath) -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 300' -NoNewWindow -PassThru # strict-lists: one
             try {
@@ -1698,6 +1707,11 @@ function Invoke-SelfTest {
                 $taken += @(& { function Get-Process { [pscustomobject] @{ Id = $own.Id; ProcessName = 'other'; SafeHandle = $null; StartTime = $began } }
                         if (& $savedChild $f) { 'found with no handle' } })
                 if (& $savedChild (Join-Path $temp 'no-such.pid')) { $taken += 'found with no file' }
+                $whole = '{0} {1:o}' -f $own.Id, $began
+                $short = @(foreach ($cut in '', "$($own.Id)", "$($own.Id) ", $whole.Substring(0, $whole.Length - 9)) {
+                        Set-Content -LiteralPath $f -Value $cut -NoNewline
+                        if ((& $savedRecord $f) -or (& $endSavedChild $f)) { "found with '$cut'" } })
+                $taken += $short
                 $running = -not $own.WaitForExit(500)
                 Write-Host "    taken for the child: $($taken -join ', '); still running: $running"
                 $taken.Count -eq 0 -and $running }
