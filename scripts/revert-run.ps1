@@ -1187,13 +1187,16 @@ function Invoke-SelfTest {
     # read once, as a process may end between two reads; $null where the file is not there. The ID
     # alone does not tell: Windows gives a free one to another process, so the start time has to
     # match too, to a second, as two processes read one child's a few milliseconds apart on Linux
-    # (#614). PowerShell gives $null for a start time the account may not read: not the stub's
-    # child.
+    # (#614). PowerShell gives $null for a handle or a start time the account may not read: not the
+    # stub's child. The handle is opened before the start time is read, and kept: Windows gives no
+    # ID to another process while a handle to its process is open, and .NET there reads the start
+    # time and stops the process through the one it holds. Without it, each opens the ID again.
     $savedChild = { param([string] $f)
         if (-not (Test-Path -LiteralPath $f)) { return }
         $id, $at = (Get-Content -LiteralPath $f -Raw).Trim() -split ' '
         $found = Get-Process -Id ([int] $id) -ErrorAction SilentlyContinue
         if (-not $found) { return }
+        if ($null -eq $found.SafeHandle) { return }
         $began = $found.StartTime
         if ($null -eq $began) { return }
         $began = $began.ToUniversalTime()
@@ -1678,7 +1681,7 @@ function Invoke-SelfTest {
                 $text -match '(?m)^revert-run: R -- crashed \(exit 0\): its output was still held open 5 s after it exited, by a process it left running\r?$' -and
                 @([regex]::Matches($text, '(?m)^revert-run: R -- ')).Count -eq 3 -and $text -match '(?m)^revert-run: R -- passes \(exit 0\)' -and
                 $text -match '(?m)^OK - revert-run: 3 revert\(s\) run or refused: 1 crashed, 1 passes, 1 timed out\.' -and (& $same) } }
-        @{ Name = 'a process with the ID a stub saved is not taken for its child, nor stopped, where its start time is an hour or 1.1 seconds from the saved one either way, or cannot be read; nor is one where the file is not there (#614)'; Test = {
+        @{ Name = 'a process with the ID a stub saved is not taken for its child, nor stopped, where its start time is an hour or 1.1 seconds from the saved one either way, or cannot be read, or its handle cannot; nor is one where the file is not there (#614)'; Test = {
             $f = Join-Path $temp 'reused.pid'
             $own = Start-Process ([Environment]::ProcessPath) -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 300' -NoNewWindow -PassThru # strict-lists: one
             try {
@@ -1690,14 +1693,16 @@ function Invoke-SelfTest {
                     })
                 Set-Content -LiteralPath $f -Value ('{0} {1:o}' -f $own.Id, $began)
                 # One the account may not read, as PowerShell hands it over.
-                $taken += @(& { function Get-Process { [pscustomobject] @{ Id = $own.Id; ProcessName = 'other'; StartTime = $null } }
+                $taken += @(& { function Get-Process { [pscustomobject] @{ Id = $own.Id; ProcessName = 'other'; SafeHandle = 'held'; StartTime = $null } }
                         if (& $savedChild $f) { 'found with no start time' } })
+                $taken += @(& { function Get-Process { [pscustomobject] @{ Id = $own.Id; ProcessName = 'other'; SafeHandle = $null; StartTime = $began } }
+                        if (& $savedChild $f) { 'found with no handle' } })
                 if (& $savedChild (Join-Path $temp 'no-such.pid')) { $taken += 'found with no file' }
                 $running = -not $own.WaitForExit(500)
                 Write-Host "    taken for the child: $($taken -join ', '); still running: $running"
                 $taken.Count -eq 0 -and $running }
             finally { $own.Kill(); $own.WaitForExit() } } }
-        @{ Name = 'the process a stub saved is taken for its child by its ID and start time, 0.9 seconds off either way too, named with both, and stopped; one that ends once its start time is read is named too (#614)'; Test = {
+        @{ Name = 'the process a stub saved is taken for its child by its ID and start time, 0.9 seconds off either way too, named with both, and stopped, its handle opened before its start time is read; one that ends once that is read is named too (#614)'; Test = {
             $f = Join-Path $temp 'own.pid'
             $own = Start-Process ([Environment]::ProcessPath) -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 300' -NoNewWindow -PassThru # strict-lists: one
             try {
@@ -1708,19 +1713,21 @@ function Invoke-SelfTest {
                     })
                 # One that ends once its start time is read: PowerShell gives $null for the
                 # next read.
-                $reads = @{ Left = 1 }
+                $reads = @{ Left = 1; Order = @() }
                 $gone = & {
                     function Get-Process {
                         # GetNewClosure takes this function's own variables alone.
                         $left, $at = $reads, $began
-                        [pscustomobject] @{ Id = $own.Id; ProcessName = 'gone' } | Add-Member -PassThru ScriptProperty StartTime {
-                            if ($left.Left-- -gt 0) { $at } }.GetNewClosure() }
+                        [pscustomobject] @{ Id = $own.Id; ProcessName = 'gone' } |
+                            Add-Member -PassThru ScriptProperty SafeHandle { $left.Order += 'handle'; 'held' }.GetNewClosure() |
+                            Add-Member -PassThru ScriptProperty StartTime {
+                                $left.Order += 'start'; if ($left.Left-- -gt 0) { $at } }.GetNewClosure() }
                     function Stop-Process { param($InputObject, [switch] $Force) }
                     & $endSavedChild $f }
                 $ended = & $endSavedChild $f
                 $stopped = $own.WaitForExit(10000)
-                Write-Host "    ended: $ended; stopped: $stopped; gone after one read: $gone"
-                $gone -ceq ('gone ({0}), started {1:o}' -f $own.Id, $began) -and
+                Write-Host "    ended: $ended; stopped: $stopped; gone after one read: $gone; read in order: $($reads.Order)"
+                $gone -ceq ('gone ({0}), started {1:o}' -f $own.Id, $began) -and "$($reads.Order)" -ceq 'handle start' -and
                     "$found" -ceq "$($own.Id) $($own.Id) $($own.Id)" -and $stopped -and $null -eq (& $savedChild $f) -and
                     $ended -match "^\S+ \($($own.Id)\), started $([regex]::Escape($began.ToString('s')))\.\d+Z$" }
             finally { $own.Kill(); $own.WaitForExit() } } }
