@@ -127,7 +127,9 @@ The check cannot tell these apart, and they do not conflict.
   moves its head, and not the parent, until the branch itself is rebased. `<base>` alone does for
   the pull request's own diff.
 
-**No script checks this.** The author follows it, and the reviewer reads the body against it.
+**A script checks two parts of this**: `-CheckRuns` holds a run cited as `run <id>` to the head, and
+rule 1 refuses a branch commit's hash. The author follows the rest, and the reviewer reads the body
+against it.
 
 ## Before a create
 
