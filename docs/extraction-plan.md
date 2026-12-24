@@ -731,12 +731,12 @@ The port follows GitHub in each.
 **Ruled by Truls on 2026-11-06, on the map
 [#309](https://github.com/trulsjo/grado-factorio-tools/issues/309): 21 lifts, and the row
 `docs/claim-grades.md` lacked.** Each row is a ticket here, its *Lift* cell says when it moved,
-and the copies a lift replaces are deleted by the contraction tickets named beside it, except where
-the cell says a copy stays. The order is
+and the copies a lift replaces are deleted by the contraction tickets named beside it. The order is
 *Rulings: the order of the lifts* ([#333](https://github.com/trulsjo/grado-factorio-tools/issues/333)): every lift lands here
 first, each sibling then moves its pin and switches over, and contracts last, the modpack first,
 then rf, then tn. The tickets were filed by
 [#334](https://github.com/trulsjo/grado-factorio-tools/issues/334).
+A copy that stays is named in its row's *Contraction* cell.
 
 **A lift's pull request cannot name its own commit on `main`**: a rebase merge rewrites every
 branch hash. So its row records the date and the pull request, and **the next lift's pull request
