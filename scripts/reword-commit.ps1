@@ -28,11 +28,18 @@
     stays; staged changes in the index; a detached HEAD; a merge commit among those to replay; a
     branch that moved while it ran, as by a commit made then, which is kept.
 
-    WHAT IT CANNOT SEE. Whether the new message is true: that is the reviewer's. A push to a remote
-    other than `origin`, or one this clone has not fetched. A commit-msg hook is not run: the commit
-    check beside this script is run directly, and a check of the repository's own that its hook
-    chains, as the modpack's member-change-check.ps1, is not. Where the commit check is not there,
-    it says the messages were NOT checked and goes on. The committer date is the time of the
+    WHICH REPOSITORY, AND WHICH main (#655). The one it is run in, whatever GIT_DIR or another of
+    git's repository variables says: git-environment-lib.ps1 clears them for the run and puts them
+    back after it. With no -Base, the remote-tracking branch, by its full name, so a tag named
+    origin/main is not read in its place. A setting handed on in GIT_CONFIG_COUNT goes with them, so
+    the new commits' committer is the one the repository's and the user's own settings name.
+
+    WHAT IT CANNOT SEE. Whether the new message is true: that is the reviewer's. A tag that has the
+    name -Base is given, as origin/main typed there, which git reads before the branch. A push to a
+    remote other than `origin`, or one this clone has not fetched. A commit-msg hook is not run: the
+    commit check beside this script is run directly, and a check of the repository's own that its
+    hook chains, as the modpack's member-change-check.ps1, is not. Where the commit check is not
+    there, it says the messages were NOT checked and goes on. The committer date is the time of the
     rewrite. The replaced commits stay in the reflog.
 
 .PARAMETER Commit
@@ -42,7 +49,8 @@
     The file holding the new message, whole. Trailing blank lines are dropped.
 
 .PARAMETER Base
-    Where the branch left: commits in <Base>..HEAD can be reworded. origin/main unless said.
+    Where the branch left: commits in <Base>..HEAD can be reworded. Handed to git as typed. The
+    remote-tracking branch origin/main unless said, by its full name, refs/remotes/origin/main.
 
 .PARAMETER ScopeFile
     The scope list the commit check holds the new messages to. Defaults to commit-scopes.txt at the
@@ -50,7 +58,9 @@
     does without it.
 
 .PARAMETER SelfTest
-    Prove a tip and a commit below the tip are reworded with trees, authors, dates and later
+    Prove, giving no -Base, that GIT_DIR naming another repository and a tag named origin/main
+    change neither the repository nor the commits reworded, and that a tip and a commit below the
+    tip are reworded with trees, authors, dates and later
     messages kept, that a commit off the branch, one already pushed, staged changes, a detached HEAD
     and a merge commit to replay are refused, and that a rejected message, a scope the repository's
     commit-scopes.txt or -ScopeFile does not list among them, leaves the branch where it was. A copy
@@ -75,7 +85,7 @@
 param(
     [string] $Commit,
     [string] $MessageFile,
-    [string] $Base = 'origin/main',
+    [string] $Base = 'refs/remotes/origin/main',
     [string] $ScopeFile,
     [switch] $SelfTest
 )
@@ -85,8 +95,9 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $check = Join-Path $PSScriptRoot 'commit-check.ps1'
 $utf8 = [System.Text.UTF8Encoding]::new($false)
+. "$PSScriptRoot/git-environment-lib.ps1"
 
-if ($SelfTest) {
+function Invoke-SelfTest {
     $new = '🔧 chore(repo): say it another way'
     # A fixed committer date, which the runs below inherit, so the hashes the self-test prints are
     # the same on every run (grado-factorio-modpack#407). Each fixture commit gives its own author
@@ -140,7 +151,32 @@ if ($SelfTest) {
                 (Get-Content -LiteralPath (Join-Path $t 'a.txt'))[-1] -eq 'not staged' -and -not (git -C $t diff --cached --name-only) } }
         @{ Name = 'a commit that is not on the branch is refused'; Test = { param($t)
             $before = git -C $t rev-parse HEAD
-            & $refused $t (& $run $t origin/main new.txt) $before 'not in origin/main\.\.HEAD' } }
+            & $refused $t (& $run $t origin/main new.txt) $before 'origin/main is not in origin/main\.\.HEAD\.' } }
+        @{ Name = 'with GIT_DIR naming another repository, the tip of the one it is run in is reworded, and the other''s branch does not move (#655)'; Test = { param($t)
+            $foreign = Join-Path $t 'foreign'
+            Copy-Item -LiteralPath $template -Destination $foreign -Recurse -Force
+            $theirs = git -C $foreign rev-parse refs/heads/work
+            $env:GIT_DIR = Join-Path $foreign '.git'
+            try { $r = & $run $t HEAD new.txt } finally { Remove-Item Env:GIT_DIR }
+            Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ')
+            $r.Code -eq 0 -and (git -C $t log -1 --format=%s) -eq $new -and (git -C $foreign rev-parse refs/heads/work) -eq $theirs } }
+        # The tag on the root and origin/main on the commit above it, so a base read from the tag
+        # would let that commit be reworded.
+        @{ Name = 'with an older tag named origin/main, a commit on the branch origin/main is refused, that branch there or not (#655)'; Test = { param($t)
+            git -C $t update-ref refs/remotes/origin/main HEAD~2; git -C $t tag origin/main HEAD~3
+            $before = git -C $t rev-parse HEAD
+            $beside = & $refused $t (& $run $t HEAD~2 new.txt) $before 'HEAD~2 is not in origin/main\.\.HEAD\.'
+            git -C $t update-ref -d refs/remotes/origin/main
+            $alone = & $refused $t (& $run $t HEAD~2 new.txt) $before 'HEAD~2 is not in origin/main\.\.HEAD\.'
+            Write-Host "    beside the branch: $(if ($beside) { 'refused' } else { 'NOT refused' }); without it: $(if ($alone) { 'refused' } else { 'NOT refused' })"
+            $beside -and $alone } }
+        @{ Name = 'with a tag named origin/main on a commit of the branch, that commit is reworded, and the commit check reads its new message, as it rejects a bad one (#655)'; Test = { param($t)
+            git -C $t tag origin/main HEAD~1
+            $before = git -C $t rev-parse HEAD
+            $bad = & $refused $t (& $run $t HEAD~1 bad.txt) $before 'the commit check rejected a message'
+            $r = & $run $t HEAD~1 new.txt
+            Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ')
+            $bad -and $r.Code -eq 0 -and (git -C $t log -1 --format=%s HEAD~1) -eq $new } }
         @{ Name = 'a commit already on the branch''s remote is refused, and the one above it is not'; Test = { param($t)
             git -C $t update-ref refs/remotes/origin/work HEAD~1
             $before = git -C $t rev-parse HEAD
@@ -188,7 +224,7 @@ if ($SelfTest) {
         @{ Name = 'a branch that moves while it runs keeps the new commit, and the reword is refused'; Test = { param($t)
             $copy = Join-Path $t 'tools'
             New-Item -ItemType Directory -Path $copy | Out-Null
-            Copy-Item -LiteralPath $self -Destination $copy
+            Copy-Item -LiteralPath $self, (Join-Path $PSScriptRoot 'git-environment-lib.ps1') -Destination $copy
             [IO.File]::WriteAllText((Join-Path $copy 'commit-check.ps1'), "git commit --quiet --allow-empty -m '📝 docs(repo): meanwhile' | Out-Null`nexit 0`n", $utf8)
             $r = & $run $t HEAD~1 new.txt @() (Join-Path $copy 'reword-commit.ps1')
             if ($r.Code -ne 1 -or $r.Text -notmatch 'moved from') { Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ') }
@@ -199,7 +235,7 @@ if ($SelfTest) {
         @{ Name = 'a branch git cannot lock is not moved, and git''s reason is shown, not a move'; Test = { param($t)
             $copy = Join-Path $t 'tools'
             New-Item -ItemType Directory -Path $copy | Out-Null
-            Copy-Item -LiteralPath $self -Destination $copy
+            Copy-Item -LiteralPath $self, (Join-Path $PSScriptRoot 'git-environment-lib.ps1') -Destination $copy
             [IO.File]::WriteAllText((Join-Path $copy 'commit-check.ps1'), "Set-Content -LiteralPath '.git/refs/heads/work.lock' -Value ''`nexit 0`n", $utf8)
             $before = git -C $t rev-parse HEAD
             $r = & $run $t HEAD~1 new.txt @() (Join-Path $copy 'reword-commit.ps1')
@@ -249,86 +285,93 @@ if ($SelfTest) {
 
 function Stop-Refused([string] $why) { Write-Host "REFUSED - reword-commit: $why Nothing was changed."; exit 1 }
 
-if (-not $Commit -or -not $MessageFile) { throw 'Say what to reword: -Commit <sha> -MessageFile <path>, or -SelfTest.' }
-if (-not (Test-Path -LiteralPath $MessageFile)) { throw "There is no message file at $MessageFile." }
-
-$sha = git rev-parse --verify --quiet "$Commit^{commit}"
-if ($LASTEXITCODE -ne 0) { Stop-Refused "$Commit names no commit here." }
-$branch = git symbolic-ref --quiet --short HEAD
-if ($LASTEXITCODE -ne 0) { Stop-Refused 'HEAD is detached, so there is no branch to move.' }
-# The tip is read once, here: the replay is built from it, and the branch moves only if it is
-# still there, so a commit made while this runs is not overwritten.
-$tip = git rev-parse HEAD
-$commits = @(git rev-list --reverse "$Base..$tip")
-$at = [array]::IndexOf($commits, $sha)
-if ($at -lt 0) { Stop-Refused "$Commit is not in $Base..HEAD." }
-git show-ref --verify --quiet "refs/remotes/origin/$branch"
-if ($LASTEXITCODE -eq 0) {
-    git merge-base --is-ancestor $sha "refs/remotes/origin/$branch"
-    if ($LASTEXITCODE -eq 0) { Stop-Refused "$Commit is already on origin/$branch. Once the branch is pushed the message stays, and the pull request's body says what holds." }
-}
-git diff --cached --quiet
-if ($LASTEXITCODE -ne 0) { Stop-Refused 'The index holds staged changes.' }
-$replay = @($commits[$at..($commits.Count - 1)])
-foreach ($c in $replay) {
-    if (@((git rev-list --parents -n 1 $c) -split ' ').Count -gt 2) { Stop-Refused "$($c.Substring(0, 7)) is a merge commit, which this does not replay." }
-}
-
-# Write each commit again on its new parent: same tree, author and author date.
-$sign = if ((git config --get --type=bool commit.gpgsign) -eq 'true') { @('-S') } else { @() }
-$scratch = [IO.Path]::GetTempFileName()
-$parent = git rev-parse "$sha^"
-$map = [ordered] @{}
+$cleared = Clear-GitEnvironment
 try {
-    foreach ($c in $replay) {
-        # git writes the old message itself, so no code page stands between the two commits.
-        if ($c -eq $sha) { $message = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $MessageFile)) }
-        else { git log -1 --format=%B "--output=$scratch" $c; $message = [IO.File]::ReadAllText($scratch) }
-        [IO.File]::WriteAllText($scratch, (($message -replace "`r`n", "`n").TrimEnd() + "`n"), $utf8)
-        $env:GIT_AUTHOR_NAME, $env:GIT_AUTHOR_EMAIL, $env:GIT_AUTHOR_DATE = git log -1 --format='%an%n%ae%n%aI' $c
-        $made = git commit-tree @sign -p $parent -F $scratch "$c^{tree}"
-        if ($LASTEXITCODE -ne 0 -or -not $made) { throw "git commit-tree failed on $c. Nothing was changed." }
-        $map[$c] = $made
-        $parent = $made
-    }
-}
-finally {
-    Remove-Item -LiteralPath $scratch -Force -ErrorAction SilentlyContinue
-    Remove-Item Env:GIT_AUTHOR_NAME, Env:GIT_AUTHOR_EMAIL, Env:GIT_AUTHOR_DATE -ErrorAction SilentlyContinue
-}
+    if ($SelfTest) { Invoke-SelfTest }
+    if (-not $Commit -or -not $MessageFile) { throw 'Say what to reword: -Commit <sha> -MessageFile <path>, or -SelfTest.' }
+    if (-not (Test-Path -LiteralPath $MessageFile)) { throw "There is no message file at $MessageFile." }
 
-foreach ($c in $map.Keys) {
-    if ((git rev-parse "$c^{tree}") -ne (git rev-parse "$($map[$c])^{tree}")) { Write-Host "FAILED - reword-commit: the tree of $c changed. Nothing was changed on the branch."; exit 1 }
-}
-if (-not $ScopeFile) {
-    $listed = Join-Path (git rev-parse --show-toplevel) 'commit-scopes.txt'
-    if (Test-Path -LiteralPath $listed) { $ScopeFile = $listed }
-}
-if (Test-Path -LiteralPath $check) {
-    $scopes = if ($ScopeFile) { @('-ScopeFile', $ScopeFile) } else { @() }
-    $out = & pwsh -NoProfile -File $check -Range "$Base..$parent" @scopes 2>&1 | Out-String
+    $sha = git rev-parse --verify --quiet "$Commit^{commit}"
+    if ($LASTEXITCODE -ne 0) { Stop-Refused "$Commit names no commit here." }
+    $branch = git symbolic-ref --quiet --short HEAD
+    if ($LASTEXITCODE -ne 0) { Stop-Refused 'HEAD is detached, so there is no branch to move.' }
+    # The tip is read once, here: the replay is built from it, and the branch moves only if it is
+    # still there, so a commit made while this runs is not overwritten.
+    $tip = git rev-parse HEAD
+    $commits = @(git rev-list --reverse "$Base..$tip")
+    $at = [array]::IndexOf($commits, $sha)
+    # The default base is a full name, so that git reads the branch and never a tag origin/main; the
+    # message names it as origin/main (#655).
+    if ($at -lt 0) { Stop-Refused "$Commit is not in $($Base -replace '^refs/remotes/')..HEAD." }
+    git show-ref --verify --quiet "refs/remotes/origin/$branch"
+    if ($LASTEXITCODE -eq 0) {
+        git merge-base --is-ancestor $sha "refs/remotes/origin/$branch"
+        if ($LASTEXITCODE -eq 0) { Stop-Refused "$Commit is already on origin/$branch. Once the branch is pushed the message stays, and the pull request's body says what holds." }
+    }
+    git diff --cached --quiet
+    if ($LASTEXITCODE -ne 0) { Stop-Refused 'The index holds staged changes.' }
+    $replay = @($commits[$at..($commits.Count - 1)])
+    foreach ($c in $replay) {
+        if (@((git rev-list --parents -n 1 $c) -split ' ').Count -gt 2) { Stop-Refused "$($c.Substring(0, 7)) is a merge commit, which this does not replay." }
+    }
+
+    # Write each commit again on its new parent: same tree, author and author date.
+    $sign = if ((git config --get --type=bool commit.gpgsign) -eq 'true') { @('-S') } else { @() }
+    $scratch = [IO.Path]::GetTempFileName()
+    $parent = git rev-parse "$sha^"
+    $map = [ordered] @{}
+    try {
+        foreach ($c in $replay) {
+            # git writes the old message itself, so no code page stands between the two commits.
+            if ($c -eq $sha) { $message = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $MessageFile)) }
+            else { git log -1 --format=%B "--output=$scratch" $c; $message = [IO.File]::ReadAllText($scratch) }
+            [IO.File]::WriteAllText($scratch, (($message -replace "`r`n", "`n").TrimEnd() + "`n"), $utf8)
+            $env:GIT_AUTHOR_NAME, $env:GIT_AUTHOR_EMAIL, $env:GIT_AUTHOR_DATE = git log -1 --format='%an%n%ae%n%aI' $c
+            $made = git commit-tree @sign -p $parent -F $scratch "$c^{tree}"
+            if ($LASTEXITCODE -ne 0 -or -not $made) { throw "git commit-tree failed on $c. Nothing was changed." }
+            $map[$c] = $made
+            $parent = $made
+        }
+    }
+    finally {
+        Remove-Item -LiteralPath $scratch -Force -ErrorAction SilentlyContinue
+        Remove-Item Env:GIT_AUTHOR_NAME, Env:GIT_AUTHOR_EMAIL, Env:GIT_AUTHOR_DATE -ErrorAction SilentlyContinue
+    }
+
+    foreach ($c in $map.Keys) {
+        if ((git rev-parse "$c^{tree}") -ne (git rev-parse "$($map[$c])^{tree}")) { Write-Host "FAILED - reword-commit: the tree of $c changed. Nothing was changed on the branch."; exit 1 }
+    }
+    if (-not $ScopeFile) {
+        $listed = Join-Path (git rev-parse --show-toplevel) 'commit-scopes.txt'
+        if (Test-Path -LiteralPath $listed) { $ScopeFile = $listed }
+    }
+    if (Test-Path -LiteralPath $check) {
+        $scopes = if ($ScopeFile) { @('-ScopeFile', $ScopeFile) } else { @() }
+        $out = & pwsh -NoProfile -File $check -Range "$Base..$parent" @scopes 2>&1 | Out-String
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host $out.TrimEnd()
+            Write-Host "FAILED - reword-commit: the commit check rejected a message. Nothing was changed: $branch is still at $((git rev-parse --short HEAD))."
+            exit 1
+        }
+    }
+    else { Write-Host "reword-commit: $check not found, so the messages were NOT checked." }
+
+    $said = git update-ref -m "reword-commit: $($sha.Substring(0, 7))" "refs/heads/$branch" $parent $tip 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0) {
-        Write-Host $out.TrimEnd()
-        Write-Host "FAILED - reword-commit: the commit check rejected a message. Nothing was changed: $branch is still at $((git rev-parse --short HEAD))."
+        Write-Host $said.TrimEnd()
+        # git gives one failure for a moved ref and for one it could not lock or write: the tip read
+        # again tells them apart.
+        $now = git rev-parse --verify --quiet "refs/heads/$branch"
+        if ($now -and $now -ne $tip) { Write-Host "FAILED - reword-commit: $branch moved from $($tip.Substring(0, 7)) to $($now.Substring(0, 7)) while this ran, so it was not moved. Nothing was changed: run it again on the new tip." }
+        else { Write-Host "FAILED - reword-commit: git could not move $branch, for the reason above. Nothing was changed: it is still at $($tip.Substring(0, 7))." }
         exit 1
     }
-}
-else { Write-Host "reword-commit: $check not found, so the messages were NOT checked." }
 
-$said = git update-ref -m "reword-commit: $($sha.Substring(0, 7))" "refs/heads/$branch" $parent $tip 2>&1 | Out-String
-if ($LASTEXITCODE -ne 0) {
-    Write-Host $said.TrimEnd()
-    # git gives one failure for a moved ref and for one it could not lock or write: the tip read
-    # again tells them apart.
-    $now = git rev-parse --verify --quiet "refs/heads/$branch"
-    if ($now -and $now -ne $tip) { Write-Host "FAILED - reword-commit: $branch moved from $($tip.Substring(0, 7)) to $($now.Substring(0, 7)) while this ran, so it was not moved. Nothing was changed: run it again on the new tip." }
-    else { Write-Host "FAILED - reword-commit: git could not move $branch, for the reason above. Nothing was changed: it is still at $($tip.Substring(0, 7))." }
-    exit 1
+    foreach ($c in $map.Keys) {
+        $old = $c.Substring(0, 7); $made = $map[$c].Substring(0, 7)
+        if ($c -eq $sha) { Write-Host "The message of $old was reworded, new $made`: ``git log -1 --format=%B $made``, and ``git diff $old $made`` is empty." }
+        else { Write-Host "$old was replayed above it as $made, message kept: ``git diff $old $made`` is empty." }
+    }
+    Write-Host "OK - reword-commit: $($map.Count) commit(s) rewritten on $branch, every tree unchanged."
 }
-
-foreach ($c in $map.Keys) {
-    $old = $c.Substring(0, 7); $made = $map[$c].Substring(0, 7)
-    if ($c -eq $sha) { Write-Host "The message of $old was reworded, new $made`: ``git log -1 --format=%B $made``, and ``git diff $old $made`` is empty." }
-    else { Write-Host "$old was replayed above it as $made, message kept: ``git diff $old $made`` is empty." }
-}
-Write-Host "OK - reword-commit: $($map.Count) commit(s) rewritten on $branch, every tree unchanged."
+finally { Restore-GitEnvironment $cleared }
