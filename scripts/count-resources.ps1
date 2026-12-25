@@ -20,12 +20,14 @@
     trulsjo/grado-factorio-modpack#307 (grado-factorio-tools#161).
 
     WHY THE FINGERPRINT. The harness junctions a mod directory in, so the game runs on the directory
-    itself, and grado-factorio-modpack#307's runs were on that repository's fetched cache. A
-    directory that changed between before and after fails the run, and the counts are still copied;
-    so does a --benchmark that exits non-zero after grado-count wrote them.
+    itself, and grado-factorio-modpack#307's runs were on that repository's fetched cache. A mod
+    folder that is a link is counted by the files it leads to. A directory that changed between
+    before and after fails the run, and the counts are still copied; so does a --benchmark that
+    exits non-zero after grado-count wrote them.
 
     WHAT IT CANNOT SEE. A change to a mod directory that keeps its file count and its bytes, or a
-    change to a zip. A mod path with a comma in it: -Mods is split on commas. Which mods a set
+    change to a zip. A change behind a link, unless the link is a directory -Mods names or lies
+    directly in one. A mod path with a comma in it: -Mods is split on commas. Which mods a set
     should hold: the caller passes the list. What the counts mean: that is
     compare-resource-counts.ps1's, and what grado-count cannot see is in its control.lua. It has no
     -SelfTest; it needs the game, and a run of it is its check.
@@ -84,7 +86,11 @@ $Mods = @($Mods | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 $With = @($With | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 
 function Get-Fingerprint([string] $Root) {
-    $files = @(Get-ChildItem -LiteralPath $Root -Recurse -File -Force)
+    # -Recurse reads a link it is given and passes over one below it. -FollowSymlink reads both, but
+    # skips a folder it cannot open with a warning, where this stops.
+    $files = @(foreach ($entry in Get-ChildItem -LiteralPath $Root -Force) {
+        if ($entry.PSIsContainer) { Get-ChildItem -LiteralPath $entry.FullName -Recurse -File -Force } else { $entry }
+    })
     '{0} files, {1} bytes' -f $files.Count, [long]($files | Measure-Object Length -Sum).Sum
 }
 
