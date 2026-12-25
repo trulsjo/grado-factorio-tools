@@ -967,7 +967,7 @@ revert per operand of an `-and` or `-or` chain, that operand dropped, and one pe
 comma list on the right of `-in` or `-notin`, or of a list of type literals. `-Base <ref>` limits
 it to the lines `git diff <ref>` changes.
 
-    pwsh -File scripts/revert-run.ps1 -Copy <copy> -Conditions scripts/<script> -Base origin/main
+    pwsh -File scripts/revert-run.ps1 -Copy <copy> -Conditions scripts/<script> -Base refs/remotes/origin/main
 
 `-Parallel` runs the reverts at once, at most `-ThrottleLimit` at a time, 2 unless given, each on
 whichever of as many clones of the HEAD commit is free, no two on one clone at once, and reports
@@ -1049,7 +1049,7 @@ under `scripts/` that `HEAD` changed since it left that ref. The consumers are t
 this repository, or in the folder the second command names, whose `.gitmodules` holds a submodule at
 `vendor/grado-factorio-tools`; each is fetched and read at its `origin/main`.
 
-    pwsh -File scripts/blast-radius.ps1 -Base origin/main
+    pwsh -File scripts/blast-radius.ps1 -Base refs/remotes/origin/main
     pwsh -File scripts/blast-radius.ps1 markdown-check.ps1,markdown-lib.ps1 -Siblings C:/src/mods
 
 Each item of the list carries the commit and the date, so it passes
