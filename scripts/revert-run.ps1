@@ -1062,19 +1062,21 @@ function Invoke-SelfTest {
     # waiting on a child of its own, or passes leaving a child running that holds its output open;
     # each child's process id and its start time, in UTC, go to -PidFile.
     $stub = @(
-        'param([switch] $SelfTest, [string] $Mode, [string] $PidFile, [int] $Wait, [string] $Started, [string] $Await)'
+        'param([switch] $SelfTest, [string] $Mode, [string] $PidFile, [int] $Wait, [string] $Started, [string] $Await, [string] $Ended, [string] $Name)'
         "`$a = 'alpha'"
         "`$b = 'beta'"
         "`$c = 'gamma'"
-        # For -Parallel (#599): -Wait sleeps first; -Mode order then writes the seconds slept to
-        # -PidFile, in the order the runs end; -Mode one fails where its copy holds neither the b
-        # line nor the c line as committed, as one would that another revert had edited too.
+        # For -Parallel (#599): -Wait sleeps first; -Mode order writes -Name to -PidFile, in the
+        # order the runs end, and that it gave up where its -Await file did not come (#656); -Mode
+        # one fails where its copy holds neither the b line nor the c line as committed, as one
+        # would that another revert had edited too.
         'if ($Wait) { Start-Sleep -Seconds $Wait }'
-        # -Started writes a file as the self-test starts, and -Await waits up to 60 s for one: a
-        # revert goes on only once another has started (#601).
+        # -Started writes a file as the self-test starts, -Ended one as its last step before the
+        # verdict, after its line in the order file, and -Await waits up to 60 s for one: a revert
+        # goes on only once another has started (#601) or ended (#656).
         "if (`$Started) { Set-Content -LiteralPath `$Started -Value x }"
         "if (`$Await) { `$until = (Get-Date).AddSeconds(60); while (-not (Test-Path -LiteralPath `$Await) -and (Get-Date) -lt `$until) { Start-Sleep -Milliseconds 100 } }"
-        "if (`$Mode -eq 'order') { Add-Content -LiteralPath `$PidFile -Value `$Wait }"
+        "if (`$Mode -eq 'order') { Add-Content -LiteralPath `$PidFile -Value `$(if (Test-Path -LiteralPath `$Await) { `$Name } else { `$Name + ' gave up' }) }"
         "if (`$Mode -eq 'one') { `$t = [IO.File]::ReadAllText(`$PSCommandPath); `$q = [char] 39; if (-not (`$t.Contains('`$b = ' + `$q + 'beta' + `$q) -or `$t.Contains('`$c = ' + `$q + 'gamma' + `$q))) { Write-Host 'FAILED - self-test: another revert''s edit is in this copy.'; exit 1 } }"
         # Fails where a GIT_DIR of the caller's reached it (#655).
         "if (`$Mode -eq 'env' -and `$env:GIT_DIR) { Write-Host 'FAILED - self-test: handed a GIT_DIR.'; exit 1 }"
@@ -1090,6 +1092,7 @@ function Invoke-SelfTest {
         "if (`$Mode -in 'sleep', 'linger') { `$s = Start-Process ([Environment]::ProcessPath) -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 300' -NoNewWindow -PassThru; Set-Content -LiteralPath `$PidFile -Value ('{0} {1:o}' -f `$s.Id, `$s.StartTime.ToUniversalTime()) }"
         "if (`$Mode -eq 'sleep') { `$s.WaitForExit() }"
         "if (`$Mode -eq 'root' -and (Get-Location).Path -ne `$PSScriptRoot) { Write-Host 'FAILED - self-test: not run from the copy''s root.'; exit 1 }"
+        "if (`$Ended) { Set-Content -LiteralPath `$Ended -Value x }"
         "if (`$a -eq 'alpha') { Write-Host 'OK - self-test passed: all 1 cases.'; exit 0 }"
         "Write-Host 'FAILED - self-test: 1 of 1 case(s) did not hold.'"
         'exit 1'
@@ -1924,25 +1927,33 @@ function Invoke-SelfTest {
                 $got.Text -notmatch '(?m)^revert-run: R -- ' -and -not @(Get-ChildItem -LiteralPath $nowhere -Force) -and (& $same) } }
         @{ Name = 'with -Parallel, reverts that end out of order run at once, each on a clone of the same commit, and their lines and table are in the list''s order (#599)'; Test = {
             $order = Join-Path $temp 'order.txt'
-            $entry = { param([string] $name, [int] $wait, [string] $find, [string] $replace)
-                (& $one $find $replace "; Args = @('-Mode', 'order', '-PidFile', '$order', '-Wait', '$wait')") -replace "Name = 'R'", "Name = '$name'" }
-            $p = & $list 'parallel-order' ("@{ Reverts = @( $(& $entry 'P1' 6 "`$a = ''alpha''" "`$a = ''other''"), " +
-                "$(& $entry 'P2' 0 "`$b = ''beta''" "`$b = ''other''"), $(& $entry 'P3' 3 "`$c = ''gamma''" "`$c = ''other''") ) }")
+            # Each waits up to 60 s for another's file, so a start slower than the others by less
+            # changes nothing: P2 goes on once P3 has started, P3 once P2 has ended, and P1 once P3
+            # has ended (#656). With P1 first, two at once leave P1 and P2 both waiting for P3, so
+            # it takes three. A start later than 60 s reads as two at once do: a stub gave up.
+            $entry = { param([string] $name, [string] $await, [string] $find, [string] $replace)
+                $more = "; Args = @('-Mode', 'order', '-Name', '$name', '-PidFile', '$order', '-Started', '$order.$name-started', '-Ended', '$order.$name-ended', '-Await', '$order.$await')"
+                (& $one $find $replace $more) -replace "Name = 'R'", "Name = '$name'" }
+            $p = & $list 'parallel-order' ("@{ Reverts = @( $(& $entry 'P1' 'P3-ended' "`$a = ''alpha''" "`$a = ''other''"), " +
+                "$(& $entry 'P2' 'P3-started' "`$b = ''beta''" "`$b = ''other''"), $(& $entry 'P3' 'P2-ended' "`$c = ''gamma''" "`$c = ''other''") ) }")
             $head = "$(& $git rev-parse HEAD)".Trim()
             Push-Location -LiteralPath $repo
             try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true; ThrottleLimit = 3 } } finally { Pop-Location }
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
-            # The seconds each slept, in the order they ended: run at once, ended out of order.
+            # The order they ended in, and whether the repository is as it was: printed on every
+            # run, as check.ps1 shows this output only where the self-test fails.
             $ended = @(Get-Content -LiteralPath $order) -join ','
+            $unchanged = & $same
+            Write-Host "    ended in the order: $ended; the repository is $(if ($unchanged) { 'as it was' } else { 'CHANGED' })"
             $lines = @([regex]::Matches($got.Text, '(?m)^revert-run: (P\d) -- ') | ForEach-Object { $_.Groups[1].Value }) -join ','
             $table = @([regex]::Matches($got.Text, '(?m)^\| (P\d) \| ') | ForEach-Object { $_.Groups[1].Value }) -join ','
-            $got.Code -eq 0 -and $ended -ceq '0,3,6' -and $lines -ceq 'P1,P2,P3' -and $table -ceq 'P1,P2,P3' -and
+            $got.Code -eq 0 -and $ended -ceq 'P2,P3,P1' -and $lines -ceq 'P1,P2,P3' -and $table -ceq 'P1,P2,P3' -and
                 $got.Text -match '(?m)^revert-run: each self-test run is limited to 600 s, by -TimeoutSeconds; -Parallel runs up to 3 at once, on 3 clone\(s\), no two on one at once\.' -and
                 $got.Text -match "(?m)^revert-run: no -Copy given: cloned HEAD of .+, $head, into " -and
                 @([regex]::Matches($got.Text, "(?m)^revert-run: -Parallel: cloned $head again, from .+, into ")).Count -eq 2 -and
                 $got.Text -match '(?m)^revert-run: P1 -- fails \(exit 1\)' -and $got.Text -match '(?m)^revert-run: P3 -- passes \(exit 0\)' -and
                 $got.Text -match '(?m)^OK - revert-run: 3 revert\(s\) run or refused: 1 fails, 2 passes\.' -and
-                $got.Text -match '(?m)^revert-run: the clones are kept at [^,]+, [^,]+, [^,]+\.\r?$' -and (& $same) } }
+                $got.Text -match '(?m)^revert-run: the clones are kept at [^,]+, [^,]+, [^,]+\.\r?$' -and $unchanged } }
         @{ Name = 'with -Parallel and no -ThrottleLimit, the cap is 2, below the reverts'' count it makes 2 clones, and a revert run on a clone another left sees only its own edit (#599)'; Test = {
             $entry = { param([string] $name, [string] $find, [string] $replace, [string] $more)
                 (& $one $find $replace $more) -replace "Name = 'R'", "Name = '$name'" }
