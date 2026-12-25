@@ -1123,6 +1123,10 @@ scripts/     PowerShell entry points, one job each, and the libraries they
              check-input-lib.ps1, which lists the files cited-commit-check.ps1,
              line-cite-check.ps1 and comment-line-check.ps1 are given, with
              its own -SelfTest,
+             git-environment-lib.ps1, which clears the variables that point git at another
+             repository, as GIT_DIR, for pr-body-check.ps1, cited-commit-check.ps1,
+             reword-commit.ps1, blast-radius.ps1 and revert-run.ps1, with
+             its own -SelfTest,
              breaking-lib.ps1, the rule for a pin move's breaking commits pin-measure.ps1 loads,
              closing-keyword-lib.ps1, the reading of a closing keyword commit-check.ps1
              and pr-body-check.ps1 share,
