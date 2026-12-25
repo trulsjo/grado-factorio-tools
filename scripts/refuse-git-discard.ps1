@@ -178,29 +178,31 @@
     leading redirection whose operator touches the word before it, read as one word with it:
     `X=1> out git restore a.txt`, `>out< README.md git restore a.txt` and
     `2>&1> out git restore a.txt` pass in silence from a dirty tree, where bash runs git there (PR
-    #595's review, finding C). A directory reached through a variable, a substitution or a wildcard.
-    A move that does not last, read as if it did: one in a pipeline or before `&`, which Git Bash
-    runs in a subshell, and one inside an `if`, `while` or `for` that no keyword leads, as on a line
-    of its own or after a `;` there, or a pwsh script block run later, which may not run; so a git
-    call after one is judged at the move's target alone, and passes in silence where that is clean
-    though git runs in a dirty tree (#572 leaves the pipeline and `&` open). A move that fails, as a
-    `cd` to a directory that is not there, read as made where no `||` follows it, or after `!` no
-    `&&`. A `!` before a pipeline, which flips the result of the pipeline's last command, read as
-    flipping its first's; with a move first, read as lasting by #572's pipeline limit above, a call
-    refused before #582 can pass in silence: from a dirty tree,
-    `! cd <clean> | false && git restore a.txt` is read as the move made and flipped, so the `&&` is
-    skipped, where bash flips the `false`, runs git, and runs it in the dirty tree (PR #587's
-    review, finding A). A comment between `&&` or `||` and a line break, which ends the skip there
-    though the list goes on: from a dirty tree, `false && # note`, a line break, then
-    `cd <clean>; git restore a.txt` passes in silence where git runs in the dirty one (finding M).
-    Short options run together, as `git restore -SW`, and an option written `-bnew` or `--create=x`.
-    A Git Bash call that turns path conversion off, as `MSYS_NO_PATHCONV=1 git -C /c/x ...`: git
-    reads `/c/x` as written and fails, where this reads `C:/x`. Both shells' quoting is read
-    roughly: a word in double or single quotes is one word with its quotes taken off, a backslash or
-    backtick escapes the character after it, and nothing is expanded. And whether a session hands a
-    subagent's calls to the hook at all, which is not measured. And whether the settings still reach
-    it, unless -SelfTest is run on them: that reads the wired command and the matchers of the
-    entries that run it, and nothing else of the settings.
+    #595's review, finding C). A redirection to a descriptor bash picks, as `{fd}>`, between `git`
+    and its subcommand, read as the group `{ fd }` and a redirection after it:
+    `git {fd}>out restore a.txt` passes in silence from a dirty tree, where bash runs git there
+    (#598). A directory reached through a variable, a substitution or a wildcard. A move that does
+    not last, read as if it did: one in a pipeline or before `&`, which Git Bash runs in a subshell,
+    and one inside an `if`, `while` or `for` that no keyword leads, as on a line of its own or after
+    a `;` there, or a pwsh script block run later, which may not run; so a git call after one is
+    judged at the move's target alone, and passes in silence where that is clean though git runs in
+    a dirty tree (#572 leaves the pipeline and `&` open). A move that fails, as a `cd` to a
+    directory that is not there, read as made where no `||` follows it, or after `!` no `&&`. A `!`
+    before a pipeline, which flips the result of the pipeline's last command, read as flipping its
+    first's; with a move first, read as lasting by #572's pipeline limit above, a call refused
+    before #582 can pass in silence: from a dirty tree, `! cd <clean> | false && git restore a.txt`
+    is read as the move made and flipped, so the `&&` is skipped, where bash flips the `false`, runs
+    git, and runs it in the dirty tree (PR #587's review, finding A). A comment between `&&` or `||`
+    and a line break, which ends the skip there though the list goes on: from a dirty tree,
+    `false && # note`, a line break, then `cd <clean>; git restore a.txt` passes in silence where
+    git runs in the dirty one (finding M). Short options run together, as `git restore -SW`, and an
+    option written `-bnew` or `--create=x`. A Git Bash call that turns path conversion off, as
+    `MSYS_NO_PATHCONV=1 git -C /c/x ...`: git reads `/c/x` as written and fails, where this reads
+    `C:/x`. Both shells' quoting is read roughly: a word in double or single quotes is one word with
+    its quotes taken off, a backslash or backtick escapes the character after it, and nothing is
+    expanded. And whether a session hands a subagent's calls to the hook at all, which is not
+    measured. And whether the settings still reach it, unless -SelfTest is run on them: that reads
+    the wired command and the matchers of the entries that run it, and nothing else of the settings.
 
     TO CHECK IT, run the second example below.
 
@@ -238,7 +240,10 @@
     the section on a command after `!` says, `! !` flipping back and a group skipped whole not
     flipped, and under the PowerShell tool `! git restore a.txt` let through as before; a git call
     and a move after a shell keyword, each read as the section on a command after a shell keyword
-    says; a move whose name holds a zero-width space read as none, under either tool; six pushes
+    says; each form of redirection, from one list checked against what Get-RedirectionWordCount
+    takes, quoted as the command and as an exclude pattern, and each that bash has joined to an
+    empty quoted target;
+    a move whose name holds a zero-width space read as none, under either tool; six pushes
     that may not run refused, and seven NOT checked, past the bound; a call that
     holds no command, one outside a repository, one with `--git-dir` and one with an unpaired quote
     let through with the NOT-checked message; the script run on a Git Bash path to the dirty tree,
@@ -437,6 +442,7 @@ if ($SelfTest) {
         $quotedPatterns = foreach ($c in "git clean -f -e '&>' -x", "git clean -f -e '>' -x", 'git clean -f > -x') {
             foreach ($bash in $false, $true) { "$c, $(if ($bash) { 'Bash' } else { 'PowerShell' }): $(& $verdict (Get-GitRefusal $c $repo -GitBash:$bash))" }
         }
+        $ignoredTree = Get-TreeState $repo -Ignored
         Remove-Item -LiteralPath (Join-Path $repo 'sub/kept.log')
         $noneIgnored = & $verdict (Get-GitRefusal 'git clean -fdx' $repo)
         & $check '`git clean -x` and `-X` refused with an ignored file, a plain clean not; `-x` let through with nothing ignored or untracked' ($fdx -eq 'refused' -and $bigX -eq 'refused' -and $plain -eq 'through' -and $noneIgnored -eq 'through') "-fdx: $fdx, -f -X: $bigX, -fd: $plain, -fdx with none: $noneIgnored"
@@ -445,6 +451,55 @@ if ($SelfTest) {
             'git clean -f > -x, PowerShell: through', 'git clean -f > -x, Bash: through'
         & $check 'a quoted `&>` or `>` after `-e` hides no `-x`, under either tool; a `>` as written takes `-x` as its target' (($quotedPatterns -join "`n") -ceq ($wantPatterns -join "`n")) ($quotedPatterns -join ' | ')
         & $dirty
+        # Each redirection Get-RedirectionWordCount takes apart from its target. The second list
+        # holds words its match takes too, though bash has no such operator. A descriptor, or
+        # PowerShell's `*`, may stand before each but `&>` and `&>>`.
+        $forms = '<', '>', '<<', '>>', '<>', '<&', '>&', '>|', '<<<', '<<-', '&>', '&>>'
+        $noSuchForm = '<|', '><', '<<&', '<<|', '<>&', '<>|', '><&', '><|', '>>&', '>>|'
+        $listed = @($forms) + $noSuchForm
+        # Every word of one to four of these characters, alone and after a descriptor. One that
+        # starts with a listed form is that form with its target joined on.
+        $words = @(''); $tried = @(foreach ($length in 1..4) { $words = @(foreach ($w in $words) { foreach ($c in '<', '>', '&', '|', '-') { "$w$c" } }); $words })
+        $drift = @(foreach ($form in $listed) { if ($tried -cnotcontains $form) { "``$form`` is listed and not among the words tried" } }
+            foreach ($w in $tried) {
+                $joined = [bool] ($w -match '^(&>|[<>])')
+                $want = if ($listed -ccontains $w) { 2 } elseif ($joined) { 1 } else { 0 }
+                foreach ($before in '', '2', '*', '{fd}') {
+                    $expected = if ($before -eq '{fd}' -or ($before -and $w[0] -eq '&')) { 0 } else { $want }
+                    $got = Get-RedirectionWordCount "$before$w"
+                    if ($got -ne $expected) { "``$before$w`` takes $got word(s), by the list $expected" }
+                }
+            })
+        & $check "the list of redirection forms is the one Get-RedirectionWordCount takes, among $($tried.Count) words of operator characters, each alone and after ``2``, ``*`` and ``{fd}``" ($drift.Count -eq 0) ($drift -join '; ')
+        $picked = Get-RedirectionWordCount '{fd}>'
+        $passed = & $verdict (Get-GitRefusal 'git {fd}>out restore a.txt' $repo -GitBash)
+        & $check '`{fd}>`, which bash reads as a redirection, is an expected miss: it is taken for none, and `git {fd}>out restore a.txt` is let through' ($picked -eq 0 -and $passed -eq 'through') "$picked, $passed"
+        # The trees' states are read once and answered from here, in place of two git processes for
+        # each call below; the reading of the command is the hook's own.
+        $dirtyTree = Get-TreeState $repo; $cleanTree = Get-TreeState $clean
+        & {
+            function Get-TreeState { param([string] $Dir, [switch] $Ignored) if ($Ignored) { $ignoredTree } elseif ($Dir -eq $clean) { $cleanTree } else { $dirtyTree } }
+            foreach ($form in $listed + @($forms -notlike '&*' | ForEach-Object { "2$_" }) + '2>&1') {
+                $calls = @(foreach ($q in "'", '"') {
+                        # Quoted, it is the command, and the rest its arguments: no `cd` is made,
+                        # and a `git` there is not run (Truls, 2026-12-26, on #598).
+                        , @("$q$form$q x cd '$clean'; git restore a.txt", $true, 'refused')
+                        , @("$q$form$q git restore a.txt", $true, 'through')
+                        # Quoted after `-e`, it is a pattern, so the `-x` after it is read.
+                        , @("git clean -f -e $q$form$q -x", $true, 'refused')
+                        , @("git clean -f -e $q$form$q -x", $false, 'refused')
+                        # With an empty quoted target joined on it is one word, and git the command
+                        # as the hook reads it. bash runs git after `<<<`, `<<` and `<<-` alone, and
+                        # fails the others on the empty target; those it lacks are left out.
+                        if ($noSuchForm -cnotcontains $form) { , @("$form$q$q git restore a.txt", $true, 'refused') }
+                    })
+                $missed = @(foreach ($call in $calls) {
+                        $got = & $verdict (Get-GitRefusal $call[0] $repo -GitBash:$call[1])
+                        if ($got -ne $call[2]) { "$($call[0].Replace("'$clean'", '<clean>')) under the $(if ($call[1]) { 'Bash' } else { 'PowerShell' }) tool: $got" }
+                    })
+                & $check "``$form``, quoted as the command and after ``-e``$(if ($noSuchForm -cnotcontains $form) { ', and joined to an empty quoted target' }), in either quote: each of $($calls.Count) calls refused, but for the 2 where a git after the quoted word is no command" ($missed.Count -eq 0) ($missed -join '; ')
+            }
+        }
         $compound = 'git status && git reset --hard', 'git log -1; git stash', "echo x |`ngit checkout other", '(git switch other)',
             'MSYS_NO_PATHCONV=1 git checkout other', '& git reset --hard', 'git -c core.quotePath=false checkout other'
         foreach ($c in $compound) {
