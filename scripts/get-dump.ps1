@@ -272,6 +272,19 @@ function Invoke-SelfTest {
             $script:log = '   1.234 Prototype list checksum: 4242'
             $threw -and -not (Compare-Object $before @(Get-ChildItem -LiteralPath $cache -Force | ForEach-Object Name)) -and (& $ask).Made } }
         @{ Name = 'no request wrote under the mod directory'; Test = { -not $script:touched } }
+        @{ Name = 'Get-HarnessMods reads linked mods, and throws naming a link whose folder is gone and where it led (#648)'; Test = {
+            $store = Join-Path $temp 'link-store'; $set = Join-Path $temp 'link-set'
+            foreach ($m in 'good', 'gone') {
+                New-Item -ItemType Directory -Path (Join-Path $store $m), $set -Force | Out-Null
+                Set-Content -LiteralPath (Join-Path $store "$m/info.json") -Value "{`"name`":`"$m`",`"version`":`"1.0.0`"}"
+                New-Item -ItemType ($IsWindows ? 'Junction' : 'SymbolicLink') -Path (Join-Path $set $m) -Target (Join-Path $store $m) | Out-Null
+            }
+            $whole = @(Get-HarnessMods -Path $set | ForEach-Object Name) -join ','
+            Remove-Item -LiteralPath (Join-Path $store 'gone') -Recurse -Force
+            $said = @(foreach ($p in $set, (Join-Path $set 'gone')) { try { "read: $(Get-HarnessMods -Path $p | ForEach-Object Name)" } catch { $_.Exception.Message } })
+            Write-Host "    whole: $whole; one gone: $($said -join ' | ')"
+            $names = "$([regex]::Escape((Join-Path $set 'gone'))) is a link to $([regex]::Escape((Join-Path $store 'gone')))"
+            $whole -ceq 'gone,good' -and $said[0] -match $names -and $said[1] -match $names } }
     )
 
     $failures = 0
