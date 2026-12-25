@@ -92,7 +92,7 @@ $With = @($With | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 
 function Get-Fingerprint([string] $Root) {
     # -Recurse reads a link it is given and passes over one below it. -FollowSymlink reads both, but
-    # skips a folder it cannot open with a warning, where this stops.
+    # skips a folder it cannot open with a warning, where this stops (PowerShell 7.6.11 on Windows).
     $files = @(foreach ($entry in Get-ChildItem -LiteralPath $Root -Force) {
         if ($entry.PSIsContainer) { Get-ChildItem -LiteralPath $entry.FullName -Recurse -File -Force } else { $entry }
     })
