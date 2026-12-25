@@ -24,6 +24,11 @@
     or says there is none, and rev-list lists every commit -Main reaches. Two processes for the
     whole tree, not two per word.
 
+    WHICH REPOSITORY, AND WHICH main (#655). The one it is run in, whatever GIT_DIR or another of
+    git's repository variables says: git-environment-lib.ps1 clears them for the run and puts them
+    back after it. With no -Main, the remote-tracking branch, by its full name, so a tag named
+    origin/main is not read in its place.
+
     WHAT FAILS WITH NOTHING ASKED. A shallow clone, or one where -Main does not resolve: there a
     commit on main cannot be told from one whose history was cut off, so the run fails rather than
     passing. So does a -Path that names no tracked file, every one exempt, or none on disk, each
@@ -36,11 +41,12 @@
     WHAT IT CANNOT SEE. A word that names no commit in this clone, which passes: a fresh clone never
     fetched the pre-reword copy of a commit, so CI is blind to the case #815 had, and a clone that
     made the commit is not. A prefix two objects share. A hash of 6 characters or fewer. -Main as
-    this clone last fetched it. Whether a commit on main is the one the prose means. A hash in a
-    fence, in an exempt page, or in a file -Path does not name. A fence opened after a > or a list
-    marker on its line is not seen as one, so the lines in it are read. -SelfTest runs the reading
-    on a scratch repository, and the script once through pwsh from a folder whose name is not ASCII;
-    its exit code is not held.
+    this clone last fetched it. A tag that has the name -Main is given, as origin/main typed there,
+    which git reads before the branch. Whether a commit on main is the one the prose means. A hash
+    in a fence, in an exempt page, or in a file -Path does not name. A fence opened after a > or a
+    list marker on its line is not seen as one, so the lines in it are read. -SelfTest runs the
+    reading on a scratch repository, and the script once through pwsh from a folder whose name is
+    not ASCII; its exit code is not held.
 
 .PARAMETER Path
     The git pathspecs of the files to read, as globs from the repository root. The tracked .md,
@@ -50,7 +56,8 @@
     The git pathspecs of the pages that may cite a commit main does not reach: the records.
 
 .PARAMETER Main
-    The ref every cited commit must be reachable from. origin/main unless given.
+    The ref every cited commit must be reachable from, handed to git as typed. The remote-tracking
+    branch origin/main unless given, by its full name, refs/remotes/origin/main.
 
 .PARAMETER SelfTest
     Run the cases, on a scratch repository, and nothing else. Needs git.
@@ -63,7 +70,7 @@
 param(
     [string[]] $Path = @('**/*.md', '**/*.lua', '**/*.ps1', '**/*.py', '**/*.js'),
     [string[]] $Exempt = @(),
-    [string] $Main = 'origin/main',
+    [string] $Main = 'refs/remotes/origin/main',
     [switch] $SelfTest
 )
 
@@ -74,6 +81,7 @@ $Exempt = @($Exempt | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Tri
 
 $HASH_WORD = '(?<![0-9A-Za-z_])[0-9a-fA-F]{7,40}(?![0-9A-Za-z_])'
 . "$PSScriptRoot/check-input-lib.ps1"
+. "$PSScriptRoot/git-environment-lib.ps1"
 
 # The check over the repository at $Root, or with none the one the current location is in, as
 # its exit code and the lines it prints.
@@ -83,13 +91,16 @@ function Invoke-CitedCommitCheck {
     $in = Get-CheckInput -Name 'cited-commit-check' -Root $Root -Path $Path -Exempt $Exempt -OnDisk
     if (-not $in.Root) { return @{ Code = 1; Lines = @($in.Failure) } }
     $Root = $in.Root
+    # -Main as a message names it: the default is a full name, so that git reads the branch and
+    # never a tag origin/main, and every reader knows it as origin/main (#655).
+    $shown = $Main -replace '^refs/remotes/'
     # A shallow clone and an unresolved -Main are named before what the listing found.
     $fail ={ param([string] $why) @{ Code = 1; Lines = @("FAILED - cited-commit-check: $why") } }
     if ((git -C $Root rev-parse --is-shallow-repository 2>$null) -ne 'false') {
-        return & $fail "$Root is a shallow clone, so a commit on $Main cannot be told from one whose history was cut off. Fetch the whole history."
+        return & $fail "$Root is a shallow clone, so a commit on $shown cannot be told from one whose history was cut off. Fetch the whole history."
     }
     $null = git -C $Root rev-parse --verify --quiet "$Main^{commit}" 2>$null
-    if ($LASTEXITCODE) { return & $fail "git cannot resolve $Main, so no cited commit can be checked against it. Fetch it." }
+    if ($LASTEXITCODE) { return & $fail "git cannot resolve $shown, so no cited commit can be checked against it. Fetch it." }
     if ($in.Failure) { return @{ Code = 1; Lines = @($in.Failure) } }
 
     $words = [System.Collections.Generic.List[object]]::new()
@@ -116,16 +127,16 @@ function Invoke-CitedCommitCheck {
         }
     }
     $reached = [System.Collections.Generic.HashSet[string]]::new([string[]] @(git -C $Root rev-list $Main))
-    if ($LASTEXITCODE) { throw "git could not list the commits $Main reaches." }
+    if ($LASTEXITCODE) { throw "git could not list the commits $shown reaches." }
     $bad = @($words | Where-Object { $named.ContainsKey($_.Hash) -and -not $reached.Contains($named[$_.Hash]) })
     if ($bad) {
-        $lines = @($bad | ForEach-Object { "$($_.File):$($_.Line): cites commit $($_.Hash), which $Main does not reach, so a rebase or git gc can take it away; cite the commit main holds, or the pull request." })
-        return @{ Code = 1; Lines = $lines + "FAILED - cited-commit-check: $($bad.Count) of $($words.Count) word(s) read in $read file(s) cite a commit $Main does not reach." }
+        $lines = @($bad | ForEach-Object { "$($_.File):$($_.Line): cites commit $($_.Hash), which $shown does not reach, so a rebase or git gc can take it away; cite the commit main holds, or the pull request." })
+        return @{ Code = 1; Lines = $lines + "FAILED - cited-commit-check: $($bad.Count) of $($words.Count) word(s) read in $read file(s) cite a commit $shown does not reach." }
     }
-    @{ Code = 0; Lines = @("OK - cited-commit-check: $($words.Count) word(s) read in $read file(s); each that names a commit here names one $Main reaches.") }
+    @{ Code = 0; Lines = @("OK - cited-commit-check: $($words.Count) word(s) read in $read file(s); each that names a commit here names one $shown reaches.") }
 }
 
-if ($SelfTest) {
+function Invoke-SelfTest {
     $temp = Join-Path ([IO.Path]::GetTempPath()) "cited-commit-selftest-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     # Not ASCII, so the run through pwsh holds the root read in UTF-8.
     $repo = Join-Path $temp 'repø'
@@ -135,6 +146,7 @@ if ($SelfTest) {
     $file = { param($name, [string[]] $text) Set-Content -LiteralPath (Join-Path $repo $name) -Value $text }
     # The script's own default -Path, so a case holds the default it ships with.
     $defaultPath = $Path
+    $defaultMain = $Main
     $run = { param([string[]] $Path = $defaultPath, [string[]] $Exempt = @(), [string] $Main = 'main') Invoke-CitedCommitCheck -Root $repo -Path $Path -Exempt $Exempt -Main $Main }
     try {
         & $git init --quiet --initial-branch=main
@@ -216,6 +228,35 @@ if ($SelfTest) {
                 try { $said = @(& pwsh -NoProfile -Command "[Console]::OutputEncoding = [Text.Encoding]::Latin1; & '$PSCommandPath' -Main main -Path 'docs/a.md'" 2>&1 | ForEach-Object { "$_" }) }
                 finally { Pop-Location }
                 $said[-1] -eq 'OK - cited-commit-check: 0 word(s) read in 1 file(s); each that names a commit here names one main reaches.' }
+            # The two cases below run the script's own default for -Main, so the second, the tag's,
+            # fails where that is put back to origin/main.
+            'with GIT_DIR naming another repository, which tracks a file at the same path and has an origin/main, the run reads its own and refuses the commit (#655)' = {
+                $foreign = Join-Path $temp 'foreign'
+                New-Item -ItemType Directory -Path (Join-Path $foreign 'docs') | Out-Null
+                git init --quiet $foreign
+                Set-Content -LiteralPath (Join-Path $foreign 'docs/a.md') -Value 'theirs'
+                git -C $foreign add -A; git -C $foreign -c user.name=s -c user.email=s@example.invalid -c commit.gpgsign=false commit --quiet -m theirs
+                git -C $foreign update-ref refs/remotes/origin/main HEAD
+                & $file 'docs/a.md' "Off main: $offMain."
+                & $git update-ref refs/remotes/origin/main $onMain
+                $env:GIT_DIR = Join-Path $foreign '.git'
+                Push-Location $repo
+                try { $said = @(& pwsh -NoProfile -File $PSCommandPath -Path 'docs/a.md' 2>&1 | ForEach-Object { "$_" }); $code = $LASTEXITCODE }
+                finally { Pop-Location; Remove-Item Env:GIT_DIR }
+                & $git update-ref -d refs/remotes/origin/main
+                Write-Host ($said -replace '^', '    ' -join "`n")
+                $code -eq 1 -and $said[0] -clike "docs/a.md:1: cites commit $offMain, which origin/main does not reach,*" }
+            'a tag named origin/main on the cited commit is not read for the branch, there or not: beside it the commit is refused, by the name origin/main, and without it the run fails (#655)' = {
+                & $file 'docs/a.md' "Off main: $offMain."
+                & $git update-ref refs/remotes/origin/main $onMain; & $git tag origin/main $offMain
+                $beside = & $run -Main $defaultMain
+                & $git update-ref -d refs/remotes/origin/main
+                $alone = & $run -Main $defaultMain
+                & $git tag -d origin/main | Out-Null
+                Write-Host "    $($beside.Lines -join "`n    ")`n    $($alone.Lines -join "`n    ")"
+                $beside.Code -eq 1 -and $beside.Lines[0] -clike "docs/a.md:1: cites commit $offMain, which origin/main does not reach,*" -and
+                    $beside.Lines[-1] -clike '* cite a commit origin/main does not reach.' -and
+                    $alone.Code -eq 1 -and $alone.Lines[0] -clike '*git cannot resolve origin/main, so no cited commit can be checked*' }
         }
         $failures = 0; $n = 0
         foreach ($name in $cases.Keys) {
@@ -233,6 +274,11 @@ if ($SelfTest) {
     exit 0
 }
 
-$end = Invoke-CitedCommitCheck -Path $Path -Exempt $Exempt -Main $Main
-$end.Lines | ForEach-Object { Write-Host $_ }
-exit $end.Code
+$cleared = Clear-GitEnvironment
+try {
+    if ($SelfTest) { Invoke-SelfTest }
+    $end = Invoke-CitedCommitCheck -Path $Path -Exempt $Exempt -Main $Main
+    $end.Lines | ForEach-Object { Write-Host $_ }
+    exit $end.Code
+}
+finally { Restore-GitEnvironment $cleared }
