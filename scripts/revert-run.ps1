@@ -48,6 +48,12 @@
     where the checkout held commits not yet pushed, that head is an earlier commit, and the run is
     refused.
 
+    WHICH REPOSITORY (#655). The copy or the clones, and for what is cloned and for -Head the one
+    the run is started from, whatever GIT_DIR or another of git's repository variables says:
+    git-environment-lib.ps1 clears them for the run and puts them back after it. With one of them
+    naming another repository, a run left reverts out, or detached that repository's HEAD. The
+    self-tests it starts are not handed them.
+
     THE LIST is a PowerShell data file:
 
         @{ Reverts = @(
@@ -199,6 +205,8 @@
     `$bad = -not $v`, whose skipped reverts would have failed (PR #408's review panel); and with
     -Base, a condition the diff deletes, which leaves nothing to drop, or one it changes by a line
     outside the operand, as the `if (` above it.
+    A tag that has the name -Base is given, as origin/main typed there, which git reads before the
+    branch, so reverts are left out: give refs/remotes/origin/main.
 
 .PARAMETER Copy
     The git working tree to revert in. Left out, a clone of the HEAD of the repository the run is
@@ -218,7 +226,8 @@
 
 .PARAMETER Base
     A ref of the copy: -Conditions then writes reverts only on the lines `git diff <ref>` changes.
-    Only with -Conditions.
+    Handed to git as typed, so a remote-tracking branch is given by its full name, as
+    refs/remotes/origin/main. Only with -Conditions.
 
 .PARAMETER TimeoutSeconds
     How long each revert's self-test may run before it is killed and reported timed out, in seconds,
@@ -261,7 +270,7 @@
     pwsh -File scripts/revert-run.ps1 -Copy C:/scratch/copy -Defaults 'scripts/a.ps1,scripts/b.ps1'
 
 .EXAMPLE
-    pwsh -File scripts/revert-run.ps1 -Copy C:/scratch/copy -Conditions scripts/a.ps1 -Base origin/main
+    pwsh -File scripts/revert-run.ps1 -Copy C:/scratch/copy -Conditions scripts/a.ps1 -Base refs/remotes/origin/main
 
 .EXAMPLE
     From the repository's root, three reverts at once, on three clones of its HEAD:
@@ -288,6 +297,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/git-environment-lib.ps1"
 # A list handed through pwsh -File arrives as one string.
 $Defaults = @($Defaults | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $Conditions = @($Conditions | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
@@ -1066,6 +1076,8 @@ function Invoke-SelfTest {
         "if (`$Await) { `$until = (Get-Date).AddSeconds(60); while (-not (Test-Path -LiteralPath `$Await) -and (Get-Date) -lt `$until) { Start-Sleep -Milliseconds 100 } }"
         "if (`$Mode -eq 'order') { Add-Content -LiteralPath `$PidFile -Value `$Wait }"
         "if (`$Mode -eq 'one') { `$t = [IO.File]::ReadAllText(`$PSCommandPath); `$q = [char] 39; if (-not (`$t.Contains('`$b = ' + `$q + 'beta' + `$q) -or `$t.Contains('`$c = ' + `$q + 'gamma' + `$q))) { Write-Host 'FAILED - self-test: another revert''s edit is in this copy.'; exit 1 } }"
+        # Fails where a GIT_DIR of the caller's reached it (#655).
+        "if (`$Mode -eq 'env' -and `$env:GIT_DIR) { Write-Host 'FAILED - self-test: handed a GIT_DIR.'; exit 1 }"
         "if (`$Mode -eq 'throw') { throw 'boom before the summary' }"
         "if (`$Mode -eq 'dirty') { Set-Content -LiteralPath (Join-Path `$PSScriptRoot 'left.txt') -Value x }"
         # A HEAD git cannot read, so the clean check after the run throws (#601).
@@ -1589,6 +1601,38 @@ function Invoke-SelfTest {
                 ($said -join '|') -ceq "5 -in drops 'a'|5 -in drops 'b'|5 -in drops 'c'|6 -notin drops 'q'|6 -notin drops 'r'|6 -notin drops 's'|9 -in drops [string]|9 -in drops [int]|9 -in drops [char]" -and
                 ($written.Unwritten -join '|') -ceq 'line 17, a -in of one element' -and $aloneCode -eq 1 -and $alone -match '-Base limits -Conditions, which is not given' -and
                 $badRefCode -eq 1 -and $badRef -match '-Base no-such-ref is not a ref git can diff in the copy' -and (& $same) } }
+        @{ Name = 'with GIT_DIR naming a clone whose origin/main is later, -Conditions with -Base and -Copy writes the reverts of the copy''s own diff (#655)'; Test = {
+            $d = Join-Path $temp 'env-copy'; $later = Join-Path $temp 'env-later'
+            git init --quiet $d
+            $g = { git -C $d -c user.name=s -c user.email=s@example.invalid -c commit.gpgsign=false -c core.autocrlf=false @args; if ($LASTEXITCODE) { throw "git $args failed." } }
+            $text = { param([string] $value) [IO.File]::WriteAllText((Join-Path $d 's.ps1'), "param([switch] `$SelfTest)`n`$x = 1`n`$ok = `$x -eq 1 -and `$x -ne $value`nWrite-Host 'OK - self-test passed: all 1 cases.'`nexit 0`n") }
+            & $text '2'; & $g add s.ps1; & $g commit --quiet -m one; & $g update-ref refs/remotes/origin/main HEAD
+            & $text '3'; & $g commit --quiet -am two
+            git clone --quiet $d $later; git -C $later update-ref refs/remotes/origin/main HEAD
+            $env:GIT_DIR = Join-Path $later '.git'
+            try { $got = & pwsh -NoProfile -WorkingDirectory $d -File $PSCommandPath -Copy $d -Conditions 's.ps1' -Base 'refs/remotes/origin/main' 2>&1 | Out-String; $code = $LASTEXITCODE }
+            finally { Remove-Item Env:GIT_DIR }
+            Write-Host ($got.TrimEnd() -replace '(?m)^', '    ')
+            $code -eq 0 -and $got -match '(?m)^OK - revert-run: 2 revert\(s\) run or refused: ' } }
+        @{ Name = 'with GIT_DIR naming another repository and -Copy left out, the reverts run on clones of the repository it is run from, not handed the GIT_DIR, and the other''s HEAD still names its branch, serially and with -Parallel (#655)'; Test = {
+            $t = & $twoCommits 'env-own'; $foreign = & $twoCommits 'env-foreign'
+            $branch = "$(git -C $foreign.Dir symbolic-ref HEAD)".Trim()
+            $r = & $one "`$b = ''beta''" "`$b = ''other''" "; Args = @('-Mode', 'env')"
+            $p = & $list 'env-own' "@{ Reverts = @( $r, $($r -replace "Name = 'R'", "Name = 'S'") ) }"
+            $results = foreach ($how in 'serially', 'with -Parallel') {
+                # The clones go to the child's temp directory, a folder of the self-test's own.
+                $clonesAt = Join-Path $temp "env-clones-$($how -replace '\W')"
+                New-Item -ItemType Directory -Path $clonesAt | Out-Null
+                $was = @($env:TEMP, $env:TMP, $env:TMPDIR); $env:TEMP = $env:TMP = $env:TMPDIR = $clonesAt
+                $more = if ($how -ceq 'serially') { @() } else { @('-Parallel', '-ThrottleLimit', '2') }
+                $env:GIT_DIR = Join-Path $foreign.Dir '.git'
+                try { $got = & pwsh -NoProfile -WorkingDirectory $t.Dir -File $PSCommandPath -List $p @more 2>&1 | Out-String; $code = $LASTEXITCODE }
+                finally { Remove-Item Env:GIT_DIR; $env:TEMP, $env:TMP, $env:TMPDIR = $was }
+                $on = "$(git -C $foreign.Dir symbolic-ref --quiet HEAD)".Trim()
+                Write-Host ("    ${how}: the other's HEAD is $(if ($on) { $on } else { 'detached' })`n" + ($got.TrimEnd() -replace '(?m)^', '    '))
+                $code -eq 0 -and $got -match "(?m)^revert-run: no -Copy given: cloned HEAD of .+env-own, $($t.Second), into " -and
+                    $got -match '(?m)^OK - revert-run: 2 revert\(s\) run or refused: 2 passes\.' -and $on -ceq $branch }
+            $results[0] -and $results[1] -and (& $untouched $t) -and (& $untouched $foreign) } }
         @{ Name = 'of two shapes that start together, the outer comes first: Get-ShapeOrder given each inner first, and 30 chains each inside one of the other operator (#400)'; Test = {
             # Given inner first, a sort that keeps tied items in order leaves them so, and one that
             # does not turns some over; only the second key puts every outer first, on any runtime.
@@ -2382,6 +2426,9 @@ function Invoke-SelfTest {
     exit 0
 }
 
-if ($SelfTest) { Invoke-SelfTest }
-
-exit (Invoke-Main -Copy $Copy -List $List -Defaults $Defaults -Conditions $Conditions -Base $Base -TimeoutSeconds $TimeoutSeconds -Head $(if ($PSBoundParameters.ContainsKey('Head')) { $Head } else { $null }) -Parallel:$Parallel -ThrottleLimit $ThrottleLimit)
+$cleared = Clear-GitEnvironment
+try {
+    if ($SelfTest) { Invoke-SelfTest }
+    exit (Invoke-Main -Copy $Copy -List $List -Defaults $Defaults -Conditions $Conditions -Base $Base -TimeoutSeconds $TimeoutSeconds -Head $(if ($PSBoundParameters.ContainsKey('Head')) { $Head } else { $null }) -Parallel:$Parallel -ThrottleLimit $ThrottleLimit)
+}
+finally { Restore-GitEnvironment $cleared }
