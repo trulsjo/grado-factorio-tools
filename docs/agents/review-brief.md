@@ -68,22 +68,21 @@ scripts' default reverts itself (#382, #390); what a default revert is, and whic
 writes none for, are in that script's header too. For each script the change touches whose
 `-SelfTest` runs with no Args and without the game, one script to a run, it runs
 `pwsh -File scripts/revert-run.ps1 -Copy <copy> -Conditions <script> -Base <base>`, with `<base>`
-the pull request's base, `git -C <copy> merge-base origin/main <full SHA>` (#402). That run
-writes a revert per operand of each `-and` or `-or` chain and per element of each `-in`, `-notin`
-or type list on a line the diff adds or changes, each run against the script's own self-test,
-and none for a self-test's `-and` verdict (#407), what counts as one being in `revert-run.ps1`'s
-header, *THE CONDITION REVERTS*. It names each chain it skips so on a line of its own,
-`revert-run: <file>, skipped as a verdict: line <n>, <k> operand(s)`, and the lane reports those
-lines with the run's table.
-**Every other changed condition goes in the lane's list**, beside the claims: a lone test in an
-`if`, `elseif` or `while`, as `Get-DefaultRevert`'s `if ($ast.ParamBlock)`; a `-not`, a
-comparison, an `-is` or `-isnot`; the shapes the header's *WHAT IT CANNOT SEE* lists under "Of
--Conditions"; and those the run reports as not written. The list leaves out a self-test's
-verdicts, skipped or kept, whose reverts pass by construction (#407, #411). A library with no
-`-SelfTest`, as `scripts/game-mods.ps1`, has its changed conditions in the list with its caller's
-self-test. A script whose self-test needs Args has them in the list with its `Args`, as
-`-NoGame` for `trace-definitions.ps1`; one whose self-test needs the game, as the others in
-`check.ps1`'s `$NEEDS_GAME`, is not run, and the lane names its changed conditions as not run. A
+the pull request's base, `git -C <copy> merge-base refs/remotes/origin/main <full SHA>` (#402). That
+run writes a revert per operand of each `-and` or `-or` chain and per element of each `-in`,
+`-notin` or type list on a line the diff adds or changes, each run against the script's own
+self-test, and none for a self-test's `-and` verdict (#407), what counts as one being in
+`revert-run.ps1`'s header, *THE CONDITION REVERTS*. It names each chain it skips so on a line of its
+own, `revert-run: <file>, skipped as a verdict: line <n>, <k> operand(s)`, and the lane reports
+those lines with the run's table. **Every other changed condition goes in the lane's list**, beside
+the claims: a lone test in an `if`, `elseif` or `while`, as `Get-DefaultRevert`'s
+`if ($ast.ParamBlock)`; a `-not`, a comparison, an `-is` or `-isnot`; the shapes the header's *WHAT
+IT CANNOT SEE* lists under "Of -Conditions"; and those the run reports as not written. The list
+leaves out a self-test's verdicts, skipped or kept, whose reverts pass by construction (#407, #411).
+A library with no `-SelfTest`, as `scripts/game-mods.ps1`, has its changed conditions in the list
+with its caller's self-test. A script whose self-test needs Args has them in the list with its
+`Args`, as `-NoGame` for `trace-definitions.ps1`; one whose self-test needs the game, as the others
+in `check.ps1`'s `$NEEDS_GAME`, is not run, and the lane names its changed conditions as not run. A
 script with no condition on a changed line fails the run, exit 1, with `-Conditions names
 <script>, for which no condition revert could be written on lines changed since <base>, so no
 revert was run.`: the lane reports that line, and it is nothing to revert, not a finding. Where
