@@ -322,23 +322,30 @@ function Get-GitCallVerdict {
             # The branches that skip the command, whose result `!` does not flip.
             $passed = [Collections.Generic.HashSet[hashtable]]::new()
             $judged = @()
+            # The move the command's name is, spelled as here, or '' where it is none. Ordinal, as
+            # both shells run a name: -in compares by culture, which skips a zero-width character,
+            # and would take `c<U+200B>d`, a command neither shell has, for `cd` (#596).
+            $move = ''
+            foreach ($name in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location', 'popd', 'Pop-Location') {
+                if ([string]::Equals($s[0], $name, [StringComparison]::OrdinalIgnoreCase)) { $move = $name }
+            }
             # Git Bash's `cd`, `pushd` and `popd` are lowercase alone: `CD` is no command there, and
             # no move (#590).
-            $noBashMove = $GitBash -and $s[0] -in 'cd', 'pushd', 'popd' -and $s[0] -cnotin 'cd', 'pushd', 'popd'
+            $noBashMove = $GitBash -and $move -in 'cd', 'pushd', 'popd' -and -not [string]::Equals($s[0], $move, [StringComparison]::Ordinal)
             foreach ($b in $branches) {
                 if ($b.Skip) {
                     $null = $passed.Add($b)
                     # A command skipped is no move, but named as one that may not run, inside a
                     # group skipped whole too (PR #576's review, finding F); one alone ends the
                     # skip, a group's `)` ends its.
-                    if ($s[0] -in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location', 'popd', 'Pop-Location' -and -not $noBashMove) { $b.Notes = @($b.Notes) + "``$written``, after ``$($b.SkipBy)``, may not run" }
+                    if ($move -and -not $noBashMove) { $b.Notes = @($b.Notes) + "``$written``, after ``$($b.SkipBy)``, may not run" }
                     if ($b.Depth -eq 0) { $b.Skip = $false }
                     $next.Add($b); continue
                 }
                 # A move Git Bash has no command for fails there, so where a git call after it runs
                 # is not known (PR #564's review, finding J); so is `CD`, so every move test below
                 # sees `cd`, `pushd` and `popd` in lowercase under the Bash tool.
-                if ($noBashMove -or ($GitBash -and $s[0] -in 'chdir', 'sl', 'Set-Location', 'Push-Location', 'Pop-Location')) {
+                if ($noBashMove -or ($GitBash -and $move -in 'chdir', 'sl', 'Set-Location', 'Push-Location', 'Pop-Location')) {
                     $next.Add((& $copy $b @{ Lost = "``$($s[0])`` is no Git Bash command"; Status = 'unknown'; Notes = @(); Last = $written })); continue
                 }
                 # A pushd with an option, as `-n` or `+1`, or with none, which swaps the top two;
@@ -358,19 +365,19 @@ function Get-GitCallVerdict {
                 $opts = if ($dash -ge 0) { @($rest | Select-Object -First $dash) } else { $rest }
                 $named = if ($dash -ge 0) { @($rest | Select-Object -Skip ($dash + 1)) } else { @($rest -notmatch '^[-+]') }
                 $targets = @($rest | Where-Object { $_ -notlike '-*' })
-                $afterKeyword = $keyword -and $s[0] -in 'cd', 'pushd', 'popd'
+                $afterKeyword = $keyword -and $move -in 'cd', 'pushd', 'popd'
                 if ($afterKeyword -or
-                    ($GitBash -and $s[0] -ceq 'pushd' -and (-not $named -or @($opts -match '^[-+]'))) -or ($GitBash -and $s[0] -ceq 'popd' -and $rest) -or
-                    ($s[0] -in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location' -and $targets.Count -eq 0) -or
-                    ($s[0] -in 'cd', 'chdir', 'sl', 'Set-Location' -and @($rest | Where-Object { $_ -in '-', '+' }))) {
+                    ($GitBash -and $move -eq 'pushd' -and (-not $named -or @($opts -match '^[-+]'))) -or ($GitBash -and $move -eq 'popd' -and $rest) -or
+                    ($move -in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location' -and $targets.Count -eq 0) -or
+                    ($move -in 'cd', 'chdir', 'sl', 'Set-Location' -and @($rest | Where-Object { $_ -in '-', '+' }))) {
                     $why = if ($afterKeyword) { "``$written`` moves after a shell keyword, which this does not follow" } else { "``$written`` moves where this does not follow" }
-                    $stack = if ($s[0] -in 'pushd', 'popd', 'Push-Location') { , @(@{ Dir = $b.Dir; Lost = $why; Notes = @(); By = $written }) } else { , $b.Pushed }
+                    $stack = if ($move -in 'pushd', 'popd', 'Push-Location') { , @(@{ Dir = $b.Dir; Lost = $why; Notes = @(); By = $written }) } else { , $b.Pushed }
                     $next.Add((& $copy $b @{ Lost = $why; Pushed = $stack; Status = 'unknown'; Notes = @(); Last = $written })); continue
                 }
                 # popd returns to where the matching pushd started; with none, where it stands is
                 # not known (#572).
-                if ($s[0] -in 'popd', 'Pop-Location') {
-                    $push = if ($s[0] -ceq 'popd') { 'pushd' } else { 'Push-Location' }
+                if ($move -in 'popd', 'Pop-Location') {
+                    $push = if ($move -eq 'popd') { 'pushd' } else { 'Push-Location' }
                     if ($b.Pushed) {
                         $top = $b.Pushed[-1]
                         $next.Add((& $copy $b @{ Dir = $top.Dir; Lost = $top.Lost; Pushed = @($b.Pushed | Select-Object -SkipLast 1); Status = 'ok'
@@ -383,11 +390,11 @@ function Get-GitCallVerdict {
                 # whole path says where the session stands again after a lost move; a relative one
                 # does not (PR #564's review, finding N). Where it fails, the shell stays: that
                 # branch is kept for an `||` after it, and dropped at the and-or list's end.
-                if ($s[0] -in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location') {
+                if ($move -in 'cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location') {
                     # A relative move keeps the notes of how the branch got where it moves from; a
                     # move to a whole path says where it stands, and drops them (finding F).
                     $moved = & $copy $b @{ Status = 'ok'; Failed = $false }
-                    if ($s[0] -in 'pushd', 'Push-Location') { $moved.Pushed = @($b.Pushed) + @{ Dir = $b.Dir; Lost = $b.Lost; Notes = $b.Notes; By = $written } }
+                    if ($move -in 'pushd', 'Push-Location') { $moved.Pushed = @($b.Pushed) + @{ Dir = $b.Dir; Lost = $b.Lost; Notes = $b.Notes; By = $written } }
                     # An empty target, as `cd ''`, leaves the shell where it is.
                     $target = $targets[0]
                     if ($target -and $target -notmatch '[$*?%]') {
