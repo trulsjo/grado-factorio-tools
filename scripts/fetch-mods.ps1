@@ -28,7 +28,34 @@
     WHY A TAG IS A BETTER PIN THAN A VERSION STRING. `git clone --depth 1 --branch v2.0.19` names an
     immutable object and git verifies its own integrity on the way in, so there is no sha1 step to
     write and no "latest" to drift. The portal half has no such property, which is why it does have
-    one: every release carries a `sha1` and it is checked before the zip is used, cached or fresh.
+    one: every release carries a `sha1` and it is checked before the zip is unpacked.
+
+    ONE COPY OF EACH MOD VERSION, IN A STORE EVERY PROJECT SHARES (grado-factorio-tools#648). A
+    fetch puts each mod in the store, -StoreDirectory, once, and fills the set's folder with links
+    to it: junctions on Windows, symbolic links elsewhere. A second set or project that pins the
+    same version from the same source downloads nothing. One copy is a name, a version and a source:
+    the portal, by -PortalBaseUrl, or one Git URL and tag, the URL as the pin spells it. So a tag's
+    tree and the release of one version are two copies, as are two URLs' or two tags', and a fetch
+    that adds a copy says which others of that version are there. In the store:
+
+      <name>_<version>-<git|portal>-<id>/mod          the mod, where a set's link leads
+      <name>_<version>-<git|portal>-<id>/source.json  its name, version, source, URL and tag
+      .sets/<id>.txt                                  the full path of a set folder that a fetch
+                                                      began to fill with links; it may hold none
+      .staging-<id>/                                  a fetch at work, or one that was killed; its
+                                                      `old`, if there, is a copy being replaced
+
+    A copy is built in a .staging- folder and renamed into place once its sha1 and version are
+    checked, so one cut short is never taken for whole, and of two fetches of one version at once
+    the first to end is kept. What is replaced, there or in a set, is renamed into the .staging-
+    folder first and back if the new one cannot take its place. A fetch killed between those two
+    renames leaves the old copy there alone, as `old`. No zip is kept. A fetch deletes only the zip
+    it downloaded: a `.zips` folder an earlier version of this script filled stays in the set's
+    folder.
+
+    A LINK MAKES THE STORE WRITABLE THROUGH A SET. Editing a file in a linked mod edits it for every
+    project, and A COPY EDITED BY HAND IS NOT NOTICED: with no zip kept there is nothing to check it
+    against. -Force fetches it again. Deleting a set, or replacing a link, leaves the store's copy.
 
     WHAT THE PIN DOES NOT GUARANTEE, and it is worth knowing before trusting this for a coexistence
     claim: a git tag is the mod's SOURCE, and the portal zip is the mod's RELEASE. They are usually
@@ -50,7 +77,8 @@
     WHAT IT CANNOT SEE. It fetches what the manifest names and nothing else: a dependency the
     manifest omits is not fetched, and nothing here reports it -- that is the load's job, and
     resolve-modpack.ps1's before it. Exit 0 says the mods are on disk at their pins, never that they
-    load together.
+    load together. Nor that a copy in the store is as it was fetched, as above: it reads the version
+    in the copy's info.json and no more. It removes no copy no set links to any more.
 
     ITS INFO.JSON READ IS ITS OWN. The packer, the load harness and the resolver read a mod's
     info.json through mod-info.ps1 (grado-factorio-tools#59). This one wants only the version, to
@@ -89,21 +117,33 @@
     Which set or lane of -PinFile to fetch. Defaults to the file's Default.
 
 .PARAMETER CacheDirectory
-    Where the mods live between runs. Defaults to `.mod-cache/<set>/` under the current directory,
-    so a consumer run from its own root caches there; git-ignore it. Deliberately NOT the temp mod
-    directory a check builds: that is torn down per run, and refetching per run would be slow and
-    rude. Measured in realistic-fusion-refreshed, its Krastorio 2 set is 414 MB -- 376 of it
-    Krastorio2Assets, which is the mod that actually motivates caching. Nearly half of that total is
-    .git: --depth 1 keeps the history shallow, not absent, and an asset repository's single commit
-    is still every sprite.
+    The set's folder, each mod in it under its own name. Defaults to `.mod-cache/<set>/` under the
+    current directory, so a consumer run from its own root caches there; git-ignore it. There each
+    mod is a link into the store, and anything else under a pinned mod's name is replaced by one: a
+    real copy, a link to another version or source, or a link whose folder is gone. A real copy is
+    fetched again and not moved into the store, since it does not say where it came from.
+
+    GIVEN EXPLICITLY, IT GETS REAL COPIES, made from the store's, unless -Link asks for links: it
+    may be a player's own mods folder, where the game could change the store through a link. A real
+    copy already there at the pinned version is taken as it is, whatever its source; a link is
+    replaced with a real copy.
 
     PER SET, AND NOT BY PREFERENCE. One shared directory accumulates every set ever fetched, and a
     load junctions everything it finds -- so fetching seablock after krastorio2 there produced a
     51-mod directory containing both, which is not a set anybody chose and which SeaBlockWanne
     forbids outright (`! Krastorio2`). The same shape bites on versions: `flib` was pinned 0.16.2 in
     one set and 0.16.5 in the other, and a cache keyed by name alone can only hold one of them.
-    Separate directories cost duplicated downloads where lanes overlap and remove both problems.
-    Pass this explicitly only if you want that behaviour back.
+    Separate directories remove both problems, and the store keeps them from costing a download or a
+    copy each. Pass one directory for several sets only if you want that behaviour back.
+
+.PARAMETER Link
+    Fill an explicit -CacheDirectory with links into the store, as the default folder is, and not
+    with real copies.
+
+.PARAMETER StoreDirectory
+    Where the shared store is. Defaults to %LOCALAPPDATA%\grado-factorio-tools\mod-store on Windows
+    and to ~/.local/share/grado-factorio-tools/mod-store elsewhere, by Get-DefaultModStore in
+    mod-store-lib.ps1. Links hold its full path, so a set is fetched again after a move.
 
 .PARAMETER PreferPortal
     Take the portal route even for a mod that has a Git source. Nothing needs this to work; it
@@ -111,7 +151,11 @@
     of only ever running when some other mod happens to lack a repository.
 
 .PARAMETER Force
-    Re-fetch even when the cache already holds the pinned version.
+    Fetch again though the store already holds the pinned version. EVERY PROJECT SEES THE NEW COPY:
+    the store's is replaced, and each set that links to it reads the new one from then on. The old
+    copy is replaced only once the new one is whole, so a fetch that fails leaves it. On Windows a
+    copy with a file held open, as by a running game, cannot be replaced, in the store or as a real
+    copy in the set's folder: the fetch fails, says so, and leaves it whole.
 
 .PARAMETER PlayerDataPath
     Where to read the mod-portal credentials. Defaults to %APPDATA%\Factorio\player-data.json, and
@@ -126,12 +170,15 @@
 .PARAMETER SelfTest
     Prove what a passing fetch does not show, against a portal on the loopback address and a fixture
     manifest of its own: each check prints what it must show and whether it did. It uses no real
-    credentials and no network beyond loopback. Given -PinFile as well, it also certifies that
-    file's lanes.
+    credentials, no network beyond loopback, and a store in a temporary folder, never the real one.
+    Given -PinFile as well, it also certifies that file's lanes.
 
 .EXAMPLE
     pwsh -File vendor/grado-factorio-tools/scripts/fetch-mods.ps1 -PinFile scripts/mod-sets.psd1 -Set krastorio2
     pwsh -File vendor/grado-factorio-tools/scripts/load-harness.ps1 -Mods .mod-cache/krastorio2
+
+.EXAMPLE
+    pwsh -File scripts/fetch-mods.ps1 -PinFile pins.psd1 -Set riteg -CacheDirectory D:/sets/riteg -Link
 
 .EXAMPLE
     pwsh -File scripts/fetch-mods.ps1 -PinFile pins.psd1 -PreferPortal
@@ -144,6 +191,8 @@ param(
     [string] $PinFile,
     [string] $Set,
     [string] $CacheDirectory,
+    [switch] $Link,
+    [string] $StoreDirectory,
     [switch] $PreferPortal,
     [switch] $Force,
     [switch] $SelfTest,
@@ -153,6 +202,8 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+. (Join-Path $PSScriptRoot 'mod-store-lib.ps1')
 
 # Off Windows there is no %APPDATA%, and Join-Path fails on it before -SelfTest can start
 # (grado-factorio-tools#117). The path is then the caller's to give.
@@ -355,14 +406,12 @@ function Get-PortalRelease {
 }
 
 function Save-PortalMod {
-    <#  Download the pinned release, check its sha1, and unpack it into the cache.
-
-        CACHED ZIP, CHECKED ANYWAY. The hash is verified whether the zip was just downloaded or
-        found on disk from a previous run: a cache is exactly where a truncated or tampered file
-        would sit unnoticed, and re-checking costs a hash of a file we already have.  #>
+    <#  Download the pinned release into $WorkDirectory, check its sha1, and unpack it to $Target.
+        The zip stays in $WorkDirectory, which is the caller's to remove.  #>
     param(
         [Parameter(Mandatory)] [hashtable] $Mod,
-        [Parameter(Mandatory)] [string]    $CacheDirectory,
+        [Parameter(Mandatory)] [string]    $WorkDirectory,
+        [Parameter(Mandatory)] [string]    $Target,
         [Parameter(Mandatory)] [string]    $PlayerDataPath,
         [Parameter(Mandatory)] [string]    $BaseUrl
     )
@@ -370,92 +419,59 @@ function Save-PortalMod {
     $name    = $Mod.Name
     $version = $Mod.Version
     $release = Get-PortalRelease -Name $name -Version $version -BaseUrl $BaseUrl
+    $zip     = Join-Path $WorkDirectory 'release.zip'
 
-    $zipDir = Join-Path $CacheDirectory '.zips'
-    New-Item -ItemType Directory -Path $zipDir -Force | Out-Null
-    $zip = Join-Path $zipDir $release.file_name
-
-    $needDownload = -not (Test-Path -LiteralPath $zip)
-    if (-not $needDownload) {
-        $cachedHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA1).Hash
-        if ($cachedHash -ne $release.sha1.ToUpperInvariant()) {
-            Write-Host "  $name`: cached zip fails its sha1, discarding and refetching"
-            Remove-Item -LiteralPath $zip -Force
-            $needDownload = $true
-        }
-        else { Write-Host "  $name`: cached zip matches the portal's sha1" }
-    }
-
-    if ($needDownload) {
-        # The token is read HERE and nowhere earlier, so a git-only run never touches it.
-        $cred = Get-PortalCredential -Path $PlayerDataPath
-        $url  = "$BaseUrl$($release.download_url)?username=$([uri]::EscapeDataString($cred.Username))&token=$([uri]::EscapeDataString($cred.Token))"
-        Write-Host "  $name`: downloading $($release.file_name) from the mod portal"
-        # Where $Error stood before the request, so the records this one adds can be dropped again.
-        $errorFloor = $Error.Count
-        try {
-            # -Verbose:$false so a caller's -Verbose cannot print the URI, which is a secret here.
-            $ProgressPreference = 'SilentlyContinue'
-            Invoke-WebRequest -Uri $url -OutFile $zip -Verbose:$false | Out-Null
-        }
-        catch {
-            $safe = Protect-Token -Text $_.Exception.Message -Secret $cred.Token
-            if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
-            # THE RETHROWN MESSAGE IS NOT THE ONLY COPY, which is what the first version of this
-            # missed. PowerShell appends the original ErrorRecord to $Error whatever we throw, and
-            # that record's TargetObject is the HttpRequestMessage -- whose RequestUri still holds
-            # ?username=...&token=... in clear, even when Exception.Message does not. Measured on
-            # 7.6.5: Message clean, TargetObject dirty, `$Error[0] | Format-List *` dirty.
-            #
-            # Scrubbing the message and leaving the record is a leak into anything that later reads
-            # $Error: a CI wrapper dumping it on failure, a transcript, or a session that
-            # dot-sourced this script. Dropping the records rather than trusting nobody looks.
-            while ($Error.Count -gt $errorFloor) { $Error.RemoveAt(0) }
-            throw "$name`: the mod portal download failed -- $safe"
-        }
-        finally { $url = $null; $cred = $null }
-
-        $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA1).Hash
-        if ($hash -ne $release.sha1.ToUpperInvariant()) {
-            Remove-Item -LiteralPath $zip -Force
-            throw "$name`: the downloaded zip's sha1 is $hash but the portal says $($release.sha1). Not using it."
-        }
-    }
-
-    # Unpack beside the cache, then move into place: a mod's folder inside its zip is named
-    # {name}_{version}, and a load finds mods by DIRECTORY NAME, so it has to end up as {name}.
-    $staging = Join-Path $CacheDirectory ('.staging-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
-    $target  = Join-Path $CacheDirectory $name
+    # The token is read HERE and nowhere earlier, so a git-only run never touches it.
+    $cred = Get-PortalCredential -Path $PlayerDataPath
+    $url  = "$BaseUrl$($release.download_url)?username=$([uri]::EscapeDataString($cred.Username))&token=$([uri]::EscapeDataString($cred.Token))"
+    Write-Host "  $name`: downloading $($release.file_name) from the mod portal"
+    # Where $Error stood before the request, so the records this one adds can be dropped again.
+    $errorFloor = $Error.Count
     try {
-        Expand-Archive -LiteralPath $zip -DestinationPath $staging -Force
-        $inner = @(Get-ChildItem -Path $staging -Directory)
-        $root  = if ($inner.Count -eq 1 -and (Test-Path (Join-Path $inner[0].FullName 'info.json'))) { $inner[0].FullName } else { $staging }
-        if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }
-        Move-Item -LiteralPath $root -Destination $target
+        # -Verbose:$false so a caller's -Verbose cannot print the URI, which is a secret here.
+        $ProgressPreference = 'SilentlyContinue'
+        Invoke-WebRequest -Uri $url -OutFile $zip -Verbose:$false | Out-Null
     }
-    finally {
-        if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
+    catch {
+        $safe = Protect-Token -Text $_.Exception.Message -Secret $cred.Token
+        # THE RETHROWN MESSAGE IS NOT THE ONLY COPY, which is what the first version of this
+        # missed. PowerShell appends the original ErrorRecord to $Error whatever we throw, and
+        # that record's TargetObject is the HttpRequestMessage -- whose RequestUri still holds
+        # ?username=...&token=... in clear, even when Exception.Message does not. Measured on
+        # 7.6.5: Message clean, TargetObject dirty, `$Error[0] | Format-List *` dirty.
+        #
+        # Scrubbing the message and leaving the record is a leak into anything that later reads
+        # $Error: a CI wrapper dumping it on failure, a transcript, or a session that
+        # dot-sourced this script. Dropping the records rather than trusting nobody looks.
+        while ($Error.Count -gt $errorFloor) { $Error.RemoveAt(0) }
+        throw "$name`: the mod portal download failed -- $safe"
+    }
+    finally { $url = $null; $cred = $null }
+
+    $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA1).Hash
+    if ($hash -ne $release.sha1.ToUpperInvariant()) {
+        throw "$name`: the downloaded zip's sha1 is $hash but the portal says $($release.sha1). Not using it."
     }
 
-    Assert-PinnedVersion -Path $target -Name $name -Version $version -Source 'the mod portal'
-    return 'portal'
+    # A mod's folder inside its zip is named {name}_{version}, and is moved out of it.
+    $unpacked = Join-Path $WorkDirectory 'unpacked'
+    Expand-Archive -LiteralPath $zip -DestinationPath $unpacked -Force
+    $inner = @(Get-ChildItem -LiteralPath $unpacked -Directory)
+    $root  = if ($inner.Count -eq 1 -and (Test-Path -LiteralPath (Join-Path $inner[0].FullName 'info.json'))) { $inner[0].FullName } else { $unpacked }
+    Move-Folder -Path $root -Destination $Target
 }
 
 function Save-GitMod {
-    <#  Clone the pinned tag, shallow. No credential, no hash step -- git verifies its own
-        objects.  #>
+    <#  Clone the pinned tag to $Target, shallow. No credential, no hash step -- git verifies its
+        own objects.  #>
     param(
-        [Parameter(Mandatory)] [hashtable] $Mod,
-        [Parameter(Mandatory)] [string]    $CacheDirectory
+        [Parameter(Mandatory)] [string] $Name,
+        [Parameter(Mandatory)] [string] $Url,
+        [Parameter(Mandatory)] [string] $Tag,
+        [Parameter(Mandatory)] [string] $Target
     )
 
-    $name   = $Mod.Name
-    $tag    = if ($Mod.ContainsKey('Tag')) { $Mod.Tag } else { 'v' + $Mod.Version }
-    $target = Join-Path $CacheDirectory $name
-
-    if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }
-
-    Write-Host "  $name`: cloning $tag from $($Mod.Git)"
+    Write-Host "  $Name`: cloning $Tag from $Url"
     # GIT_TERMINAL_PROMPT=0 so a moved tag or a private URL fails instead of blocking on a prompt
     # this script has no way to answer.
     $previous = $env:GIT_TERMINAL_PROMPT
@@ -466,46 +482,246 @@ function Save-GitMod {
         # and judge the command by its exit code, which is the only thing that means failure.
         $output = & {
             $ErrorActionPreference = 'Continue'
-            & git clone --quiet --depth 1 --branch $tag -- $Mod.Git $target 2>&1
+            & git clone --quiet --depth 1 --branch $Tag -- $Url $Target 2>&1
         }
         if ($LASTEXITCODE -ne 0) {
-            throw "$name`: git clone of $tag from $($Mod.Git) failed -- $(($output | ForEach-Object { $_.ToString() }) -join ' ')"
+            throw "$Name`: git clone of $Tag from $Url failed -- $(($output | ForEach-Object { $_.ToString() }) -join ' ')"
         }
     }
     finally { $env:GIT_TERMINAL_PROMPT = $previous }
+}
 
-    Assert-PinnedVersion -Path $target -Name $name -Version $Mod.Version -Source "git tag $tag"
-    return 'git'
+function Move-Folder {
+    <#  Rename a folder on its own volume, all of it or nothing. Throws where the destination is
+        there, or the folder is not. A folder just written can be held open for a moment by a virus
+        scanner, so any other failure is tried again for a second.  #>
+    param([Parameter(Mandatory)] [string] $Path, [Parameter(Mandatory)] [string] $Destination)
+
+    foreach ($try in 1..5) {
+        try { [IO.Directory]::Move($Path, $Destination); return }
+        catch [IO.DirectoryNotFoundException] { throw }
+        catch {
+            if ($try -eq 5 -or (Test-Path -LiteralPath $Destination)) { throw }
+            Start-Sleep -Milliseconds 250
+        }
+    }
+}
+
+function New-WorkDirectory {
+    <#  A new folder in $Parent to build a copy in. Its name begins with a dot, and what is built
+        stands a level below it, so nothing takes a half-built mod left there for a mod.  #>
+    param([Parameter(Mandatory)] [string] $Parent)
+
+    $path = Join-Path $Parent ('.staging-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    (New-Item -ItemType Directory -Path $path -Force).FullName
+}
+
+function Remove-WorkDirectory {
+    <#  Remove the work folder at $Path, unless it holds the last of what stood at $Place: its
+        `old`, with nothing at $Place.  #>
+    param([Parameter(Mandatory)] [string] $Path, [Parameter(Mandatory)] [string] $Place)
+
+    $old = Join-Path $Path 'old'
+    if ((Test-Path -LiteralPath $old) -and -not (Test-Path -LiteralPath $Place)) {
+        Write-Warning "fetch-mods: the old copy could not be put back. It is whole at $old; move it to $Place."
+        return
+    }
+    Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $Path) { Write-Warning "fetch-mods: could not remove all of $Path; it is no mod, and can be deleted." }
+}
+
+function Get-StoreCopy {
+    <#  Which copy in the store $Mod is, by the source this fetch asks for: Folder, the copy's own
+        folder; Path, the mod inside it; and Record, what makes it this copy and no other.  #>
+    param(
+        [Parameter(Mandatory)] [hashtable] $Mod,
+        [Parameter(Mandatory)] [string]    $StoreDirectory,
+        [Parameter(Mandatory)] [string]    $BaseUrl,
+        [switch] $PreferPortal
+    )
+
+    $record = [ordered]@{ Name = $Mod.Name; Version = $Mod.Version; Source = 'portal'; Url = $BaseUrl; Tag = '' }
+    if ($Mod['Git'] -and -not $PreferPortal) {
+        $record.Source = 'git'
+        # A folder is written in full: `../mod` in two projects' pins is two repositories.
+        $record.Url = if (Test-Path -LiteralPath $Mod.Git -PathType Container) { (Resolve-Path -LiteralPath $Mod.Git).ProviderPath } else { $Mod.Git }
+        $record.Tag = if ($Mod.ContainsKey('Tag')) { $Mod.Tag } else { 'v' + $Mod.Version }
+    }
+    # The id is of the whole record, so it also keeps apart two names that differ in case alone,
+    # which are one folder name on Windows.
+    $bytes = [Text.Encoding]::UTF8.GetBytes(@($record.Values) -join "`n")
+    $id = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).Substring(0, 12).ToLowerInvariant()
+    $folder = Join-Path $StoreDirectory "$($Mod.Name)_$($Mod.Version)-$($record.Source)-$id"
+    [pscustomobject]@{ Folder = $folder; Path = Join-Path $folder 'mod'; Record = $record }
+}
+
+function Test-StoreCopy {
+    <#  Whether the store holds $Copy. A copy is renamed into place once it is whole, so one that is
+        there with the pinned version in its info.json is taken as whole.  #>
+    param([Parameter(Mandatory)] [object] $Copy)
+
+    (Get-ModVersion -Path $Copy.Path) -eq $Copy.Record.Version
+}
+
+function Publish-StoreCopy {
+    <#  Rename a whole copy into the store. One already there stays, unless -Force: then it is moved
+        aside to $Aside first, and moved back if the new one cannot take its place. A copy another
+        fetch put there meanwhile is as good as this one.  #>
+    param(
+        [Parameter(Mandatory)] [string] $Staged,
+        [Parameter(Mandatory)] [object] $Copy,
+        [Parameter(Mandatory)] [string] $Aside,
+        [switch] $Force
+    )
+
+    if (-not $Force -and (Test-StoreCopy -Copy $Copy)) { return }
+    Switch-Folder -New $Staged -Place $Copy.Folder -Aside $Aside -What "$($Copy.Record.Name)`: the store's copy" -OrAnother
+}
+
+function Switch-Folder {
+    <#  Rename the folder $New to $Place, what stands there moved to $Aside first, and back if $New
+        cannot take its place. Throws where it did not, what stood there left whole. With -OrAnother
+        one that another fetch put at $Place meanwhile will do as well.  #>
+    param(
+        [Parameter(Mandatory)] [string] $New,
+        [Parameter(Mandatory)] [string] $Place,
+        [Parameter(Mandatory)] [string] $Aside,
+        [Parameter(Mandatory)] [string] $What,
+        [switch] $OrAnother
+    )
+
+    if (Test-Path -LiteralPath $Place) {
+        try { Move-Folder -Path $Place -Destination $Aside }
+        catch [IO.DirectoryNotFoundException] { Write-Verbose 'another fetch moved it' }
+        catch { throw "$What at $Place is in use, so it was left as it was and the new one dropped -- $($_.Exception.Message)" }
+    }
+    try { Move-Folder -Path $New -Destination $Place }
+    catch {
+        $why = $_
+        if (Test-Path -LiteralPath $Place) { if ($OrAnother) { return } }
+        elseif (Test-Path -LiteralPath $Aside) {
+            # Remove-WorkDirectory keeps it and says where it is, should this fail too.
+            try { Move-Folder -Path $Aside -Destination $Place } catch { Write-Verbose "not put back: $($_.Exception.Message)" }
+        }
+        throw $why
+    }
+}
+
+function Save-StoreCopy {
+    <#  See that the store holds $Copy, fetching it where it does not, or with -Force. Returns where
+        it came from: 'store', 'git' or 'portal'.  #>
+    param(
+        [Parameter(Mandatory)] [hashtable] $Mod,
+        [Parameter(Mandatory)] [object]    $Copy,
+        [Parameter(Mandatory)] [string]    $StoreDirectory,
+        [Parameter(Mandatory)] [string]    $PlayerDataPath,
+        [Parameter(Mandatory)] [string]    $BaseUrl,
+        [switch] $Force
+    )
+
+    if (-not $Force -and (Test-StoreCopy -Copy $Copy)) { return 'store' }
+
+    $record = $Copy.Record
+    foreach ($file in Get-ChildItem -Path (Join-Path ([WildcardPattern]::Escape($StoreDirectory)) '*' 'source.json') -ErrorAction SilentlyContinue) {
+        $other = Get-Content -LiteralPath $file.FullName -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json # strict-lists: one
+        if ($other -and $other.Name -ceq $record.Name -and $other.Version -eq $record.Version -and $file.DirectoryName -ne $Copy.Folder) {
+            Write-Host "  $($record.Name)`: the store has another copy of $($record.Version), from $("$($other.Url) $($other.Tag)".Trim()); this one is kept apart"
+        }
+    }
+
+    $work = New-WorkDirectory -Parent $StoreDirectory
+    try {
+        $staged = Join-Path $work 'new'
+        New-Item -ItemType Directory -Path $staged | Out-Null
+        $target = Join-Path $staged 'mod'
+        if ($record.Source -eq 'git') { Save-GitMod -Name $record.Name -Url $record.Url -Tag $record.Tag -Target $target }
+        else { Save-PortalMod -Mod $Mod -WorkDirectory $work -Target $target -PlayerDataPath $PlayerDataPath -BaseUrl $BaseUrl }
+        Assert-PinnedVersion -Path $target -Name $record.Name -Version $record.Version `
+            -Source ($record.Source -eq 'git' ? "git tag $($record.Tag)" : 'the mod portal')
+        $record | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $staged 'source.json') -Encoding utf8
+        Publish-StoreCopy -Staged $staged -Copy $Copy -Aside (Join-Path $work 'old') -Force:$Force
+    }
+    finally { Remove-WorkDirectory -Path $work -Place $Copy.Folder }
+    return $record.Source
+}
+
+function Add-SetRecord {
+    <#  Record in the store that $CacheDirectory may hold links into it: one file per set folder in
+        .sets, holding its full path. Made before the first link, so that none goes unrecorded.  #>
+    param([Parameter(Mandatory)] [string] $StoreDirectory, [Parameter(Mandatory)] [string] $CacheDirectory)
+
+    $path = [IO.Path]::TrimEndingDirectorySeparator($CacheDirectory)
+    $same = $IsWindows ? $path.ToLowerInvariant() : $path
+    $id = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($same))).Substring(0, 12).ToLowerInvariant()
+    $file = Join-Path $StoreDirectory '.sets' "$id.txt"
+    if (Test-Path -LiteralPath $file) { return }
+    New-Item -ItemType Directory -Path (Split-Path $file) -Force | Out-Null
+    Set-Content -LiteralPath $file -Value $path -Encoding utf8
+}
+
+function Get-LinkTarget {
+    <#  Where the link at $Path leads, whether or not that is there; $null for anything else.  #>
+    param([Parameter(Mandatory)] [string] $Path)
+
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if ($item -and $item.LinkType -in 'Junction', 'SymbolicLink') { [string] $item.Target }
+}
+
+function Remove-SetLink {
+    <#  Remove the link at $Path in a set, if one is there: the link itself, never what it leads to,
+        and never a real copy.  #>
+    param([Parameter(Mandatory)] [string] $Path)
+
+    if (Get-LinkTarget -Path $Path) { (Get-Item -LiteralPath $Path -Force).Delete() }
 }
 
 function Invoke-Fetch {
-    <#  Fetch one set into the cache, and report where each mod came from.  #>
+    <#  Fetch one set into $CacheDirectory by way of the store, as links into it with -Link and as
+        real copies without, and report where each mod came from: 'cache' where the set already held
+        it, 'store' where the store did, else 'git' or 'portal'.  #>
     param(
         [Parameter(Mandatory)] [array]  $Mods,
         [Parameter(Mandatory)] [string] $CacheDirectory,
+        [Parameter(Mandatory)] [string] $StoreDirectory,
         [Parameter(Mandatory)] [string] $PlayerDataPath,
         [Parameter(Mandatory)] [string] $BaseUrl,
+        [switch] $Link,
         [switch] $PreferPortal,
         [switch] $Force
     )
 
-    New-Item -ItemType Directory -Path $CacheDirectory -Force | Out-Null
+    New-Item -ItemType Directory -Path $CacheDirectory, $StoreDirectory -Force | Out-Null
     $results = @()
 
     foreach ($mod in $Mods) {
-        $target = Join-Path $CacheDirectory $mod.Name
-        if (-not $Force -and (Get-ModVersion -Path $target) -eq $mod.Version) {
+        $entry = Join-Path $CacheDirectory $mod.Name
+        $copy = Get-StoreCopy -Mod $mod -StoreDirectory $StoreDirectory -BaseUrl $BaseUrl -PreferPortal:$PreferPortal
+        $linked = Get-LinkTarget -Path $entry
+        $right = if ($Link) { $linked -and $linked -eq $copy.Path -and (Test-StoreCopy -Copy $copy) }
+                 else { -not $linked -and (Get-ModVersion -Path $entry) -eq $mod.Version }
+        if ($Link) { Add-SetRecord -StoreDirectory $StoreDirectory -CacheDirectory $CacheDirectory }
+        if ($right -and -not $Force) {
             Write-Host "  $($mod.Name)`: already cached at $($mod.Version)"
             $results += @{ Name = $mod.Name; Version = $mod.Version; Source = 'cache' }
             continue
         }
 
-        $useGit = $mod.ContainsKey('Git') -and $mod.Git -and -not $PreferPortal
-        $source = if ($useGit) {
-            Save-GitMod -Mod $mod -CacheDirectory $CacheDirectory
+        $source = Save-StoreCopy -Mod $mod -Copy $copy -StoreDirectory $StoreDirectory `
+            -PlayerDataPath $PlayerDataPath -BaseUrl $BaseUrl -Force:$Force
+        # Built beside its place, then renamed: a copy cut short is not taken for whole, and a real
+        # copy there, as in a player's mods folder, is left whole where it cannot be replaced.
+        $work = New-WorkDirectory -Parent $CacheDirectory
+        try {
+            $new = Join-Path $work 'mod'
+            if ($Link) { New-Item -ItemType ($IsWindows ? 'Junction' : 'SymbolicLink') -Path $new -Target $copy.Path | Out-Null }
+            else { Copy-Item -LiteralPath $copy.Path -Destination $new -Recurse -Force }
+            Remove-SetLink -Path $entry
+            Switch-Folder -New $new -Place $entry -Aside (Join-Path $work 'old') -What "$($mod.Name)`: the set's copy"
         }
-        else {
-            Save-PortalMod -Mod $mod -CacheDirectory $CacheDirectory -PlayerDataPath $PlayerDataPath -BaseUrl $BaseUrl
+        finally {
+            # A link not moved into place goes first, so that nothing is deleted through it.
+            Remove-SetLink -Path (Join-Path $work 'mod')
+            Remove-WorkDirectory -Path $work -Place $entry
         }
         $results += @{ Name = $mod.Name; Version = $mod.Version; Source = $source }
     }
@@ -537,11 +753,14 @@ function Start-FakePortal {
         [Parameter(Mandatory)] [string] $Version,
         [Parameter(Mandatory)] [string] $ClaimedSha1,
         [string] $ZipPath,
-        [switch] $FailDownload
+        [switch] $FailDownload,
+        # Answer no download until two have been asked for, so that two fetches are at work at once.
+        [switch] $HoldForTwo
     )
 
     $job = Start-ThreadJob -ScriptBlock {
-        param($port, $log, $name, $version, $sha1, $zip, $fail)
+        param($port, $log, $name, $version, $sha1, $zip, $fail, $hold)
+        $held = [System.Collections.Generic.List[object]]::new()
         $h = [System.Net.HttpListener]::new()
         $h.Prefixes.Add("http://localhost:$port/")
         $h.Start()
@@ -572,18 +791,23 @@ function Start-FakePortal {
                 elseif ($path -like '/download/*') {
                     if ($fail -or -not $zip) { $res.StatusCode = 500; $res.Close() }
                     else {
+                        $held.Add($res)
+                        if ($hold -and $held.Count -lt 2) { continue }
                         $b = [IO.File]::ReadAllBytes($zip)
-                        $res.ContentType = 'application/zip'
-                        $res.StatusCode = 200
-                        $res.OutputStream.Write($b, 0, $b.Length)
-                        $res.Close()
+                        foreach ($r in $held) {
+                            $r.ContentType = 'application/zip'
+                            $r.StatusCode = 200
+                            $r.OutputStream.Write($b, 0, $b.Length)
+                            $r.Close()
+                        }
+                        $held.Clear()
                     }
                 }
                 else { $res.StatusCode = 404; $res.Close() }
             }
         }
         finally { $h.Stop(); $h.Close() }
-    } -ArgumentList $Port, $RequestLog, $Name, $Version, $ClaimedSha1, $ZipPath, ([bool]$FailDownload)
+    } -ArgumentList $Port, $RequestLog, $Name, $Version, $ClaimedSha1, $ZipPath, ([bool]$FailDownload), ([bool]$HoldForTwo)
     # The listener starts on the job's thread, and a caller in this process can reach the port
     # before it does. On ubuntu-latest the self-test's last check, which calls from this process,
     # failed for want of this wait (grado-factorio-tools#117, in docs/measurements.md). So wait
@@ -594,6 +818,311 @@ function Start-FakePortal {
         catch { Start-Sleep -Milliseconds 100 }
     }
     $job
+}
+
+function Test-ModStore {
+    <#  The self-test's cases on the store and the links into it. Returns how many did not hold.
+        Most call Invoke-Fetch in this process; those on what the parameters default to run the
+        script itself. Every store is under $Temp.  #>
+    param(
+        [Parameter(Mandatory)] [string] $ScriptPath,
+        [Parameter(Mandatory)] [string] $Temp,
+        [Parameter(Mandatory)] [string] $PinFile,
+        [Parameter(Mandatory)] [string] $ModName,
+        [Parameter(Mandatory)] [string] $Zip,
+        [Parameter(Mandatory)] [string] $Sha1,
+        [Parameter(Mandatory)] [string] $PlayerDataPath,
+        [Parameter(Mandatory)] [int]    $Port,
+        [Parameter(Mandatory)] [scriptblock] $StopPortal
+    )
+
+    $root = Join-Path $Temp 'stores'
+    $store = Join-Path $root 'store'
+    $log = Join-Path $root 'requests.log'
+    New-Item -ItemType File -Path $log -Force | Out-Null
+    $baseUrl = "http://localhost:$Port"
+    $servePortal = {
+        param([hashtable] $More = @{})
+        Start-FakePortal -Port $Port -RequestLog $log -Name $ModName -Version '1.0.0' -ClaimedSha1 $Sha1 -ZipPath $Zip @More
+    }
+    $downloads = { @(Get-Content -LiteralPath $log | Where-Object { $_ -like '/download/*' }).Count }
+
+    # Two repositories of the same mod. Each tag's tree says in from.txt which it is; v3.0.0 is
+    # mistagged, its info.json still at 2.0.0.
+    $commit = {
+        param($repo, $version, $tag)
+        Set-Content -LiteralPath (Join-Path $repo 'info.json') -Value "{`"name`":`"$ModName`",`"version`":`"$version`"}"
+        Set-Content -LiteralPath (Join-Path $repo 'from.txt') -Value "$(Split-Path $repo -Leaf) $tag"
+        git -C $repo add .
+        git -C $repo -c user.name=t -c user.email=t@example.invalid -c core.hooksPath=none -c commit.gpgSign=false commit -q -m $tag
+        git -C $repo -c tag.gpgSign=false tag $tag
+        if ($LASTEXITCODE) { throw "git could not make the tag $tag; the self-test needs git." }
+    }
+    $repoA = Join-Path $root 'repo-a'; $repoB = Join-Path $root 'repo-b'
+    foreach ($repo in $repoA, $repoB) { git -c init.defaultBranch=main init -q $repo }
+    & $commit $repoA '1.0.0' 'v1.0.0'
+    & $commit $repoA '1.0.0' 'rel-1'
+    & $commit $repoA '2.0.0' 'v2.0.0'
+    & $commit $repoA '2.0.0' 'v3.0.0'
+    & $commit $repoB '1.0.0' 'v1.0.0'
+
+    $portalPin = @{ Name = $ModName; Version = '1.0.0' }
+    $gitPin = @{ Name = $ModName; Version = '1.0.0'; Git = $repoA }
+    # One fetch of one mod into the set folder named $Set: what it printed, and why it threw.
+    $fetch = {
+        param([string] $Set, [hashtable] $Pin, [hashtable] $More = @{ Link = $true })
+        $said = [System.Collections.Generic.List[string]]::new()
+        $why = ''
+        try {
+            Invoke-Fetch -Mods @($Pin) -CacheDirectory (Join-Path $root $Set) -StoreDirectory $store `
+                -PlayerDataPath $PlayerDataPath -BaseUrl $baseUrl @More 6>&1 |
+                Where-Object { $_ -isnot [hashtable] } | ForEach-Object { $said.Add("$_") }
+        }
+        catch { $why = $_.Exception.Message }
+        foreach ($line in $said) { Write-Host "    $line" }
+        if ($why) { Write-Host "    threw: $why" }
+        @{ Text = $said -join "`n"; Threw = $why }
+    }
+    $modIn = { param([string] $Set) Join-Path $root $Set $ModName }
+    $linkIn = { param([string] $Set) Get-LinkTarget -Path (& $modIn $Set) }
+    # Which tree a set reads: a tag's from.txt, or 'portal' for the zip, which has none.
+    $readIn = {
+        param([string] $Set)
+        $mod = & $modIn $Set
+        if (Test-Path -LiteralPath (Join-Path $mod 'from.txt')) { Get-Content -LiteralPath (Join-Path $mod 'from.txt') }
+        elseif (Test-Path -LiteralPath (Join-Path $mod 'info.json')) { 'portal' }
+        else { 'nothing' }
+    }
+    $listing = {
+        param([string] $Path)
+        @(Get-ChildItem -LiteralPath $Path -Recurse -File -Force | ForEach-Object { "$($_.FullName) $($_.Length)" }) -join "`n"
+    }
+    # The store's folders for a version, a fetch's work folders with them.
+    $kept = {
+        param([string] $Version)
+        @(Get-ChildItem -LiteralPath $store -Directory -Force | Where-Object { $_.Name -like "*_$Version-*" -or $_.Name -like '.staging-*' } | ForEach-Object Name)
+    }
+
+    $cases = [ordered]@{
+        'two sets that pin one portal version make one download, and both read one copy' = {
+            $before = & $downloads
+            & $fetch 'portal-1' $portalPin | Out-Null
+            & $fetch 'portal-2' $portalPin | Out-Null
+            ((& $downloads) - $before) -eq 1 -and (& $linkIn 'portal-1') -and
+                (& $linkIn 'portal-1') -eq (& $linkIn 'portal-2') -and (& $readIn 'portal-2') -ceq 'portal'
+        }
+        'the store records each set folder that links into it' = {
+            $recorded = @(Get-ChildItem -LiteralPath (Join-Path $store '.sets') -File | ForEach-Object { Get-Content -LiteralPath $_.FullName } | Sort-Object)
+            Write-Host "    $($recorded -join ', ')"
+            ($recorded -join '|') -ceq ((Join-Path $root 'portal-1'), (Join-Path $root 'portal-2') -join '|')
+        }
+        'one version from Git and from the portal is two copies, and a set gets the one it asks for' = {
+            & $fetch 'git-1' $gitPin | Out-Null
+            $first = & $readIn 'git-1'
+            & $fetch 'git-1' $gitPin @{ Link = $true; PreferPortal = $true } | Out-Null
+            $preferred = & $readIn 'git-1'
+            & $fetch 'git-1' $gitPin | Out-Null
+            Write-Host "    $first, then $preferred, then $(& $readIn 'git-1'); portal-1 reads $(& $readIn 'portal-1')"
+            $first -ceq 'repo-a v1.0.0' -and $preferred -ceq 'portal' -and (& $readIn 'git-1') -ceq $first -and (& $readIn 'portal-1') -ceq 'portal'
+        }
+        'one version from two Git URLs, or at two tags of one, is a copy each, and the fetch says so' = {
+            $url = & $fetch 'git-b' @{ Name = $ModName; Version = '1.0.0'; Git = $repoB }
+            $tag = & $fetch 'git-tag' @{ Name = $ModName; Version = '1.0.0'; Git = $repoA; Tag = 'rel-1' }
+            $names = "another copy of 1\.0\.0, from $([regex]::Escape($repoA)) v1\.0\.0"
+            Write-Host "    read: $(& $readIn 'git-1'), $(& $readIn 'git-b'), $(& $readIn 'git-tag')"
+            $url.Text -match $names -and $tag.Text -match $names -and (& $readIn 'git-1') -ceq 'repo-a v1.0.0' -and
+                (& $readIn 'git-b') -ceq 'repo-b v1.0.0' -and (& $readIn 'git-tag') -ceq 'repo-a rel-1'
+        }
+        'a set moved to a new version reads it, one still on the old reads that, and the old copy keeps its files' = {
+            & $fetch 'git-2' $gitPin | Out-Null
+            $old = & $linkIn 'git-1'
+            $before = & $listing $old
+            & $fetch 'git-1' @{ Name = $ModName; Version = '2.0.0'; Git = $repoA } | Out-Null
+            Write-Host "    git-1 reads $(& $readIn 'git-1'), git-2 $(& $readIn 'git-2')"
+            (& $readIn 'git-1') -ceq 'repo-a v2.0.0' -and (& $readIn 'git-2') -ceq 'repo-a v1.0.0' -and
+                $before -and (& $listing $old) -ceq $before
+        }
+        'a set link whose folder is gone is repaired, from Git and from the portal' = {
+            foreach ($set in 'git-2', 'portal-1') { Remove-Item -LiteralPath (Split-Path (& $linkIn $set)) -Recurse -Force }
+            $gone = "$(& $readIn 'git-2'), $(& $readIn 'portal-1')"
+            & $fetch 'git-2' $gitPin | Out-Null
+            & $fetch 'portal-1' $portalPin | Out-Null
+            Write-Host "    read: $gone, then $(& $readIn 'git-2'), $(& $readIn 'portal-1')"
+            $gone -ceq 'nothing, nothing' -and (& $readIn 'git-2') -ceq 'repo-a v1.0.0' -and (& $readIn 'portal-1') -ceq 'portal'
+        }
+        'a real copy in a linked set becomes a link, by a download and not by a move' = {
+            $real = & $modIn 'was-real'
+            New-Item -ItemType Directory -Path $real -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $real 'info.json') -Value "{`"name`":`"$ModName`",`"version`":`"1.0.0`"}"
+            Set-Content -LiteralPath (Join-Path $real 'edited.txt') -Value 'by hand'
+            Remove-Item -LiteralPath (Split-Path (& $linkIn 'portal-1')) -Recurse -Force
+            $before = & $downloads
+            & $fetch 'was-real' $portalPin | Out-Null
+            ((& $downloads) - $before) -eq 1 -and (& $linkIn 'was-real') -and (& $linkIn 'was-real') -eq (& $linkIn 'portal-1') -and
+                (& $readIn 'was-real') -ceq 'portal' -and -not (Test-Path -LiteralPath (Join-Path $real 'edited.txt'))
+        }
+        'an explicit folder gets a real copy from the store with no download, in place of a link too' = {
+            $before = & $downloads
+            & $fetch 'explicit' $portalPin @{} | Out-Null
+            & $fetch 'portal-2' $portalPin @{} | Out-Null
+            $same = (& $listing (& $linkIn 'portal-1')).Replace((& $linkIn 'portal-1'), '')
+            (& $downloads) -eq $before -and -not (& $linkIn 'explicit') -and -not (& $linkIn 'portal-2') -and
+                (& $listing (& $modIn 'explicit')).Replace((& $modIn 'explicit'), '') -ceq $same -and
+                (& $listing (& $modIn 'portal-2')).Replace((& $modIn 'portal-2'), '') -ceq $same -and
+                (Test-Path -LiteralPath (& $linkIn 'portal-1')) -and
+                -not @(Get-ChildItem -LiteralPath (Join-Path $root 'explicit') -Force -Filter '.staging-*')
+        }
+        'a real copy already in an explicit folder at the pinned version is taken as it is' = {
+            $mark = Join-Path (& $modIn 'explicit') 'mark.txt'
+            Set-Content -LiteralPath $mark -Value 'here'
+            & $fetch 'explicit' $gitPin @{} | Out-Null
+            (Test-Path -LiteralPath $mark) -and (& $readIn 'explicit') -ceq 'portal'
+        }
+        'a copy that is not the pinned version reaches neither the store nor the set' = {
+            $r = & $fetch 'mistagged' @{ Name = $ModName; Version = '3.0.0'; Git = $repoA }
+            $left = @(& $kept '3.0.0')
+            Write-Host "    in the store: $($left.Count)"
+            $r.Threw -match 'pinned at 3\.0\.0 but git tag v3\.0\.0 delivered 2\.0\.0' -and -not $left -and (& $readIn 'mistagged') -ceq 'nothing'
+        }
+        'a fetch stopped before its copy is renamed into place leaves none, and the next one is whole' = {
+            $pin = @{ Name = $ModName; Version = '2.0.0'; Git = $repoA }
+            Remove-Item -LiteralPath (Split-Path (& $linkIn 'git-1')) -Recurse -Force
+            $stopped = & { function Publish-StoreCopy { throw 'stopped here' }; & $fetch 'stopped' $pin }
+            $left = @(& $kept '2.0.0')
+            & $fetch 'stopped' $pin | Out-Null
+            $stopped.Threw -ceq 'stopped here' -and -not $left -and (& $readIn 'stopped') -ceq 'repo-a v2.0.0'
+        }
+        '-Force replaces the copy every set reads' = {
+            $mark = Join-Path (& $linkIn 'git-2') 'mark.txt'
+            Set-Content -LiteralPath $mark -Value 'old'
+            $r = & $fetch 'git-b' $gitPin @{ Link = $true; Force = $true }
+            -not $r.Threw -and -not (Test-Path -LiteralPath $mark) -and (& $readIn 'git-2') -ceq 'repo-a v1.0.0' -and -not (& $kept 'none')
+        }
+        '-Force on a copy with a file held open fails, says so, and leaves the copy whole (Windows)' = {
+            if (-not $IsWindows) { Write-Host '    not run: off Windows an open file stops no rename'; return $true }
+            $copy = & $linkIn 'git-2'
+            $before = & $listing $copy
+            $open = [IO.File]::Open((Join-Path $copy 'info.json'), 'Open', 'Read', 'ReadWrite')
+            try { $r = & $fetch 'git-2' $gitPin @{ Link = $true; Force = $true } } finally { $open.Dispose() }
+            $r.Threw -match 'is in use' -and (& $listing $copy) -ceq $before -and -not (& $kept 'none')
+        }
+        '-Force on a real copy in an explicit folder with a file held open fails, says so, and leaves it whole (Windows)' = {
+            if (-not $IsWindows) { Write-Host '    not run: off Windows an open file stops no rename'; return $true }
+            $copy = & $modIn 'explicit'
+            $before = & $listing $copy
+            $open = [IO.File]::Open((Join-Path $copy 'info.json'), 'Open', 'Read', 'ReadWrite')
+            try { $r = & $fetch 'explicit' $gitPin @{ Force = $true } } finally { $open.Dispose() }
+            $r.Threw -match 'is in use' -and (& $listing $copy) -ceq $before -and
+                -not @(Get-ChildItem -LiteralPath (Join-Path $root 'explicit') -Force -Filter '.staging-*')
+        }
+        '-Force whose new copy cannot be renamed into place puts the old one back, in the store and in an explicit folder' = {
+            $held = foreach ($case in @{ Set = 'git-2'; Link = $true; Built = 'new' }, @{ Set = 'explicit'; Link = $false; Built = 'mod' }) {
+                $stood = $case.Link ? (& $linkIn $case.Set) : (& $modIn $case.Set)
+                $before = & $listing $stood
+                # The rename of what was built fails; the one back is let through.
+                $r = & {
+                    function Move-Folder {
+                        param($Path, $Destination)
+                        if ((Split-Path $Path -Leaf) -ceq $case.Built) { throw 'rename refused' }
+                        [IO.Directory]::Move($Path, $Destination)
+                    }
+                    & $fetch $case.Set $gitPin @{ Force = $true; Link = $case.Link }
+                }
+                $same = (& $listing $stood) -ceq $before
+                Write-Host "    $($case.Set): as it was: $same"
+                $r.Threw -match 'rename refused' -and $same
+            }
+            $held -notcontains $false -and -not (& $kept 'none')
+        }
+        'an old copy that cannot be put back either is kept whole, and the fetch says where' = {
+            $stood = & $modIn 'explicit'
+            $before = (& $listing $stood).Replace($stood, '')
+            $r = & {
+                function Move-Folder {
+                    param($Path, $Destination)
+                    if ($Destination -ceq $stood) { throw 'rename refused' }
+                    [IO.Directory]::Move($Path, $Destination)
+                }
+                & $fetch 'explicit' $gitPin @{ Force = $true }
+            } 3>&1
+            $old = @(Get-ChildItem -LiteralPath (Split-Path $stood) -Force -Directory -Filter '.staging-*' | ForEach-Object { Get-Item -LiteralPath (Join-Path $_.FullName 'old') })
+            $whole = $old.Count -eq 1 -and (& $listing $old[0].FullName).Replace($old[0].FullName, '') -ceq $before
+            $warned = @($r | Where-Object { $_ -is [Management.Automation.WarningRecord] -and "$_" -match 'It is whole at .*old; move it to' }).Count
+            Write-Host "    kept whole: $whole; warnings that say where: $warned"
+            if ($old) { [IO.Directory]::Move($old[0].FullName, $stood); Remove-Item -LiteralPath (Split-Path $old[0].FullName) -Recurse -Force }
+            $whole -and $warned -eq 1
+        }
+    }
+    # These start a portal of their own: one whose downloads fail, and two that count two at once.
+    $ownPortal = [ordered]@{
+        '-Force whose download fails leaves the old copy whole' = {
+            $copy = & $linkIn 'portal-1'
+            Set-Content -LiteralPath (Join-Path $copy 'mark.txt') -Value 'old'
+            $before = & $listing $copy
+            $job = & $servePortal @{ FailDownload = $true }
+            try { $r = & $fetch 'portal-1' $portalPin @{ Link = $true; Force = $true } } finally { & $StopPortal $job }
+            $r.Threw -match 'download failed' -and (& $listing $copy) -ceq $before
+        }
+        'two fetches of one version at once both end with a whole copy, the script''s own -Link linking them' = {
+            $shared = Join-Path $root 'store-raced'
+            $before = & $downloads
+            $job = & $servePortal @{ HoldForTwo = $true }
+            try {
+                $runs = foreach ($set in 'raced-1', 'raced-2') {
+                    Start-Process -FilePath 'pwsh' -NoNewWindow -PassThru -RedirectStandardOutput (Join-Path $root "$set.txt") `
+                        -RedirectStandardError (Join-Path $root "$set-error.txt") -ArgumentList @(
+                            '-NoProfile', '-File', $ScriptPath, '-PinFile', $PinFile, '-Set', 'selftest', '-CacheDirectory', (Join-Path $root $set), '-Link',
+                            '-StoreDirectory', $shared, '-PlayerDataPath', $PlayerDataPath, '-PortalBaseUrl', $baseUrl)
+                }
+                # Read now: a process whose handle was never read gives no exit code once it ends.
+                foreach ($p in $runs) { $null = $p.Handle }
+                $ended = @(foreach ($p in $runs) { $p.WaitForExit(90000) })
+                foreach ($p in $runs) { if (-not $p.HasExited) { $p.Kill() } }
+            }
+            finally { & $StopPortal $job }
+            $codes = @(foreach ($p in $runs) { $p.ExitCode }) -join ','
+            Write-Host "    exit $codes, $((& $downloads) - $before) downloads; $(& $readIn 'raced-1'), $(& $readIn 'raced-2')"
+            foreach ($set in 'raced-1', 'raced-2') { Get-Content -LiteralPath (Join-Path $root "$set-error.txt") | ForEach-Object { Write-Host "    $_" } }
+            $false -notin $ended -and $codes -ceq '0,0' -and ((& $downloads) - $before) -eq 2 -and (& $readIn 'raced-1') -ceq 'portal' -and
+                (& $linkIn 'raced-1') -and (& $linkIn 'raced-1') -eq (& $linkIn 'raced-2') -and
+                -not @(Get-ChildItem -LiteralPath $shared -Force -Filter '.staging-*')
+        }
+        'with neither folder given, .mod-cache/<set>/ gets links into the default store' = {
+            $variable = $IsWindows ? 'LOCALAPPDATA' : 'HOME'
+            $place = Join-Path $root 'home'
+            $project = Join-Path $root 'project'
+            New-Item -ItemType Directory -Path $place, $project -Force | Out-Null
+            $was = [Environment]::GetEnvironmentVariable($variable)
+            $job = & $servePortal
+            try {
+                [Environment]::SetEnvironmentVariable($variable, $place)
+                $p = Start-Process -FilePath 'pwsh' -NoNewWindow -Wait -PassThru -WorkingDirectory $project `
+                    -RedirectStandardOutput (Join-Path $root 'default.txt') -RedirectStandardError (Join-Path $root 'default-error.txt') `
+                    -ArgumentList @('-NoProfile', '-File', $ScriptPath, '-PinFile', $PinFile, '-Set', 'selftest', '-PlayerDataPath', $PlayerDataPath, '-PortalBaseUrl', $baseUrl)
+            }
+            finally { [Environment]::SetEnvironmentVariable($variable, $was); & $StopPortal $job }
+            $expected = $IsWindows ? (Join-Path $place 'grado-factorio-tools\mod-store') : (Join-Path $place '.local/share/grado-factorio-tools/mod-store')
+            $led = Get-LinkTarget -Path (Join-Path $project '.mod-cache' 'selftest' $ModName)
+            Write-Host "    exit $($p.ExitCode), linked to $led"
+            $p.ExitCode -eq 0 -and $led -and $led.StartsWith($expected + [IO.Path]::DirectorySeparatorChar) -and
+                (Get-ModVersion -Path $led) -ceq '1.0.0'
+        }
+    }
+
+    $failed = 0
+    $run = {
+        param([string] $Name, [scriptblock] $Case)
+        $ok = try { & $Case } catch { Write-Host "    threw: $($_.Exception.Message)"; $false }
+        # One $true and nothing else: a case that leaks a value fails.
+        $ok = $ok -is [bool] -and $ok
+        Write-Host "  $($ok ? 'ok' : 'FAILED'): $Name"
+        $ok
+    }
+    $job = & $servePortal
+    try { foreach ($name in $cases.Keys) { if (-not (& $run $name $cases[$name])) { $failed++ } } }
+    finally { & $StopPortal $job }
+    foreach ($name in $ownPortal.Keys) { if (-not (& $run $name $ownPortal[$name])) { $failed++ } }
+    return $failed
 }
 
 function Invoke-SelfTest {
@@ -660,6 +1189,7 @@ function Invoke-SelfTest {
             '-PinFile', $fixture,
             '-Set', 'selftest',
             '-CacheDirectory', $CacheDir,
+            '-StoreDirectory', "$CacheDir-store",
             '-PlayerDataPath', $creds,
             '-PortalBaseUrl', ('http://localhost:' + $port),
             '-Force'
@@ -824,18 +1354,24 @@ function Invoke-SelfTest {
         elseif (Test-Path (Join-Path $cacheBad $modName)) {
             Write-Host '  FAILED: the mod was unpacked into the cache despite failing its hash.'; $failures++
         }
-        else { Write-Host '  ok: the mismatch is named and nothing reaches the cache' }
+        elseif (Get-ChildItem -LiteralPath "$cacheBad-store" -Force) {
+            Write-Host "  FAILED: the store was left holding $((Get-ChildItem -LiteralPath "$cacheBad-store" -Force | ForEach-Object Name) -join ', ')."; $failures++
+        }
+        else { Write-Host '  ok: the mismatch is named and nothing reaches the cache or the store' }
 
         # -------------------------------------------------------------------------------------
-        Write-Host 'self-test: a good download lands, and a second run reuses the cached zip.'
+        Write-Host 'self-test: a good download lands, and its zip goes while one already in .zips stays.'
         $log3 = Join-Path $temp 'requests-good.log'
         New-Item -ItemType File -Path $log3 -Force | Out-Null
         $job = Start-FakePortal -Port $port -RequestLog $log3 -Name $modName -Version '1.0.0' `
             -ClaimedSha1 $trueSha1 -ZipPath $zip
         $cacheGood = Join-Path $temp 'cache-good'
-        $first  = & $runChild $cacheGood (Join-Path $temp 'capture-good-1') $false
-        $second = & $runChild $cacheGood (Join-Path $temp 'capture-good-2') $false
+        $oldZip = Join-Path $cacheGood '.zips' "${modName}_1.0.0.zip"
+        New-Item -ItemType Directory -Path (Split-Path $oldZip) -Force | Out-Null
+        Copy-Item -LiteralPath $zip -Destination $oldZip
+        $first = & $runChild $cacheGood (Join-Path $temp 'capture-good') $false
         & $stopPortal $job
+        $zips = @(Get-ChildItem -LiteralPath $cacheGood, "$cacheGood-store" -Recurse -Force -Filter '*.zip' | ForEach-Object FullName)
 
         $landed = Get-ModVersion -Path (Join-Path $cacheGood $modName)
         if ($first.Code -ne 0) {
@@ -844,13 +1380,13 @@ function Invoke-SelfTest {
         elseif ($landed -ne '1.0.0') {
             Write-Host "  FAILED: the cache holds '$landed', not the pinned 1.0.0."; $failures++
         }
-        elseif ($second.Text -notmatch 'cached zip matches') {
-            Write-Host "  FAILED: the second run did not reuse and re-verify the cached zip -- $($second.Text)"; $failures++
+        elseif ($zips.Count -ne 1 -or $zips[0] -ne $oldZip) {
+            Write-Host "  FAILED: the zips left are '$($zips -join ', ')', not the one that was there before."; $failures++
         }
-        else {
-            Write-Host '  ok: unpacked at its pinned version, and the second run re-checked the cached'
-            Write-Host '      zip against the portal sha1 rather than downloading it again'
+        elseif (Get-LinkTarget -Path (Join-Path $cacheGood $modName)) {
+            Write-Host '  FAILED: an explicit -CacheDirectory got a link without -Link.'; $failures++
         }
+        else { Write-Host '  ok: a real copy at its pinned version, the downloaded zip gone and the old one there' }
 
         # -------------------------------------------------------------------------------------
         # THE LEAK THE CHILD-PROCESS CHECK CANNOT SEE. The token check above reads files the child
@@ -866,7 +1402,7 @@ function Invoke-SelfTest {
         $thrown = ''
         try {
             Save-PortalMod -Mod @{ Name = $modName; Version = '1.0.0' } `
-                -CacheDirectory (Join-Path $temp 'cache-errorscan') `
+                -WorkDirectory (New-WorkDirectory -Parent $temp) -Target (Join-Path $temp 'errorscan') `
                 -PlayerDataPath $creds -BaseUrl ('http://localhost:' + $port) | Out-Null
         }
         catch { $thrown = $_.Exception.Message }
@@ -892,6 +1428,11 @@ function Invoke-SelfTest {
         else {
             Write-Host '  ok: the portal saw the token, the throw is clean, and $Error holds no copy'
         }
+
+        # -------------------------------------------------------------------------------------
+        Write-Host 'self-test: the store.'
+        $failures += Test-ModStore -ScriptPath $ScriptPath -Temp $temp -PinFile $fixture -ModName $modName `
+            -Zip $zip -Sha1 $trueSha1 -PlayerDataPath $creds -Port $port -StopPortal $stopPortal
     }
     finally {
         Get-Job -ErrorAction SilentlyContinue | Remove-Job -Force -ErrorAction SilentlyContinue
@@ -919,7 +1460,12 @@ $MOD_SETS = $pins.Sets
 $COMBINED_SETS = $pins.Lanes
 if (-not $Set) { $Set = $pins.Default }
 if (-not $Set) { throw "Give -Set: $PinFile names no Default." }
-if (-not $CacheDirectory) { $CacheDirectory = Join-Path (Get-Location).Path (Join-Path '.mod-cache' $Set) }
+if (-not $CacheDirectory) { $CacheDirectory = Join-Path '.mod-cache' $Set; $Link = $true }
+if (-not $StoreDirectory) { $StoreDirectory = Get-DefaultModStore }
+if (-not $StoreDirectory) { throw "fetch-mods: $($IsWindows ? 'LOCALAPPDATA' : 'HOME') is not set, so there is no default place for the mod store. Give -StoreDirectory." }
+# In full, as a link's target has to be.
+$CacheDirectory, $StoreDirectory = $CacheDirectory, $StoreDirectory |
+    ForEach-Object { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($_) }
 
 # @() FOR THE SAME REASON THE $results LINE BELOW HAS ONE, and this needed it only once
 # Resolve-ModSet existed: `$MOD_SETS[$Set]` was a hashtable INDEX and indexes do not unroll, while a
@@ -929,15 +1475,15 @@ if (-not $CacheDirectory) { $CacheDirectory = Join-Path (Get-Location).Path (Joi
 # why the wrong number is the only symptom, and why it would have survived a long time.
 $mods = @(Resolve-ModSet -Name $Set)
 
-Write-Host "fetch-mods: $Set -- $($mods.Count) mods into $CacheDirectory"
+Write-Host "fetch-mods: $Set -- $($mods.Count) mods into $CacheDirectory, as $($Link ? 'links to' : 'real copies from') the store at $StoreDirectory"
 if ($PreferPortal) { Write-Host '            -PreferPortal: taking the portal route even where a git source exists' }
 
 # @() BECAUSE POWERSHELL UNROLLS A ONE-ELEMENT ARRAY ON RETURN. Without it a single-mod set --
 # a one-mod set -- comes back as the bare hashtable, and $results.Count then counts its three KEYS
 # rather than one mod, so the summary claimed "3 mods" for a set of one.
 if (-not $PlayerDataPath) { throw 'fetch-mods: there is no %APPDATA% to find player-data.json under, so give -PlayerDataPath.' }
-$results = @(Invoke-Fetch -Mods $mods -CacheDirectory $CacheDirectory -PlayerDataPath $PlayerDataPath `
-    -BaseUrl $PortalBaseUrl -PreferPortal:$PreferPortal -Force:$Force)
+$results = @(Invoke-Fetch -Mods $mods -CacheDirectory $CacheDirectory -StoreDirectory $StoreDirectory `
+    -PlayerDataPath $PlayerDataPath -BaseUrl $PortalBaseUrl -Link:$Link -PreferPortal:$PreferPortal -Force:$Force)
 
 Write-Host ''
 foreach ($r in $results) {
