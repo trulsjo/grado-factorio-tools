@@ -472,6 +472,11 @@ function Get-HarnessMods {
         An empty directory is an error, not an empty set: a load of nothing would otherwise be
         reported as a pass for mods that were never loaded. So is one name found twice.
 
+        SO IS A LINK WHOSE TARGET IS GONE, given as a path or standing in a directory of mods, on
+        Windows and elsewhere: the throw names the link and where it led. fetch-mods.ps1 fills a set
+        with links into its store, and a load that passed over a broken one would be reported as a
+        pass without that mod. Fetching the set again repairs it (grado-factorio-tools#648).
+
         An info.json that Read-ModInfo in mod-info.ps1 refuses is refused here, naming its path --
         see WHAT IT REFUSES BEFORE THE GAME RUNS in load-harness.ps1.  #>
     param([Parameter(Mandatory)] [string[]] $Path)
@@ -501,12 +506,26 @@ function Get-HarnessMods {
     $isMod = { param($i) ($i -is [IO.FileInfo] -and $i.Extension -eq '.zip') -or
                          ($i -is [IO.DirectoryInfo] -and (Test-Path -LiteralPath (Join-Path $i.FullName 'info.json'))) }
 
+    # Not by whether the entry is a folder: a broken link lists as one on Windows, and as a file
+    # elsewhere.
+    $refuseBroken = {
+        param($link)
+        if ($link.LinkType -notin 'Junction', 'SymbolicLink') { return }
+        $end = $link.ResolveLinkTarget($true)
+        if ($end -and -not $end.Exists) {
+            throw "$($link.FullName) is a link to $($link.Target), and what it leads to is gone. Where fetch-mods.ps1 filled this set, run it again to repair the link."
+        }
+    }
+
     $found = foreach ($p in $Path) {
         if (-not (Test-Path -LiteralPath $p)) { throw "No mod or mod directory at $p." }
         $item = Get-Item -LiteralPath $p
+        & $refuseBroken $item
         if (& $isMod $item) { & $readInfo $item; continue }
         if ($item -isnot [IO.DirectoryInfo]) { throw "$p is neither a mod directory, a mod zip, nor a directory of them." }
-        $children = @(Get-ChildItem -LiteralPath $item.FullName | Where-Object { & $isMod $_ })
+        $entries = @(Get-ChildItem -LiteralPath $item.FullName)
+        foreach ($e in $entries) { & $refuseBroken $e }
+        $children = @($entries | Where-Object { & $isMod $_ })
         if (-not $children) { throw "$p holds no mods: no directory with an info.json in it, and no zip." }
         foreach ($c in $children) { & $readInfo $c }
     }
