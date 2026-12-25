@@ -18,6 +18,7 @@ cite-check
 blast-radius
 absolute-words
 check-input
+git-environment
 comment-line-check
 help-check
 line-cite-check
