@@ -21,11 +21,12 @@
     HOW A CONSUMER WIRES IT. In its tracked .claude/settings.json, a PreToolUse hook on the two
     shell tools, matcher `Bash|PowerShell`, whose command is the first example below. The session
     hands the hook the tool call as JSON on stdin: this reads `tool_input.command`. The `case`
-    starts this script only when that JSON holds one of its words, since starting PowerShell takes a
-    second and the hook runs before every shell command. Where the script is not there, as in a
-    clone whose submodule was never fetched, the wired command lets the shell command run and prints
-    JSON that tells the agent it was not checked. A consumer that allows another host names it after
-    `-AllowedHost` on its own line, as #315 ruling 5 has it. This repository wires it from scripts/.
+    starts this script only when that JSON holds one of its words, in either case but for gh's
+    `release download`, since starting PowerShell takes a second and the hook runs before every
+    shell command. Where the script is not there, as in a clone whose submodule was never fetched,
+    the wired command lets the shell command run and prints JSON that tells the agent it was not
+    checked. A consumer that allows another host names it after `-AllowedHost` on its own line, as
+    #315 ruling 5 has it. This repository wires it from scripts/.
 
     WHAT IT REFUSES. Standing where a command can stand: npm install, i, ci, add or exec; npx; pip
     install, also as python -m pip; gem install; cargo install; winget, choco and scoop install; gh
@@ -51,14 +52,14 @@
     subagent in a session without this hook, or by a session started outside a repository that wires
     it. Another package manager (pnpm, yarn, pipx, uv, go, dotnet tool, Install-Module), a git clone
     of a program, and an address that does not end in one of the five endings or is built from a
-    variable. An installer or fetcher named in another case than the wiring's words, named with .exe
-    or .cmd, or reached through cmd /c, sudo, an alias or a full path. An install that opens a
-    quoted string, as in bash -c "npm install x", and one with a flag between the program and
-    `install`. It reads the command as text and does not parse the shell, so `npm install` is
-    refused inside a quoted string too when it follows a newline or a separator there. The cost:
-    prose handed to the shell, a commit message or a pull request body in a heredoc, is refused when
-    one of its lines opens with a matched command, so pass such text as a file (git commit -F, gh pr
-    edit --body-file). And whether the settings still reach it, unless -SelfTest is run on them.
+    variable. An installer or fetcher named with .exe or .cmd, or reached through cmd /c, sudo, an
+    alias or a full path. An install that opens a quoted string, as in bash -c "npm install x", and
+    one with a flag between the program and `install`. It reads the command as text and does not
+    parse the shell, so `npm install` is refused inside a quoted string too when it follows a
+    newline or a separator there. The cost: prose handed to the shell, a commit message or a pull
+    request body in a heredoc, is refused when one of its lines opens with a matched command, so
+    pass such text as a file (git commit -F, gh pr edit --body-file). And whether the settings still
+    reach it, unless -SelfTest is run on them.
 
     TO CHECK IT, run the second example below.
 
@@ -85,7 +86,7 @@
     The wired command: the PreToolUse hook a consumer puts in its .claude/settings.json, as HOW A
     CONSUMER WIRES IT says.
 
-        i=$(cat); case $i in *npm*|*npx*|*pip*|*gem*|*cargo*|*winget*|*choco*|*scoop*|*release*download*|*.exe*|*.msi*|*.zip*|*.tar.gz*|*.tgz*) h="$CLAUDE_PROJECT_DIR/vendor/grado-factorio-tools/scripts/ask-before-download.ps1"; if [ -f "$h" ]; then printf '%s' "$i" | pwsh -NoProfile -File "$h"; else m='ask-before-download: vendor/grado-factorio-tools/scripts/ask-before-download.ps1 was not found, so this command was NOT checked by the download hook. git submodule update --init fetches the script.'; printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}' "$m" "$m"; fi;; esac
+        i=$(cat); case $i in *[Nn][Pp][Mm]*|*[Nn][Pp][Xx]*|*[Pp][Ii][Pp]*|*[Gg][Ee][Mm]*|*[Cc][Aa][Rr][Gg][Oo]*|*[Ww][Ii][Nn][Gg][Ee][Tt]*|*[Cc][Hh][Oo][Cc][Oo]*|*[Ss][Cc][Oo][Oo][Pp]*|*release*download*|*.[Ee][Xx][Ee]*|*.[Mm][Ss][Ii]*|*.[Zz][Ii][Pp]*|*.[Tt][Aa][Rr].[Gg][Zz]*|*.[Tt][Gg][Zz]*) h="$CLAUDE_PROJECT_DIR/vendor/grado-factorio-tools/scripts/ask-before-download.ps1"; if [ -f "$h" ]; then printf '%s' "$i" | pwsh -NoProfile -File "$h"; else m='ask-before-download: vendor/grado-factorio-tools/scripts/ask-before-download.ps1 was not found, so this command was NOT checked by the download hook. git submodule update --init fetches the script.'; printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}' "$m" "$m"; fi;; esac
 
 .EXAMPLE
     To check it. The first is refused with exit 2, the second passes with exit 0:
@@ -166,7 +167,7 @@ if ($SelfTest) {
     $failures = 0
     $n = 0
     $refused = @($cases | Where-Object { $_[1] })
-    $total = $cases.Count + $refused.Count + 8
+    $total = $cases.Count + $refused.Count + 9
     foreach ($c in $cases) {
         $n++
         $ok = [bool] (Get-Download -Command $c[0]) -eq $c[1]
@@ -230,10 +231,31 @@ if ($SelfTest) {
     }
     Write-Host ("self-test {0}/{1}: the wired hook passes a portal read and a plain command in silence -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
     if (-not $ok) { $failures++ }
+    # Each refused case again in capitals, through the wiring and through the first example's form,
+    # but for gh's release download: Windows finds a program, and a server may give a file, by
+    # either case (#657). The script alone reads each in any case.
+    $n++
+    $form = [regex]::Match((Get-Content -LiteralPath $PSCommandPath -Raw), 'i=\$\(cat\).*?esac').Value
+    $lines = @(@{ At = $project; Line = $wired }, @{ At = (Split-Path $PSScriptRoot -Parent); Line = $form.Replace('/vendor/grado-factorio-tools/scripts/', '/scripts/') })
+    $capitals = @($refused | Where-Object { $_[0] -notmatch 'release\s+download' } | ForEach-Object { $_[0].ToUpperInvariant() })
+    # One line after the other: the variable is the whole process's, so both at once would share it.
+    $passed = @(if ($wired) {
+            foreach ($line in $lines) {
+                $env:CLAUDE_PROJECT_DIR = $line.At
+                $capitals | ForEach-Object -ThrottleLimit 6 -Parallel {
+                    $text = (@{ cwd = ($using:line).At; tool_input = @{ command = $_ } } | ConvertTo-Json -Compress) | & $using:sh -c ($using:line).Line 2>&1 | Out-String
+                    if ($LASTEXITCODE -ne 2 -or $text -notmatch 'Ask Truls') { "${_}: exit $LASTEXITCODE" }
+                }
+            }
+        })
+    $env:CLAUDE_PROJECT_DIR = $project
+    $ok = $wired -and $capitals.Count -gt 1 -and -not $passed
+    Write-Host ("self-test {0}/{1}: each refused case but gh release download is refused in capitals too, through the wiring and through the first example's form (#657) -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
+    if (-not $ok) { $failures++; foreach ($p in $passed) { Write-Host "    $p" } }
     # Each word of the wiring needs a refused case that holds it and none of the others, or the
     # word could leave the wiring with every wired case above still refused
     # (grado-factorio-modpack#196). The words are read from the wiring, as sh reads them: case
-    # counts.
+    # counts, but where a word names both.
     $n++
     $words = @([regex]::Match($wired, 'case \$i in (.+?)\)').Groups[1].Value -split '\|' | Where-Object { $_ })
     $bare = @($words | Where-Object { $w = $_; -not ($refused | Where-Object { $c = $_[0]; $c -clike $w -and -not ($words | Where-Object { $_ -ne $w -and $c -clike $_ }) }) })
@@ -244,7 +266,6 @@ if ($SelfTest) {
     # submodule is: the command runs, and stdout tells the agent it was not checked. And for this
     # repository, where it finds this script and refuses.
     $n++
-    $form = [regex]::Match((Get-Content -LiteralPath $PSCommandPath -Raw), 'i=\$\(cat\).*?esac').Value
     $empty = Join-Path ([IO.Path]::GetTempPath()) "ask-before-download-selftest-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     New-Item -ItemType Directory -Path $empty -Force | Out-Null
     try {
