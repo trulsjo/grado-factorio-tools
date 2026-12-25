@@ -22,7 +22,7 @@
     there, lets the command run and tells the agent which path is missing. This repository's own
     tracked settings wire it from scripts/. The session hands the hook the tool call as JSON on
     stdin: this reads `tool_input.command`. The `case` keeps PowerShell from starting before every
-    shell command: whatever is refused holds `py` and `<<`.
+    shell command: whatever is refused holds `py`, in either case, and `<<`.
 
     WHAT IT REFUSES. A command in which the word `python`, with a version as `python3.12` or none,
     `pythonw` or `py`, alone or at the end of a path, with or without `.exe`, is followed by a
@@ -67,7 +67,7 @@
     The wired command: the PreToolUse hook a consumer puts in its .claude/settings.json, as HOW
     IT IS WIRED says. The script takes no option.
 
-        i=$(cat); case $i in *py*'<<'*) h="$CLAUDE_PROJECT_DIR/vendor/grado-factorio-tools/scripts/refuse-python-heredoc.ps1"; if [ -f "$h" ]; then printf '%s' "$i" | pwsh -NoProfile -File "$h"; else m='refuse-python-heredoc: vendor/grado-factorio-tools/scripts/refuse-python-heredoc.ps1 was not found, so this command was NOT checked by the heredoc hook. git submodule update --init fetches the script.'; printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}' "$m" "$m"; fi;; esac
+        i=$(cat); case $i in *[Pp][Yy]*'<<'*) h="$CLAUDE_PROJECT_DIR/vendor/grado-factorio-tools/scripts/refuse-python-heredoc.ps1"; if [ -f "$h" ]; then printf '%s' "$i" | pwsh -NoProfile -File "$h"; else m='refuse-python-heredoc: vendor/grado-factorio-tools/scripts/refuse-python-heredoc.ps1 was not found, so this command was NOT checked by the heredoc hook. git submodule update --init fetches the script.'; printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}' "$m" "$m"; fi;; esac
 
 .EXAMPLE
     To check it. The first is refused with exit 2, the second passes with exit 0:
@@ -195,11 +195,13 @@ if ($SelfTest) {
         $refused = & $through "python - <<'EOF'`nprint(1)`nEOF"
         $file = & $through 'python -I edit.py'
         $plain = & $through 'git status'
-        $ok = $refused.Code -eq 2 -and $refused.Text -match 'Refused' -and $refused.Text -match 'Write tool' -and
+        # In capitals, which Windows finds python.exe by too (#657).
+        $upper = & $through "PYTHON - <<EOF`nprint(1)`nEOF"
+        $ok = $upper.Code -eq 2 -and $upper.Text -match 'Refused' -and $refused.Code -eq 2 -and $refused.Text -match 'Refused' -and $refused.Text -match 'Write tool' -and
             $refused.Text -match 'python -I -X utf8 <file>' -and $refused.Text -match '-I ignores every PYTHON\*\s+variable, PYTHONUTF8 among them; -X utf8 turns UTF-8 mode on' -and $file.Code -eq 0 -and -not $file.Text.Trim() -and $plain.Code -eq 0 -and -not $plain.Text.Trim()
-        if (-not $ok) { foreach ($r in $refused, $file, $plain) { Write-Host "    $($r.Code) $($r.Text)" } }
+        if (-not $ok) { foreach ($r in $refused, $file, $plain, $upper) { Write-Host "    $($r.Code) $($r.Text)" } }
     }
-    Write-Host ("self-test {0}/{1}: the wired hook refuses Python from a heredoc with exit 2 and a reason that names python -I -X utf8 and why, -I ignoring PYTHONUTF8 and -X utf8 turning UTF-8 mode on, and passes a script file and a plain command -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
+    Write-Host ("self-test {0}/{1}: the wired hook refuses Python from a heredoc, PYTHON in capitals too (#657), with exit 2 and a reason that names python -I -X utf8 and why, -I ignoring PYTHONUTF8 and -X utf8 turning UTF-8 mode on, and passes a script file and a plain command -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
     if (-not $ok) { $failures++ }
     # A tool call it cannot read: exit 1 and a line on stderr, not a refusal.
     $n++
@@ -231,16 +233,18 @@ if ($SelfTest) {
         $env:CLAUDE_PROJECT_DIR = Split-Path $PSScriptRoot -Parent
         $hereText = $call | & $sh -c $form.Replace('/vendor/grado-factorio-tools/scripts/', '/scripts/') 2>&1 | Out-String
         $hereCode = $LASTEXITCODE
+        $upperText = $call.Replace('python -', 'PYTHON -') | & $sh -c $form.Replace('/vendor/grado-factorio-tools/scripts/', '/scripts/') 2>&1 | Out-String
+        $upperCode = $LASTEXITCODE
     }
     finally { Remove-Item -LiteralPath $empty -Recurse -Force; $env:CLAUDE_PROJECT_DIR = $kept }
     $ok = try {
         $told = $absentText | ConvertFrom-Json
         $form -and $absentCode -eq 0 -and $told.hookSpecificOutput.hookEventName -ceq 'PreToolUse' -and
             $told.hookSpecificOutput.additionalContext -match "vendor/grado-factorio-tools/scripts/$names was not found" -and
-            $told.systemMessage -ceq $told.hookSpecificOutput.additionalContext -and $hereCode -eq 2
+            $told.systemMessage -ceq $told.hookSpecificOutput.additionalContext -and $hereCode -eq 2 -and $upperCode -eq 2 -and $upperText -match 'Refused'
     } catch { $false }
-    if (-not $ok) { Write-Host "    absent: $absentCode $absentText"; Write-Host "    here: $hereCode $hereText" }
-    Write-Host ("self-test {0}/{1}: the first example's form refuses where the script is, and where it is not exits 0 and prints JSON naming the missing path to the agent -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
+    if (-not $ok) { Write-Host "    absent: $absentCode $absentText"; Write-Host "    here: $hereCode $hereText"; Write-Host "    in capitals: $upperCode $upperText" }
+    Write-Host ("self-test {0}/{1}: the first example's form refuses where the script is, PYTHON in capitals too (#657), and where it is not exits 0 and prints JSON naming the missing path to the agent -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
     if (-not $ok) { $failures++ }
     Write-Host ''
     if ($failures) { Write-Host "FAILED - self-test: $failures of $total case(s) did not hold."; exit 1 }

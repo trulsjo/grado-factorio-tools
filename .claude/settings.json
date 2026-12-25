@@ -18,11 +18,11 @@
           },
           {
             "type": "command",
-            "command": "i=$(cat); case $i in *py*'<<'*) printf '%s' \"$i\" | pwsh -NoProfile -File \"$CLAUDE_PROJECT_DIR/scripts/refuse-python-heredoc.ps1\";; esac"
+            "command": "i=$(cat); case $i in *[Pp][Yy]*'<<'*) printf '%s' \"$i\" | pwsh -NoProfile -File \"$CLAUDE_PROJECT_DIR/scripts/refuse-python-heredoc.ps1\";; esac"
           },
           {
             "type": "command",
-            "command": "i=$(cat); case $i in *gh*pr*|*gh*issue*) printf '%s' \"$i\" | pwsh -NoProfile -File \"$CLAUDE_PROJECT_DIR/scripts/refuse-pr-body.ps1\" -CiteSiblings -RequireSummaryVisual -CheckRuns -CheckClosing -RequireRevertList -CheckMarkdown -MaxLineLength 100;; esac"
+            "command": "i=$(cat); case $i in *[Gg][Hh]*pr*|*[Gg][Hh]*issue*) printf '%s' \"$i\" | pwsh -NoProfile -File \"$CLAUDE_PROJECT_DIR/scripts/refuse-pr-body.ps1\" -CiteSiblings -RequireSummaryVisual -CheckRuns -CheckClosing -RequireRevertList -CheckMarkdown -MaxLineLength 100;; esac"
           },
           {
             "type": "command",
@@ -30,7 +30,7 @@
           },
           {
             "type": "command",
-            "command": "i=$(cat); case $i in *npm*|*npx*|*pip*|*gem*|*cargo*|*winget*|*choco*|*scoop*|*release*download*|*.exe*|*.msi*|*.zip*|*.tar.gz*|*.tgz*) printf '%s' \"$i\" | pwsh -NoProfile -File \"$CLAUDE_PROJECT_DIR/scripts/ask-before-download.ps1\";; esac"
+            "command": "i=$(cat); case $i in *[Nn][Pp][Mm]*|*[Nn][Pp][Xx]*|*[Pp][Ii][Pp]*|*[Gg][Ee][Mm]*|*[Cc][Aa][Rr][Gg][Oo]*|*[Ww][Ii][Nn][Gg][Ee][Tt]*|*[Cc][Hh][Oo][Cc][Oo]*|*[Ss][Cc][Oo][Oo][Pp]*|*release*download*|*.[Ee][Xx][Ee]*|*.[Mm][Ss][Ii]*|*.[Zz][Ii][Pp]*|*.[Tt][Aa][Rr].[Gg][Zz]*|*.[Tt][Gg][Zz]*) printf '%s' \"$i\" | pwsh -NoProfile -File \"$CLAUDE_PROJECT_DIR/scripts/ask-before-download.ps1\";; esac"
           },
           {
             "type": "command",

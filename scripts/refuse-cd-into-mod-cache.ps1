@@ -15,12 +15,14 @@
     7): a session reads its hooks from the consumer's own tracked settings. In
     .claude/settings.json, a PreToolUse hook on the two shell tools, matcher `Bash|PowerShell`,
     whose command is the first example below, the wired command (ADR 0004). A consumer that names
-    other caches gives them after -CacheName on its own line, and in the `case`.
+    other caches gives them after -CacheName on its own line, and in the `case` with each letter in
+    both cases, as the example has it.
 
     The session hands the hook the tool call as JSON on stdin: this reads `tool_input.command` and
-    `cwd`. The `case` starts this script only when that JSON holds the cache's name, because
-    starting PowerShell took a second on the machine it was written on (2026-10-06) and the hook
-    runs before every shell command.
+    `cwd`. The `case` starts this script only when that JSON holds the cache's name, in
+    either case since Windows opens the folder by both (#657), because starting PowerShell took a
+    second on the machine it was written on (2026-10-06) and the hook runs before every shell
+    command.
 
     WHERE THE SCRIPT IS NOT THERE (grado-factorio-tools#115), as in a clone whose submodule was
     never fetched, the wired command lets the shell command run and prints JSON that tells the agent
@@ -62,8 +64,7 @@
 
     WHAT IT CANNOT SEE. A script or program that changes directory itself. A target that reaches the
     cache through a variable, a wildcard, a link or a junction whose text does not say so. `git -C`,
-    and a tool's own working-directory option. The cache spelt in another case than the wiring's
-    `case` names it, which Windows opens and the wiring does not start this script for. Off Windows,
+    and a tool's own working-directory option. Off Windows,
     a target written with a backslash, which pwsh takes as a separator there and this does not
     (ruled for grado-factorio-tools#113); and /c/... or /mnt/c/... is read there as the path it
     says, not as a drive. Anything under WSL, where it has not been run. It reads the command as
@@ -83,8 +84,8 @@
 .PARAMETER CacheName
     The cache directories' names under the root, comma-separated, each guarded alike (#323 ruling
     7). Defaults to .mod-cache, which is where fetch-mods.ps1 puts one. A consumer with other names
-    gives them here and in the wiring's `case`. The refusal names the cache the command would stand
-    in.
+    gives them here and in the wiring's `case`, each letter in both cases. The refusal names the
+    cache the command would stand in.
 
 .PARAMETER SelfTest
     Prove it refuses what it should and lets the rest through, that a wired command reaches it, and
@@ -116,7 +117,7 @@
     other caches names each there and in the `case`. Where the script is not there, it names the
     missing path to the agent and lets the command run.
 
-        i=$(cat); case $i in *mod-cache*) h="$CLAUDE_PROJECT_DIR/vendor/grado-factorio-tools/scripts/refuse-cd-into-mod-cache.ps1"; if [ -f "$h" ]; then printf '%s' "$i" | pwsh -NoProfile -File "$h" -Root "$CLAUDE_PROJECT_DIR" -CacheName .mod-cache; else m='refuse-cd-into-mod-cache: vendor/grado-factorio-tools/scripts/refuse-cd-into-mod-cache.ps1 was not found, so this command was NOT checked by the mod-cache hook. git submodule update --init fetches the script.'; printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}' "$m" "$m"; fi;; esac
+        i=$(cat); case $i in *[Mm][Oo][Dd]-[Cc][Aa][Cc][Hh][Ee]*) h="$CLAUDE_PROJECT_DIR/vendor/grado-factorio-tools/scripts/refuse-cd-into-mod-cache.ps1"; if [ -f "$h" ]; then printf '%s' "$i" | pwsh -NoProfile -File "$h" -Root "$CLAUDE_PROJECT_DIR" -CacheName .mod-cache; else m='refuse-cd-into-mod-cache: vendor/grado-factorio-tools/scripts/refuse-cd-into-mod-cache.ps1 was not found, so this command was NOT checked by the mod-cache hook. git submodule update --init fetches the script.'; printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}' "$m" "$m"; fi;; esac
 
 .EXAMPLE
     To check it, from a repository root. The first is refused with exit 2, the second passes
@@ -434,17 +435,24 @@ if ($SelfTest) {
     $sh = (Get-Command sh -ErrorAction SilentlyContinue)?.Source ?? (Join-Path (git --exec-path) "../../../usr/bin/sh.exe")
     $env:PATH = "$(Split-Path $sh)$([IO.Path]::PathSeparator)$env:PATH"
     $through = {
-        param($command)
-        $text = (@{ cwd = $project; tool_input = @{ command = $command } } | ConvertTo-Json -Compress) | & $sh -c $wired 2>&1 | Out-String
+        param($command, $line = $wired, $at = $project)
+        $text = (@{ cwd = $at; tool_input = @{ command = $command } } | ConvertTo-Json -Compress) | & $sh -c $line 2>&1 | Out-String
         @{ Code = $LASTEXITCODE; Text = $text }
     }
     $refused = & $through 'cd .mod-cache/Grado_ABC && ls'
     $byPath = & $through 'ls .mod-cache/Grado_ABC'
     $plain = & $through 'git status'
-    $ok = $refused.Code -eq 2 -and $refused.Text -match 'Refused' -and $refused.Text -match 'repository root' -and
+    # In capitals, which Windows opens the cache by too, through that command and, for a -Settings
+    # that wires its own, through the first example's as well (#657).
+    $upper = & $through 'cd .MOD-CACHE/a'
+    $env:CLAUDE_PROJECT_DIR = $tools = Split-Path $PSScriptRoot -Parent
+    $upperForm = & $through 'cd .MOD-CACHE/a' $form.Replace('/vendor/grado-factorio-tools/scripts/', '/scripts/') $tools
+    $env:CLAUDE_PROJECT_DIR = $project
+    $inCapitals = -not @($upper, $upperForm | Where-Object { $_.Code -ne 2 -or $_.Text -notmatch 'Refused' })
+    $ok = $inCapitals -and $refused.Code -eq 2 -and $refused.Text -match 'Refused' -and $refused.Text -match 'repository root' -and
         $byPath.Code -eq 0 -and -not $byPath.Text.Trim() -and $plain.Code -eq 0 -and -not $plain.Text.Trim()
-    Write-Host ("self-test {0}/{1}: the wired hook refuses a cd into the cache with exit 2 and a reason, and passes a read by path and a plain command -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
-    if (-not $ok) { $failures++; Write-Host "    refused: $($refused.Code) $($refused.Text)"; Write-Host "    read: $($byPath.Code) $($byPath.Text)"; Write-Host "    plain: $($plain.Code) $($plain.Text)" }
+    Write-Host ("self-test {0}/{1}: the wired hook refuses a cd into the cache with exit 2 and a reason, its name in capitals too, as the first example's does (#657), and passes a read by path and a plain command -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
+    if (-not $ok) { $failures++; Write-Host "    refused: $($refused.Code) $($refused.Text)"; Write-Host "    read: $($byPath.Code) $($byPath.Text)"; Write-Host "    plain: $($plain.Code) $($plain.Text)"; Write-Host "    in capitals: $($upper.Code) $($upper.Text)"; Write-Host "    the first example's, in capitals: $($upperForm.Code) $($upperForm.Text)" }
     # The same command for a project with no hook script, as a clone without the submodule is:
     # the command runs, and what is printed tells the agent it was not checked.
     $n++
