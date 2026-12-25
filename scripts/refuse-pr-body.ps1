@@ -38,7 +38,7 @@
     refused as closing it with its own pull request. A `gh pr create` hands neither: the pull
     request does not exist yet. The check runs in `cwd`, since it asks git about the commits a body
     cites, and gh which pull request a branch has. The `case` keeps PowerShell from starting before
-    every shell command: whatever is refused holds `gh` and `pr`, or `gh` and `issue`.
+    every shell command: whatever is refused holds `gh`, in either case, and `pr` or `issue`.
 
     WHAT IT REFUSES, for each `gh pr create` and `gh pr edit` in the command (Truls's rulings on
     #259, 2026-10-26):
@@ -113,7 +113,7 @@
     IT IS WIRED says. It passes the check no argument, its defaults; a consumer adds after the
     script's path the ones its gate uses, as -CiteSiblings -RequireSummaryVisual.
 
-        i=$(cat); case $i in *gh*pr*|*gh*issue*) h="$CLAUDE_PROJECT_DIR/vendor/grado-factorio-tools/scripts/refuse-pr-body.ps1"; if [ -f "$h" ]; then printf '%s' "$i" | pwsh -NoProfile -File "$h"; else m='refuse-pr-body: vendor/grado-factorio-tools/scripts/refuse-pr-body.ps1 was not found, so this command was NOT checked by the pull request body hook. git submodule update --init fetches the script.'; printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}' "$m" "$m"; fi;; esac
+        i=$(cat); case $i in *[Gg][Hh]*pr*|*[Gg][Hh]*issue*) h="$CLAUDE_PROJECT_DIR/vendor/grado-factorio-tools/scripts/refuse-pr-body.ps1"; if [ -f "$h" ]; then printf '%s' "$i" | pwsh -NoProfile -File "$h"; else m='refuse-pr-body: vendor/grado-factorio-tools/scripts/refuse-pr-body.ps1 was not found, so this command was NOT checked by the pull request body hook. git submodule update --init fetches the script.'; printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}' "$m" "$m"; fi;; esac
 
 .EXAMPLE
     To check it. The first is refused with exit 2, the second passes with exit 0:
@@ -466,14 +466,24 @@ if ($SelfTest) {
         $open = & $through "gh pr create --title t --body-file `"$openBody`""
         $edit = & $through 'gh pr edit 1 --title t'
         $other = & $through 'git status'
-        $ok = $refused.Code -eq 2 -and $refused.Text -match 'Refused' -and $refused.Text -match '--body-file' -and
+        # In capitals, which Windows finds gh.exe by too (#657).
+        # From the temporary folder too, so that no path in the input holds the name.
+        Push-Location -LiteralPath $tmp
+        try {
+            $upper = & $through 'GH pr create --body text' '.'
+            $upperExe = & $through 'GH.EXE pr edit 5 --body text' '.'
+            $upperIssue = & $through 'GH issue create --title t --body-file linked.md' '.'
+        }
+        finally { Pop-Location }
+        $inCapitals = -not @($upper, $upperExe, $upperIssue | Where-Object { $_.Code -ne 2 -or $_.Text -notmatch 'Refused' })
+        $ok = $inCapitals -and $refused.Code -eq 2 -and $refused.Text -match 'Refused' -and $refused.Text -match '--body-file' -and
             $issue.Code -eq 2 -and $issue.Text -match 'Refused: gh issue create''s body' -and
             $open.Code -eq 2 -and $open.Text -match 'a code span opened with' -and
             $edit.Code -eq 0 -and -not $edit.Text.Trim() -and $other.Code -eq 0 -and -not $other.Text.Trim()
-        if (-not $ok) { foreach ($r in $refused, $issue, $open, $edit, $other) { Write-Host "    $($r.Code) $($r.Text)" } }
+        if (-not $ok) { foreach ($r in $refused, $issue, $open, $edit, $other, $upper, $upperExe, $upperIssue) { Write-Host "    $($r.Code) $($r.Text)" } }
     }
     Remove-Item -LiteralPath $tmp -Recurse -Force
-    Write-Host ("self-test {0}/{1}: the wired hook refuses an inline body, an issue's body file the check fails, and a pull request's with an open code span, with exit 2 and a reason, and passes an edit of the title and a plain command -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
+    Write-Host ("self-test {0}/{1}: the wired hook refuses an inline body, an issue's body file the check fails, and a pull request's with an open code span, with exit 2 and a reason, the first two and an edit's body with GH in capitals too (#657), and passes an edit of the title and a plain command -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
     if (-not $ok) { $failures++ }
     # A tool call it cannot read: exit 1 and a line on stderr, not a refusal.
     $n++
@@ -523,16 +533,18 @@ if ($SelfTest) {
         $env:CLAUDE_PROJECT_DIR = Split-Path $PSScriptRoot -Parent
         $hereText = $call | & $sh -c $form.Replace('/vendor/grado-factorio-tools/scripts/', '/scripts/') 2>&1 | Out-String
         $hereCode = $LASTEXITCODE
+        $upperText = $call.Replace('gh pr', 'GH pr') | & $sh -c $form.Replace('/vendor/grado-factorio-tools/scripts/', '/scripts/') 2>&1 | Out-String
+        $upperCode = $LASTEXITCODE
     }
     finally { Remove-Item -LiteralPath $empty -Recurse -Force; $env:CLAUDE_PROJECT_DIR = $kept }
     $ok = try {
         $told = $absentText | ConvertFrom-Json
         $form -and $absentCode -eq 0 -and $told.hookSpecificOutput.hookEventName -ceq 'PreToolUse' -and
             $told.hookSpecificOutput.additionalContext -match "vendor/grado-factorio-tools/scripts/$names was not found" -and
-            $told.systemMessage -ceq $told.hookSpecificOutput.additionalContext -and $hereCode -eq 2
+            $told.systemMessage -ceq $told.hookSpecificOutput.additionalContext -and $hereCode -eq 2 -and $upperCode -eq 2 -and $upperText -match 'Refused'
     } catch { $false }
-    if (-not $ok) { Write-Host "    absent: $absentCode $absentText"; Write-Host "    here: $hereCode $hereText" }
-    Write-Host ("self-test {0}/{1}: the first example's form refuses where the script is, and where it is not exits 0 and prints JSON naming the missing path to the agent -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
+    if (-not $ok) { Write-Host "    absent: $absentCode $absentText"; Write-Host "    here: $hereCode $hereText"; Write-Host "    in capitals: $upperCode $upperText" }
+    Write-Host ("self-test {0}/{1}: the first example's form refuses where the script is, GH in capitals too (#657), and where it is not exits 0 and prints JSON naming the missing path to the agent -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
     if (-not $ok) { $failures++ }
     Write-Host ''
     if ($failures) { Write-Host "FAILED - self-test: $failures of $total case(s) did not hold."; exit 1 }
