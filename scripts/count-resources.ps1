@@ -25,6 +25,11 @@
     before and after fails the run, and the counts are still copied; so does a --benchmark that
     exits non-zero after grado-count wrote them.
 
+    WHAT STOPS THE FINGERPRINT. A folder it cannot read, in a mod directory or below. On Windows, a
+    link whose folder is gone, where -Mods names it or it lies directly in a directory -Mods names.
+    The script then ends with PowerShell's error and no FAILED line: before the game runs or, where
+    this came about while the game ran, after the counts are copied and with no fingerprint file.
+
     WHAT IT CANNOT SEE. A change to a mod directory that keeps its file count and its bytes, or a
     change to a zip. A change behind a link, unless the link is a directory -Mods names or lies
     directly in one. A mod path with a comma in it: -Mods is split on commas. Which mods a set
