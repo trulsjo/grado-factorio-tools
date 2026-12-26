@@ -111,13 +111,29 @@ cache, and load the cache.
 `fetch-mods.ps1` reads no pins of its own: `-PinFile` is the consumer's manifest, and its header
 shows the format. A mod with a Git entry is cloned at its tag; any other is downloaded from the
 portal with the credentials Factorio keeps in `player-data.json`, so sign in to the game once.
-`-Force` fetches again a version the cache already holds. `-PreferPortal` takes the portal even
-for a mod with a Git entry, to exercise the credential path. `-PlayerDataPath` names another
-`player-data.json`, which a run off Windows must, having no default, and `-PortalBaseUrl` another
-portal address; `-SelfTest` points both at its own.
+`-PreferPortal` takes the portal even for a mod with a Git entry, to exercise the credential path.
+`-PlayerDataPath` names another `player-data.json`, which a run off Windows must, having no default,
+and `-PortalBaseUrl` another portal address; `-SelfTest` points both at its own.
+
+Each mod version is kept once, in a store every project on the machine shares, and
+`.mod-cache/<set>/` is filled with links into it, so a second project that pins the same version
+downloads nothing. The store is `%LOCALAPPDATA%\grado-factorio-tools\mod-store` on Windows and
+`~/.local/share/grado-factorio-tools/mod-store` elsewhere, or where `-StoreDirectory` says. One copy
+is a name, a version and a source: the portal, or one Git URL and tag.
+
+- An explicit `-CacheDirectory` gets real copies, made from the store's, unless `-Link` asks for
+  links: it may be a player's own mods folder, where the game could change the store.
+- `-Force` fetches again a version the store already holds, and every project sees the new copy. It
+  replaces the old one only once the new one is whole, and fails, leaving the old one, where that is
+  in use.
+- A fetch deletes the zip it downloaded, and no other: an old `.zips` folder in a set stays.
+- A copy in the store that someone edited is not noticed. `-Force` fetches it again.
+- Nothing here removes a version no set links to any more.
 
 `load-harness.ps1` takes mod directories, zips, or directories of them, and never touches the
-player's mods, saves or `player-data.json`. `-With space-age` enables bundled mods. A consumer with
+player's mods, saves or `player-data.json`. A link in such a directory whose folder is gone stops
+it, named, and fetching the set again repairs the link; the scripts below that read a directory of
+mods through the same library stop too. `-With space-age` enables bundled mods. A consumer with
 checks of its own passes `-Check <script>`, or dot-sources `load-harness-lib.ps1` to dump the data
 stage and load again under other mod lists. `-FactorioExe` names the game; without it, the game is
 `$env:FACTORIO_EXE`, then a Steam path on the machine the harness was written on, so on any other
@@ -1098,6 +1114,7 @@ prototype name is that mod's business. If a script needs to know `rf-`, it stays
 scripts/     PowerShell entry points, one job each, and the libraries they
              dot-source: load-harness-lib.ps1, dump-lib.ps1, game-mods.ps1,
              mod-info.ps1, which reads a mod's info.json for four of them,
+             mod-store-lib.ps1, where the shared mod store is by default,
              markdown-lib.ps1, the reading markdown-check.ps1 and markdown-rewrap.ps1 share,
              and what pr-body-check.ps1 reads a body's Markdown by,
              comment-line-lib.ps1, the comment-line rule check.ps1 and
