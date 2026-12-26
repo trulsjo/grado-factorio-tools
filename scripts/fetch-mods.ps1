@@ -129,7 +129,8 @@
     copy already there at the pinned version is taken as it is, whatever its source; a link is
     replaced with a real copy.
 
-    Neither may be in the store, by its own path or through a link: the fetch refuses that.
+    Neither may be in the store, by its own path or through a link: the fetch refuses that. It
+    follows links and no more, so one named by a Windows 8.3 short name, as `A-LONG~1`, is not seen.
 
     PER SET, AND NOT BY PREFERENCE. One shared directory accumulates every set ever fetched, and a
     load junctions everything it finds -- so fetching seablock after krastorio2 there produced a
@@ -700,7 +701,8 @@ function Add-SetRecord {
 }
 
 function Get-RealPath {
-    <#  The full path $Path with each link on the way followed, whether or not it is there.  #>
+    <#  The full path $Path with each link on the way followed, whether or not it is there. A
+        Windows 8.3 short name in it stays as it is.  #>
     param([Parameter(Mandatory)] [string] $Path)
 
     # Not Split-Path, which fails on the root off Windows.
