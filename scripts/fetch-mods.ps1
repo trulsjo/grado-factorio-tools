@@ -31,6 +31,11 @@
     such property, which is why it does have one: every release carries a `sha1` and it is checked
     before the zip is unpacked.
 
+    GIT'S REPOSITORY VARIABLES (#655). A fetch from Git makes a repository of its own, whatever
+    GIT_DIR or another of them says: git-environment-lib.ps1 clears them for it and puts them back.
+    A setting handed on in the environment, as `git -c` does, is left for it to read: it can say how
+    to reach the pin's URL.
+
     ONE COPY OF EACH MOD VERSION, IN A STORE EVERY PROJECT SHARES (grado-factorio-tools#648). A
     fetch puts each mod in the store, -StoreDirectory, once, and fills the set's folder with links
     to it: junctions on Windows, symbolic links elsewhere. A second set or project that pins the
@@ -209,6 +214,10 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 . (Join-Path $PSScriptRoot 'mod-store-lib.ps1')
+. (Join-Path $PSScriptRoot 'git-environment-lib.ps1')
+
+# What git 2.56.1 reads and does not list: another repository's branches, and a tree for attributes.
+$GIT_NOT_LISTED = 'GIT_REFERENCE_BACKEND', 'GIT_ATTR_SOURCE'
 
 # Off Windows there is no %APPDATA%, and Join-Path fails on it before -SelfTest can start
 # (grado-factorio-tools#117). The path is then the caller's to give.
@@ -483,6 +492,7 @@ function Save-GitMod {
     $env:GIT_TERMINAL_PROMPT = '0'
     # The system's attributes file can change line endings, as the user's can below.
     $env:GIT_ATTR_NOSYSTEM = '1'
+    $cleared = Clear-GitEnvironment -Keep 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT' -Also $GIT_NOT_LISTED
     try {
         # git writes ordinary progress to stderr, and with $ErrorActionPreference = 'Stop' that
         # alone would throw before the exit code is ever read. Gather the streams under Continue
@@ -492,13 +502,9 @@ function Save-GitMod {
         # attributes files only the mod's own is read.
         $settings = '-c', 'core.autocrlf=false', '-c', 'core.eol=lf', '-c', 'core.longpaths=true', '-c', 'core.attributesFile='
         $ref = "refs/tags/$Tag"
-        # --git-dir, as a GIT_DIR in the environment outranks -C, and the tag would be written to
-        # the repository it names.
-        New-Item -ItemType Directory -Path $Target -Force | Out-Null
-        $here = '-C', $Target, '--git-dir=.git'
-        $steps = ($here + 'init', '--quiet'),
-            ($here + 'fetch', '--quiet', '--depth', '1', '--no-tags', '--', $Url, "${ref}:$ref"),
-            ($here + 'checkout', '--quiet', '--detach', $ref)
+        $steps = @('init', '--quiet', '--', $Target),
+            @('-C', $Target, 'fetch', '--quiet', '--depth', '1', '--no-tags', '--', $Url, "${ref}:$ref"),
+            @('-C', $Target, 'checkout', '--quiet', '--detach', $ref)
         foreach ($step in $steps) {
             $output = & {
                 $ErrorActionPreference = 'Continue'
@@ -509,7 +515,7 @@ function Save-GitMod {
             }
         }
     }
-    finally { $env:GIT_TERMINAL_PROMPT, $env:GIT_ATTR_NOSYSTEM = $previous }
+    finally { $env:GIT_TERMINAL_PROMPT, $env:GIT_ATTR_NOSYSTEM = $previous; Restore-GitEnvironment $cleared }
 }
 
 function Move-Folder {
@@ -1219,16 +1225,32 @@ function Test-ModStore {
             $none.Threw -match 'could not fetch the tag only-branch' -and $left -ceq 'nothing' -and -not (& $kept 'none') -and
                 -not $both.Threw -and (& $readIn 'branch') -ceq 'repo-a v1.0.0'
         }
-        'a fetch with GIT_DIR naming another repository gets the mod, and writes nothing there' = {
+        'a fetch with git''s variables naming another repository gets the mod, writes nothing there, and leaves them set' = {
             $pin = & $freshPin 'elsewhere'
-            $refs = { @(git -C $repoB for-each-ref) + @(git -C $repoB rev-parse HEAD) -join ' ' }
+            $refs = { @(git -C $repoB for-each-ref) + @(git -C $repoB rev-parse HEAD) + @(git -C $repoB status --short) -join ' ' }
             $before = & $refs
-            $callers = $env:GIT_DIR
-            $env:GIT_DIR = Join-Path $repoB '.git'
-            try { $r = & $fetch 'elsewhere' $pin } finally { $env:GIT_DIR = $callers }
+            $theirs = Join-Path $repoB '.git'
+            $names = @{ GIT_DIR = $theirs; GIT_WORK_TREE = $repoB; GIT_INDEX_FILE = Join-Path $theirs 'index'; GIT_ATTR_SOURCE = 'no-such-tree'
+                GIT_REFERENCE_BACKEND = "files://$($theirs.Replace('\', '/'))" }
+            foreach ($name in $names.Keys) { [Environment]::SetEnvironmentVariable($name, $names[$name]) }
+            try {
+                $r = & $fetch 'elsewhere' $pin
+                $lost = @($names.Keys | Where-Object { [Environment]::GetEnvironmentVariable($_) -cne $names[$_] })
+            }
+            finally { foreach ($name in $names.Keys) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue } }
+            if ($lost) { Write-Host "    not put back: $lost"; return $false }
             Write-Host "    reads $(& $readIn 'elsewhere')"
             $changed = git -C (& $modIn 'elsewhere') status --short
             -not $r.Threw -and -not $LASTEXITCODE -and -not $changed -and (& $readIn 'elsewhere') -ceq 'repo-a v1.0.0' -and $before -and (& $refs) -ceq $before
+        }
+        'a setting handed on in the environment is read by a fetch' = {
+            $pin = & $freshPin 'handed-on'
+            $pin.Git = 'https://example.invalid/mod'
+            $names = @{ GIT_CONFIG_COUNT = '1'; GIT_CONFIG_KEY_0 = "url.$repoA.insteadOf"; GIT_CONFIG_VALUE_0 = $pin.Git }
+            foreach ($name in $names.Keys) { [Environment]::SetEnvironmentVariable($name, $names[$name]) }
+            try { $r = & $fetch 'handed-on' $pin }
+            finally { foreach ($name in $names.Keys) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue } }
+            -not $r.Threw -and (& $readIn 'handed-on') -ceq 'repo-a v1.0.0'
         }
         'a copy from Git holds the bytes committed, whatever line endings the user''s git writes, and a long path' = {
             $repo = Join-Path $root 'repo-c'
