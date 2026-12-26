@@ -25,10 +25,11 @@
     Krastorio 2 set is in that category, which is why the credential path below can be exercised
     deliberately (-PreferPortal) rather than only by accident.
 
-    WHY A TAG IS A BETTER PIN THAN A VERSION STRING. `git clone --depth 1 --branch v2.0.19` names an
-    immutable object and git verifies its own integrity on the way in, so there is no sha1 step to
-    write and no "latest" to drift. The portal half has no such property, which is why it does have
-    one: every release carries a `sha1` and it is checked before the zip is unpacked.
+    WHY A TAG IS A BETTER PIN THAN A VERSION STRING. Fetching `refs/tags/v2.0.19` names an immutable
+    object and git verifies its own integrity on the way in, so there is no sha1 step to write and
+    no "latest" to drift. A branch of the tag's name is never read for it. The portal half has no
+    such property, which is why it does have one: every release carries a `sha1` and it is checked
+    before the zip is unpacked.
 
     ONE COPY OF EACH MOD VERSION, IN A STORE EVERY PROJECT SHARES (grado-factorio-tools#648). A
     fetch puts each mod in the store, -StoreDirectory, once, and fills the set's folder with links
@@ -463,8 +464,8 @@ function Save-PortalMod {
 }
 
 function Save-GitMod {
-    <#  Clone the pinned tag to $Target, shallow. No credential, no hash step -- git verifies its
-        own objects.  #>
+    <#  Check the pinned tag out to $Target, shallow. No credential, no hash step: git verifies its
+        own objects. Not by `git clone --branch`, which takes a branch before a tag.  #>
     param(
         [Parameter(Mandatory)] [string] $Name,
         [Parameter(Mandatory)] [string] $Url,
@@ -481,12 +482,18 @@ function Save-GitMod {
         # git writes ordinary progress to stderr, and with $ErrorActionPreference = 'Stop' that
         # alone would throw before the exit code is ever read. Gather the streams under Continue
         # and judge the command by its exit code, which is the only thing that means failure.
-        $output = & {
-            $ErrorActionPreference = 'Continue'
-            & git clone --quiet --depth 1 --branch $Tag -- $Url $Target 2>&1
-        }
-        if ($LASTEXITCODE -ne 0) {
-            throw "$Name`: git clone of $Tag from $Url failed -- $(($output | ForEach-Object { $_.ToString() }) -join ' ')"
+        $ref = "refs/tags/$Tag"
+        $steps = @('init', '--quiet', '--', $Target),
+            @('-C', $Target, 'fetch', '--quiet', '--depth', '1', '--no-tags', '--', $Url, "${ref}:$ref"),
+            @('-C', $Target, 'checkout', '--quiet', '--detach', $ref)
+        foreach ($step in $steps) {
+            $output = & {
+                $ErrorActionPreference = 'Continue'
+                & git @step 2>&1
+            }
+            if ($LASTEXITCODE -ne 0) {
+                throw "$Name`: git could not fetch the tag $Tag from $Url -- $(($output | ForEach-Object { $_.ToString() }) -join ' ')"
+            }
         }
     }
     finally { $env:GIT_TERMINAL_PROMPT = $previous }
@@ -546,8 +553,8 @@ function Get-StoreCopy {
     $record = [ordered]@{ Name = $Mod.Name; Version = $Mod.Version; Source = 'portal'; Url = $BaseUrl; Tag = '' }
     if ($Mod['Git'] -and -not $PreferPortal) {
         $record.Source = 'git'
-        # A folder is written in full: `../mod` in two projects' pins is two repositories.
-        $record.Url = if (Test-Path -LiteralPath $Mod.Git -PathType Container) { (Resolve-Path -LiteralPath $Mod.Git).ProviderPath } else { $Mod.Git }
+        # A path is written in full: `../mod` in two projects' pins is two repositories.
+        $record.Url = if (Test-Path -LiteralPath $Mod.Git) { (Resolve-Path -LiteralPath $Mod.Git).ProviderPath } else { $Mod.Git }
         $record.Tag = if ($Mod.ContainsKey('Tag')) { $Mod.Tag } else { 'v' + $Mod.Version }
     }
     # The id is of the whole record, so it also keeps apart two names that differ in case alone,
@@ -1135,6 +1142,16 @@ function Test-ModStore {
             $r.Threw -match 'rename refused' -and $stood -and (& $linkIn 'git-2') -ceq $stood -and (& $readIn 'git-2') -ceq 'repo-a v1.0.0' -and
                 $seen.Count -gt 0 -and -not ($seen -ne 0) -and
                 -not @(Get-ChildItem -LiteralPath (Join-Path $root 'git-2') -Force -Filter '.staging-*')
+        }
+        'a branch is not taken for a tag of its name, whether or not that tag is there' = {
+            git -C $repoA branch only-branch v1.0.0
+            git -C $repoA branch both v2.0.0
+            $none = & $fetch 'branch' @{ Name = $ModName; Version = '1.0.0'; Git = $repoA; Tag = 'only-branch' }
+            $left = & $readIn 'branch'
+            $both = & $fetch 'branch' (& $freshPin 'both')
+            Write-Host "    read: $left, then $(& $readIn 'branch')"
+            $none.Threw -match 'could not fetch the tag only-branch' -and $left -ceq 'nothing' -and -not (& $kept 'none') -and
+                -not $both.Threw -and (& $readIn 'branch') -ceq 'repo-a v1.0.0'
         }
     }
     # These start a portal of their own: one whose downloads fail, and two that count two at once.
