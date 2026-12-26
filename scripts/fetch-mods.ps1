@@ -1712,7 +1712,7 @@ function Invoke-SelfTest {
                 -ClaimedSha1 $trueSha1 -ZipPath $zip -FailDownload
             # Only now, as the wait for the portal leaves errors of its own.
             $Error.Clear()
-            for ($i = 0; $i -lt $before; $i++) { try { throw 'an earlier error' } catch { } }
+            for ($i = 1; $i -le $before; $i++) { try { throw "earlier error $i" } catch { } }
             $thrown = ''
             try {
                 Save-PortalMod -Mod @{ Name = $modName; Version = '1.0.0' } `
@@ -1724,6 +1724,9 @@ function Invoke-SelfTest {
 
             $sawToken = (Get-Content -LiteralPath $log4 -Raw -ErrorAction SilentlyContinue) -match [regex]::Escape($sentinel)
             $errorDump = ($Error | Format-List * -Force | Out-String)
+            # Newest first. The one record a failed request adds pushes out the oldest, number 1.
+            $stayed = @($Error | ForEach-Object { "$_" } | Where-Object { $_ -like 'earlier error *' }) -join ','
+            $expected = @(for ($i = $before; $i -gt 1; $i--) { "earlier error $i" }) -join ','
             if (-not $sawToken) {
                 Write-Host '  FAILED: the token never reached the download request, so this proves nothing.'
                 $failures++
@@ -1739,8 +1742,8 @@ function Invoke-SelfTest {
                 Write-Host '          URI even when the message is clean, so scrubbing the message is not enough.'
                 $failures++
             }
-            elseif ($before -and $errorDump -notmatch 'an earlier error') {
-                Write-Host '  FAILED: the errors that were in $Error before the download are gone.'; $failures++
+            elseif ($stayed -cne $expected) {
+                Write-Host '  FAILED: the errors that were in $Error before the download are not all there still.'; $failures++
             }
             else {
                 Write-Host "  ok: the portal saw the token, the throw is clean, and `$Error, holding $before before, holds no copy"
