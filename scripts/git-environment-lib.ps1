@@ -12,8 +12,8 @@
     that write changed the other repository. Git sets them itself for the hooks it runs in a linked
     worktree and in a submodule, so a script a hook starts can be handed them.
 
-    Clear-GitEnvironment [-Keep <names>] removes from this process each variable that
-    `git rev-parse --local-env-vars` lists: the installed git's own list, so one that a later git
+    Clear-GitEnvironment [-Keep <names>] [-Also <names>] removes from this process each variable
+    that `git rev-parse --local-env-vars` lists: the installed git's own list, so one a later git
     adds is cleared too. It returns the ones it removed, by name, with their values. A process
     started after it is not handed them either.
 
@@ -23,15 +23,20 @@
     `git -c <setting>` hands the setting on in GIT_CONFIG_PARAMETERS, so a check that reads a
     setting would miss it. #662 lists the scripts that keep one.
 
+    -Also names those to clear besides, which git reads and does not list, as below. The caller
+    names them, as a later git may list them, or read others.
+
     Restore-GitEnvironment <what Clear returned> puts them back. An environment variable belongs to
     the whole process, so a script run inside a pwsh session, and not by `pwsh -File`, would leave
     the caller's git reading another repository than before. In a finally, it runs on `exit` too.
 
     WHAT FAILS. Clear-GitEnvironment throws where git gives no list, and has removed nothing then.
 
-    WHAT IT CANNOT SEE. A variable git reads but does not list is left. GIT_REFERENCE_BACKEND is one
-    (git 2.56.1): it makes git read another repository's branches. GIT_CONFIG_GLOBAL, GIT_TRACE and
-    GIT_CEILING_DIRECTORIES name none. What a kept variable names.
+    WHAT IT CANNOT SEE. A variable git reads but does not list is left, unless -Also names it. Two
+    are such (git 2.56.1): GIT_REFERENCE_BACKEND makes git read and write another repository's
+    branches, and GIT_ATTR_SOURCE names a tree to read .gitattributes from, and fails a command in a
+    repository without it. GIT_CONFIG_GLOBAL, GIT_TRACE and GIT_CEILING_DIRECTORIES name no
+    repository. What a kept variable names.
 
     WHAT ELSE GOES. The list holds GIT_CONFIG_COUNT and GIT_CONFIG_PARAMETERS, so a setting handed
     on in the environment, as a user.email or a safe.directory, is not read either.
@@ -40,11 +45,11 @@
 #>
 
 function Clear-GitEnvironment {
-    param([string[]] $Keep = @())
+    param([string[]] $Keep = @(), [string[]] $Also = @())
     $names = @(git rev-parse --local-env-vars)
     if ($LASTEXITCODE -or -not $names) { throw 'git did not list the variables that name its repository, so none was cleared.' }
     $cleared = [ordered] @{}
-    foreach ($name in $names) {
+    foreach ($name in $names + $Also) {
         if ($name -cin $Keep) { continue }
         $value = [Environment]::GetEnvironmentVariable($name)
         if ($null -eq $value) { continue }
@@ -87,6 +92,15 @@ if ($MyInvocation.InvocationName -ne '.' -and $args -contains '-SelfTest') {
             Write-Host "    still set: '$(& $still)'"
             (& $still) -ceq (@($listed | Where-Object { $_ -in 'GIT_INDEX_FILE', 'GIT_CONFIG_COUNT' }) -join ' ') -and $env:GIT_INDEX_FILE -ceq 'value of GIT_INDEX_FILE' -and
                 $env:GIT_CONFIG_COUNT -ceq 'value of GIT_CONFIG_COUNT' }
+        'a name -Also gives, which git does not list, is cleared with the listed ones and put back, and another is left' = {
+            & $set 'GIT_DIR'; $env:GIT_NOT_LISTED = 'mine'; $env:GIT_NOT_NAMED = 'mine too'
+            $cleared = Clear-GitEnvironment -Also 'GIT_NOT_LISTED', 'GIT_NOT_SET'
+            $between = "$(& $still)|$env:GIT_NOT_LISTED|$env:GIT_NOT_NAMED"
+            Restore-GitEnvironment $cleared
+            $after = "$(& $still)|$env:GIT_NOT_LISTED|$(Test-Path -LiteralPath Env:GIT_NOT_SET)"
+            & $unset 'GIT_NOT_LISTED', 'GIT_NOT_NAMED'
+            Write-Host "    between: '$between'; after: '$after'"
+            $between -ceq '||mine too' -and $after -ceq 'GIT_DIR|mine|False' }
         'what was cleared is put back with its value, one that was not set stays unset, and with none set there is nothing to put back' = {
             & $set 'GIT_DIR', 'GIT_PREFIX'
             $cleared = Clear-GitEnvironment
