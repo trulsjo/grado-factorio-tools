@@ -1422,6 +1422,18 @@ function Test-ModStore {
     return $failed
 }
 
+function Invoke-KeepingErrors {
+    <#  Run $Action, and leave $Error as it was before, whatever $Action did to it.  #>
+    param([Parameter(Mandatory)] [scriptblock] $Action)
+
+    $held = $Error.ToArray()
+    try { & $Action }
+    finally {
+        $Error.Clear()
+        $Error.AddRange($held)
+    }
+}
+
 function Invoke-SelfTest {
     <#  Prove what a passing fetch does not show.
 
@@ -1736,6 +1748,16 @@ function Invoke-SelfTest {
         }
 
         # -------------------------------------------------------------------------------------
+        # The checks clear $Error, and a session can run this self-test in itself.
+        Write-Host 'self-test: a session that runs this in itself keeps the errors it held.'
+        $Error.Clear()
+        foreach ($i in 1, 2) { try { throw "held $i" } catch { } }
+        Invoke-KeepingErrors { $Error.Clear(); try { throw 'made meanwhile' } catch { } }
+        $stayed = $Error -join ', '
+        if ($stayed -cne 'held 2, held 1') { Write-Host "  FAILED: `$Error holds '$stayed', not the two errors held before."; $failures++ }
+        else { Write-Host '  ok: the two errors held before are there, in order, and none made meanwhile' }
+
+        # -------------------------------------------------------------------------------------
         Write-Host 'self-test: the store.'
         $failures += Test-ModStore -ScriptPath $ScriptPath -Temp $temp -PinFile $fixture -ModName $modName `
             -Zip $zip -Sha1 $trueSha1 -PlayerDataPath $creds -Port $port -StopPortal $stopPortal
@@ -1758,7 +1780,7 @@ function Invoke-SelfTest {
 # Main
 # ---------------------------------------------------------------------------------------------
 
-if ($SelfTest) { Invoke-SelfTest -ScriptPath $PSCommandPath -UserPinFile $PinFile }
+if ($SelfTest) { Invoke-KeepingErrors { Invoke-SelfTest -ScriptPath $PSCommandPath -UserPinFile $PinFile } }
 
 if (-not $PinFile) { throw 'Give -PinFile: the manifest of pinned sets. Get-Help shows its format.' }
 $pins = Import-PinFile -Path $PinFile
