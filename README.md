@@ -1114,6 +1114,7 @@ prototype name is that mod's business. If a script needs to know `rf-`, it stays
 scripts/     PowerShell entry points, one job each, and the libraries they
              dot-source: load-harness-lib.ps1, dump-lib.ps1, game-mods.ps1,
              mod-info.ps1, which reads a mod's info.json for four of them,
+             mod-store-lib.ps1, where the shared mod store is by default,
              markdown-lib.ps1, the reading markdown-check.ps1 and markdown-rewrap.ps1 share,
              and what pr-body-check.ps1 reads a body's Markdown by,
              comment-line-lib.ps1, the comment-line rule check.ps1 and
