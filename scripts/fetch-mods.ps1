@@ -129,6 +129,8 @@
     copy already there at the pinned version is taken as it is, whatever its source; a link is
     replaced with a real copy.
 
+    Neither may be in the store, by its own path or through a link: the fetch refuses that.
+
     PER SET, AND NOT BY PREFERENCE. One shared directory accumulates every set ever fetched, and a
     load junctions everything it finds -- so fetching seablock after krastorio2 there produced a
     51-mod directory containing both, which is not a set anybody chose and which SeaBlockWanne
@@ -690,6 +692,19 @@ function Add-SetRecord {
     Set-Content -LiteralPath $file -Value $path -Encoding utf8
 }
 
+function Get-RealPath {
+    <#  The full path $Path with each link on the way followed, whether or not it is there.  #>
+    param([Parameter(Mandatory)] [string] $Path)
+
+    $parent = Split-Path $Path
+    if (-not $parent) { return $Path }
+    $at = Join-Path (Get-RealPath $parent) (Split-Path $Path -Leaf)
+    $item = Get-Item -LiteralPath $at -Force -ErrorAction SilentlyContinue
+    if (-not $item -or $item.LinkType -notin 'Junction', 'SymbolicLink') { return $at }
+    # What it leads to can itself stand below a link.
+    Get-RealPath $item.ResolveLinkTarget($true).FullName
+}
+
 function Test-SamePath {
     <#  Whether two full paths are spelled alike, as the system reads names: letter case tells two
         folders apart off Windows.  #>
@@ -728,6 +743,13 @@ function Invoke-Fetch {
         [switch] $PreferPortal,
         [switch] $Force
     )
+
+    # There a mod's place in the set can be the store's own copy, which would become a link.
+    $end = [IO.Path]::DirectorySeparatorChar
+    $comparison = $IsWindows ? [StringComparison]::OrdinalIgnoreCase : [StringComparison]::Ordinal
+    if ("$(Get-RealPath $CacheDirectory)$end".StartsWith("$(Get-RealPath $StoreDirectory)$end", $comparison)) {
+        throw "fetch-mods: the set's folder $CacheDirectory is in the store at $StoreDirectory. Give one outside it."
+    }
 
     New-Item -ItemType Directory -Path $CacheDirectory, $StoreDirectory -Force | Out-Null
     $results = @()
@@ -1220,6 +1242,17 @@ function Test-ModStore {
             $other = & $filled 'two-other' (& $linkIn 'git-tag')
             Write-Host "    read: $(& $readIn 'two-same'), $(& $readIn 'two-other')"
             -not $same.Threw -and (& $readIn 'two-same') -ceq 'repo-a v1.0.0' -and $other.Threw -and (& $readIn 'two-other') -ceq 'repo-a rel-1'
+        }
+        'a set folder in the store is refused, by its path and through a link, and one beside the store is not' = {
+            $copy = Split-Path (& $linkIn 'git-tag')
+            $before = & $listing $copy
+            New-Item -ItemType ($IsWindows ? 'Junction' : 'SymbolicLink') -Path (Join-Path $root 'into') -Target $store | Out-Null
+            $inside = "store/$(Split-Path $copy -Leaf)", "into/$(Split-Path $copy -Leaf)", 'store', 'into/new/set'
+            $refused = @(foreach ($set in $inside) { (& $fetch $set $gitPin).Threw -match 'is in the store at' })
+            $beside = & $fetch 'store-beside' $gitPin
+            Write-Host "    refused: $($refused -join ', ')"
+            $refused -notcontains $false -and (& $listing $copy) -ceq $before -and -not (Test-Path -LiteralPath (Join-Path $store 'new')) -and
+                -not $beside.Threw -and (& $readIn 'store-beside') -ceq 'repo-a v1.0.0'
         }
     }
     # These start a portal of their own: one whose downloads fail, and two that count two at once.
