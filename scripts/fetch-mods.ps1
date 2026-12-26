@@ -478,15 +478,18 @@ function Save-GitMod {
     Write-Host "  $Name`: cloning $Tag from $Url"
     # GIT_TERMINAL_PROMPT=0 so a moved tag or a private URL fails instead of blocking on a prompt
     # this script has no way to answer.
-    $previous = $env:GIT_TERMINAL_PROMPT
+    $previous = $env:GIT_TERMINAL_PROMPT, $env:GIT_ATTR_NOSYSTEM
     $env:GIT_TERMINAL_PROMPT = '0'
+    # The system's attributes file can change line endings, as the user's can below.
+    $env:GIT_ATTR_NOSYSTEM = '1'
     try {
         # git writes ordinary progress to stderr, and with $ErrorActionPreference = 'Stop' that
         # alone would throw before the exit code is ever read. Gather the streams under Continue
         # and judge the command by its exit code, which is the only thing that means failure.
         # The store's copy is every project's, so it holds what was committed, whatever line endings
-        # the user's git writes, and on Windows a path longer than git takes by default.
-        $settings = '-c', 'core.autocrlf=false', '-c', 'core.eol=lf', '-c', 'core.longpaths=true'
+        # the user's git writes, and on Windows a path longer than git takes by default. Of the
+        # attributes files only the mod's own is read.
+        $settings = '-c', 'core.autocrlf=false', '-c', 'core.eol=lf', '-c', 'core.longpaths=true', '-c', 'core.attributesFile='
         $ref = "refs/tags/$Tag"
         # --git-dir, as a GIT_DIR in the environment outranks -C, and the tag would be written to
         # the repository it names.
@@ -505,7 +508,7 @@ function Save-GitMod {
             }
         }
     }
-    finally { $env:GIT_TERMINAL_PROMPT = $previous }
+    finally { $env:GIT_TERMINAL_PROMPT, $env:GIT_ATTR_NOSYSTEM = $previous }
 }
 
 function Move-Folder {
@@ -1225,16 +1228,26 @@ function Test-ModStore {
             git -C $repo config core.safecrlf false
             & $commit $repo '1.0.0' 'v1.0.0'
             $config = Join-Path $root 'crlf.gitconfig'
-            Set-Content -LiteralPath $config -Value "[core]`n`tautocrlf = true`n`teol = crlf"
-            $was = $env:GIT_CONFIG_GLOBAL
+            $attributes = Join-Path $root 'crlf.gitattributes'
+            Set-Content -LiteralPath $attributes -Value 'plain.txt text eol=crlf'
+            Set-Content -LiteralPath $config -Value "[core]`n`tautocrlf = true`n`teol = crlf`n`tattributesFile = $($attributes.Replace('\', '/'))"
+            $was = $env:GIT_CONFIG_GLOBAL, $env:GIT_ATTR_NOSYSTEM
+            $program = (Get-Command git -CommandType Application)[0].Source
+            $seen = [System.Collections.Generic.List[string]]::new()
             try {
                 $env:GIT_CONFIG_GLOBAL = $config
-                $r = & $fetch 'bytes' @{ Name = $ModName; Version = '1.0.0'; Git = $repo }
+                $env:GIT_ATTR_NOSYSTEM = 'mine'
+                $r = & {
+                    # Whether the system's file is read shows in this variable alone.
+                    function git { $seen.Add($env:GIT_ATTR_NOSYSTEM); & $program @args }
+                    & $fetch 'bytes' @{ Name = $ModName; Version = '1.0.0'; Git = $repo }
+                }
+                $after = $env:GIT_ATTR_NOSYSTEM
             }
-            finally { $env:GIT_CONFIG_GLOBAL = $was }
+            finally { $env:GIT_CONFIG_GLOBAL, $env:GIT_ATTR_NOSYSTEM = $was }
             $sizes = @(foreach ($file in 'plain.txt', 'marked.lua', $long) { (Get-Item -LiteralPath (Join-Path (& $linkIn 'bytes') $file)).Length }) -join ','
-            Write-Host "    bytes, 4 committed in each: $sizes"
-            -not $r.Threw -and $sizes -ceq '4,4,4'
+            Write-Host "    bytes, 4 committed in each: $sizes; GIT_ATTR_NOSYSTEM for git: $($seen -join ','), then $after"
+            -not $r.Threw -and $sizes -ceq '4,4,4' -and $seen.Count -gt 0 -and -not ($seen -cne '1') -and $after -ceq 'mine'
         }
         'a link to the copy''s path in other letter case is right on Windows, and another folder elsewhere' = {
             $copy = Split-Path (& $linkIn 'git-tag')
