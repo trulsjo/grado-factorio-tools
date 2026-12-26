@@ -527,6 +527,8 @@ function Remove-WorkDirectory {
         Write-Warning "fetch-mods: the old copy could not be put back. It is whole at $old; move it to $Place."
         return
     }
+    # A link in it, the new one or the old, goes first, so that nothing is deleted through one.
+    foreach ($name in 'mod', 'old') { Remove-SetLink -Path (Join-Path $Path $name) }
     Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $Path) { Write-Warning "fetch-mods: could not remove all of $Path; it is no mod, and can be deleted." }
 }
@@ -727,21 +729,18 @@ function Invoke-Fetch {
 
         $source = Save-StoreCopy -Mod $mod -Copy $copy -StoreDirectory $StoreDirectory `
             -PlayerDataPath $PlayerDataPath -BaseUrl $BaseUrl -Force:$Force
-        # Built beside its place, then renamed: a copy cut short is not taken for whole, and a real
-        # copy there, as in a player's mods folder, is left whole where it cannot be replaced.
+        # Built beside its place, then renamed: a copy cut short is not taken for whole, and what is
+        # there, a link or a real copy as in a player's mods folder, stays where it cannot be.
         $work = New-WorkDirectory -Parent $CacheDirectory
         try {
             $new = Join-Path $work 'mod'
             if ($Link) { New-Item -ItemType ($IsWindows ? 'Junction' : 'SymbolicLink') -Path $new -Target $copy.Path | Out-Null }
             else { Copy-Item -LiteralPath $copy.Path -Destination $new -Recurse -Force }
-            Remove-SetLink -Path $entry
+            # A link whose folder is gone holds nothing, and off Windows cannot be moved aside.
+            if ($linked -and -not [IO.Directory]::Exists("$entry$([IO.Path]::DirectorySeparatorChar)")) { Remove-SetLink -Path $entry }
             Switch-Folder -New $new -Place $entry -Aside (Join-Path $work 'old') -What "$($mod.Name)`: the set's copy"
         }
-        finally {
-            # A link not moved into place goes first, so that nothing is deleted through it.
-            Remove-SetLink -Path (Join-Path $work 'mod')
-            Remove-WorkDirectory -Path $work -Place $entry
-        }
+        finally { Remove-WorkDirectory -Path $work -Place $entry }
         $results += @{ Name = $mod.Name; Version = $mod.Version; Source = $source }
     }
 
@@ -1115,6 +1114,27 @@ function Test-ModStore {
             foreach ($w in $warned) { Write-Host "    warned: $w" }
             $named = @(foreach ($file in $records) { @($warned | Where-Object { "$_".Contains($file) }).Count })
             $warned.Count -eq 2 -and ($named -join ',') -ceq '1,1' -and (& $readIn 'broken-record') -ceq 'repo-a v1.0.0'
+        }
+        'a set link that cannot be replaced is put back, and no link is in the work folder when that is deleted' = {
+            $stood = & $linkIn 'git-2'
+            $seen = [System.Collections.Generic.List[int]]::new()
+            $r = & {
+                function Move-Folder {
+                    param($Path, $Destination)
+                    if ((Split-Path $Path -Leaf) -ceq 'mod') { throw 'rename refused' }
+                    [IO.Directory]::Move($Path, $Destination)
+                }
+                function Remove-Item {
+                    [CmdletBinding()] param([string] $LiteralPath, [switch] $Recurse, [switch] $Force)
+                    $seen.Add(@(Get-ChildItem -LiteralPath $LiteralPath -Force | Where-Object LinkType).Count)
+                    Microsoft.PowerShell.Management\Remove-Item @PSBoundParameters
+                }
+                & $fetch 'git-2' @{ Name = $ModName; Version = '1.0.0'; Git = $repoB }
+            }
+            Write-Host "    linked to $(& $linkIn 'git-2'); links in each folder deleted: $($seen -join ', ')"
+            $r.Threw -match 'rename refused' -and $stood -and (& $linkIn 'git-2') -ceq $stood -and (& $readIn 'git-2') -ceq 'repo-a v1.0.0' -and
+                $seen.Count -gt 0 -and -not ($seen -ne 0) -and
+                -not @(Get-ChildItem -LiteralPath (Join-Path $root 'git-2') -Force -Filter '.staging-*')
         }
     }
     # These start a portal of their own: one whose downloads fail, and two that count two at once.
