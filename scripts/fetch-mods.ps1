@@ -482,6 +482,9 @@ function Save-GitMod {
         # git writes ordinary progress to stderr, and with $ErrorActionPreference = 'Stop' that
         # alone would throw before the exit code is ever read. Gather the streams under Continue
         # and judge the command by its exit code, which is the only thing that means failure.
+        # The store's copy is every project's, so it holds what was committed, whatever line endings
+        # the user's git writes, and on Windows a path longer than git takes by default.
+        $settings = '-c', 'core.autocrlf=false', '-c', 'core.eol=lf', '-c', 'core.longpaths=true'
         $ref = "refs/tags/$Tag"
         $steps = @('init', '--quiet', '--', $Target),
             @('-C', $Target, 'fetch', '--quiet', '--depth', '1', '--no-tags', '--', $Url, "${ref}:$ref"),
@@ -489,7 +492,7 @@ function Save-GitMod {
         foreach ($step in $steps) {
             $output = & {
                 $ErrorActionPreference = 'Continue'
-                & git @step 2>&1
+                & git @settings @step 2>&1
             }
             if ($LASTEXITCODE -ne 0) {
                 throw "$Name`: git could not fetch the tag $Tag from $Url -- $(($output | ForEach-Object { $_.ToString() }) -join ' ')"
@@ -1152,6 +1155,28 @@ function Test-ModStore {
             Write-Host "    read: $left, then $(& $readIn 'branch')"
             $none.Threw -match 'could not fetch the tag only-branch' -and $left -ceq 'nothing' -and -not (& $kept 'none') -and
                 -not $both.Threw -and (& $readIn 'branch') -ceq 'repo-a v1.0.0'
+        }
+        'a copy from Git holds the bytes committed, whatever line endings the user''s git writes, and a long path' = {
+            $repo = Join-Path $root 'repo-c'
+            git -c init.defaultBranch=main init -q $repo
+            $long = Join-Path ('d' * 60) ('e' * 60) ('f' * 60) 'deep.txt'
+            New-Item -ItemType Directory -Path (Split-Path (Join-Path $repo $long)) -Force | Out-Null
+            foreach ($file in 'plain.txt', 'marked.lua', $long) { [IO.File]::WriteAllText((Join-Path $repo $file), "a`nb`n") }
+            Set-Content -LiteralPath (Join-Path $repo '.gitattributes') -Value '*.lua text'
+            git -C $repo config core.longpaths true
+            git -C $repo config core.safecrlf false
+            & $commit $repo '1.0.0' 'v1.0.0'
+            $config = Join-Path $root 'crlf.gitconfig'
+            Set-Content -LiteralPath $config -Value "[core]`n`tautocrlf = true`n`teol = crlf"
+            $was = $env:GIT_CONFIG_GLOBAL
+            try {
+                $env:GIT_CONFIG_GLOBAL = $config
+                $r = & $fetch 'bytes' @{ Name = $ModName; Version = '1.0.0'; Git = $repo }
+            }
+            finally { $env:GIT_CONFIG_GLOBAL = $was }
+            $sizes = @(foreach ($file in 'plain.txt', 'marked.lua', $long) { (Get-Item -LiteralPath (Join-Path (& $linkIn 'bytes') $file)).Length }) -join ','
+            Write-Host "    bytes, 4 committed in each: $sizes"
+            -not $r.Threw -and $sizes -ceq '4,4,4'
         }
     }
     # These start a portal of their own: one whose downloads fail, and two that count two at once.
