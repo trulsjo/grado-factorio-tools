@@ -559,7 +559,7 @@ function Get-StoreCopy {
     if ($Mod['Git'] -and -not $PreferPortal) {
         $record.Source = 'git'
         # A path is written in full: `../mod` in two projects' pins is two repositories.
-        $record.Url = if (Test-Path -LiteralPath $Mod.Git) { (Resolve-Path -LiteralPath $Mod.Git).ProviderPath } else { $Mod.Git }
+        $record.Url = if (Test-Path -LiteralPath $Mod.Git) { [IO.Path]::TrimEndingDirectorySeparator((Resolve-Path -LiteralPath $Mod.Git).ProviderPath) } else { $Mod.Git }
         $record.Tag = if ($Mod.ContainsKey('Tag')) { $Mod.Tag } else { 'v' + $Mod.Version }
     }
     # The id is of the whole record, so it also keeps apart two names that differ in case alone,
@@ -1277,6 +1277,10 @@ function Test-ModStore {
         'a mod whose name differs in letter case alone is not named as another copy' = {
             $r = & $fetch 'upper' @{ Name = $ModName.ToUpperInvariant(); Version = '1.0.0'; Git = $repoA }
             -not $r.Threw -and $r.Text -match 'cloning' -and $r.Text -notmatch 'another copy'
+        }
+        'a folder in a pin with a separator at its end is the same repository as without' = {
+            $r = & $fetch 'ended' @{ Name = $ModName; Version = '1.0.0'; Git = "$repoA$([IO.Path]::DirectorySeparatorChar)" }
+            -not $r.Threw -and (& $linkIn 'ended') -and (& $linkIn 'ended') -ceq (& $linkIn 'git-2')
         }
     }
     # These start a portal of their own: one whose downloads fail, and two that count two at once.
