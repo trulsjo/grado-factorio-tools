@@ -153,7 +153,8 @@
 .PARAMETER Force
     Fetch again though the store already holds the pinned version. EVERY PROJECT SEES THE NEW COPY:
     the store's is replaced, and each set that links to it reads the new one from then on. The old
-    copy is replaced only once the new one is whole, so a fetch that fails leaves it. On Windows a
+    copy is replaced only once the new one is whole, so a fetch that fails leaves it. The links lead
+    nowhere for the moment between the old one's rename and the new one's. On Windows a
     copy with a file held open, as by a running game, cannot be replaced, in the store or as a real
     copy in the set's folder: the fetch fails, says so, and leaves it whole.
 
@@ -564,9 +565,10 @@ function Test-StoreCopy {
 }
 
 function Publish-StoreCopy {
-    <#  Rename a whole copy into the store. One already there stays, unless -Force: then it is moved
-        aside to $Aside first, and moved back if the new one cannot take its place. A copy another
-        fetch put there meanwhile is as good as this one.  #>
+    <#  Rename a whole copy into the store. A whole one already there stays, unless -Force, also one
+        another fetch puts there while this runs: it is as good as this one. With -Force, or where
+        what is there is not whole, that is moved aside to $Aside first, and back if the new one
+        cannot take its place.  #>
     param(
         [Parameter(Mandatory)] [string] $Staged,
         [Parameter(Mandatory)] [object] $Copy,
@@ -574,7 +576,15 @@ function Publish-StoreCopy {
         [switch] $Force
     )
 
-    if (-not $Force -and (Test-StoreCopy -Copy $Copy)) { return }
+    if (-not $Force) {
+        if (Test-StoreCopy -Copy $Copy) { return }
+        # The rename fails where a folder is there, so it cannot displace a copy that came just now.
+        try { Move-Folder -Path $Staged -Destination $Copy.Folder; return }
+        catch {
+            if (Test-StoreCopy -Copy $Copy) { return }
+            if (-not (Test-Path -LiteralPath $Copy.Folder)) { throw }
+        }
+    }
     Switch-Folder -New $Staged -Place $Copy.Folder -Aside $Aside -What "$($Copy.Record.Name)`: the store's copy" -OrAnother
 }
 
@@ -883,6 +893,19 @@ function Test-ModStore {
         if ($why) { Write-Host "    threw: $why" }
         @{ Text = $said -join "`n"; Threw = $why }
     }
+    # A pin at a tag of its own, so that the store holds no copy of it yet.
+    $freshPin = {
+        param([string] $Tag)
+        git -C $repoA -c tag.gpgSign=false tag $Tag v1.0.0
+        @{ Name = $ModName; Version = '1.0.0'; Git = $repoA; Tag = $Tag }
+    }
+    # What another fetch would have put at $Folder, marked as not this one's.
+    $another = {
+        param([string] $Folder)
+        New-Item -ItemType Directory -Path (Join-Path $Folder 'mod') -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $Folder 'mod' 'info.json') -Value "{`"name`":`"$ModName`",`"version`":`"1.0.0`"}"
+        Set-Content -LiteralPath (Join-Path $Folder 'mod' 'from.txt') -Value 'another fetch'
+    }
     $modIn = { param([string] $Set) Join-Path $root $Set $ModName }
     $linkIn = { param([string] $Set) Get-LinkTarget -Path (& $modIn $Set) }
     # Which tree a set reads: a tag's from.txt, or 'portal' for the zip, which has none.
@@ -1051,6 +1074,26 @@ function Test-ModStore {
             Write-Host "    kept whole: $whole; warnings that say where: $warned"
             if ($old) { [IO.Directory]::Move($old[0].FullName, $stood); Remove-Item -LiteralPath (Split-Path $old[0].FullName) -Recurse -Force }
             $whole -and $warned -eq 1
+        }
+        'without -Force, a copy another fetch puts in the store just before the rename stays, and one that is not whole goes' = {
+            $test = ${function:Test-StoreCopy}
+            $calls = @{ N = 0 }
+            $r = & {
+                # The second look is the publisher's own: the other copy comes right after it.
+                function Test-StoreCopy {
+                    param($Copy)
+                    $calls.N++
+                    if ($calls.N -ne 2) { return & $test -Copy $Copy }
+                    & $another $Copy.Folder
+                    $false
+                }
+                & $fetch 'late' (& $freshPin 'late')
+            }
+            $stays = & $readIn 'late'
+            Remove-Item -LiteralPath (Join-Path (& $linkIn 'late') 'info.json')
+            $s = & $fetch 'late' @{ Name = $ModName; Version = '1.0.0'; Git = $repoA; Tag = 'late' }
+            Write-Host "    read: $stays, then $(& $readIn 'late')"
+            -not $r.Threw -and $stays -ceq 'another fetch' -and -not $s.Threw -and (& $readIn 'late') -ceq 'repo-a v1.0.0' -and -not (& $kept 'none')
         }
     }
     # These start a portal of their own: one whose downloads fail, and two that count two at once.
