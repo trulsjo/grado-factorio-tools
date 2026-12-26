@@ -735,11 +735,14 @@ function Invoke-Fetch {
     foreach ($mod in $Mods) {
         $entry = Join-Path $CacheDirectory $mod.Name
         $copy = Get-StoreCopy -Mod $mod -StoreDirectory $StoreDirectory -BaseUrl $BaseUrl -PreferPortal:$PreferPortal
+        $isRight = {
+            $to = Get-LinkTarget -Path $entry
+            if ($Link) { $to -and (Test-SamePath $to $copy.Path) -and (Test-StoreCopy -Copy $copy) }
+            else { -not $to -and (Get-ModVersion -Path $entry) -eq $mod.Version }
+        }
         $linked = Get-LinkTarget -Path $entry
-        $right = if ($Link) { $linked -and (Test-SamePath $linked $copy.Path) -and (Test-StoreCopy -Copy $copy) }
-                 else { -not $linked -and (Get-ModVersion -Path $entry) -eq $mod.Version }
         if ($Link) { Add-SetRecord -StoreDirectory $StoreDirectory -CacheDirectory $CacheDirectory }
-        if ($right -and -not $Force) {
+        if (-not $Force -and (& $isRight)) {
             Write-Host "  $($mod.Name)`: already cached at $($mod.Version)"
             $results += @{ Name = $mod.Name; Version = $mod.Version; Source = 'cache' }
             continue
@@ -756,7 +759,10 @@ function Invoke-Fetch {
             else { Copy-Item -LiteralPath $copy.Path -Destination $new -Recurse -Force }
             # A link whose folder is gone holds nothing, and off Windows cannot be moved aside.
             if ($linked -and -not [IO.Directory]::Exists("$entry$([IO.Path]::DirectorySeparatorChar)")) { Remove-SetLink -Path $entry }
-            Switch-Folder -New $new -Place $entry -Aside (Join-Path $work 'old') -What "$($mod.Name)`: the set's copy"
+            try { Switch-Folder -New $new -Place $entry -Aside (Join-Path $work 'old') -What "$($mod.Name)`: the set's copy" }
+            # Another fetch may have filled the set meanwhile. With -Force what is right may be the
+            # old copy, so there it does not do.
+            catch { if ($Force -or -not (& $isRight)) { throw } }
         }
         finally { Remove-WorkDirectory -Path $work -Place $entry }
         $results += @{ Name = $mod.Name; Version = $mod.Version; Source = $source }
@@ -1196,6 +1202,24 @@ function Test-ModStore {
             $r = & $fetch 'other-case' @{ Name = $ModName; Version = '1.0.0'; Git = $repoA; Tag = 'rel-1' }
             Write-Host "    reads $(& $readIn 'other-case')"
             ($r.Text -match 'already cached') -eq $IsWindows -and (& $readIn 'other-case') -ceq 'repo-a rel-1'
+        }
+        'of two fetches into one set, the later one takes the link the other made, but not a link to another copy' = {
+            $filled = {
+                param([string] $Set, [string] $Target)
+                & {
+                    # The other fetch's link comes just before this one's rename.
+                    function Move-Folder {
+                        param($Path, $Destination)
+                        if ((Split-Path $Path -Leaf) -ceq 'mod') { New-Item -ItemType ($IsWindows ? 'Junction' : 'SymbolicLink') -Path $Destination -Target $Target | Out-Null }
+                        [IO.Directory]::Move($Path, $Destination)
+                    }
+                    & $fetch $Set $gitPin
+                }
+            }
+            $same = & $filled 'two-same' (& $linkIn 'git-2')
+            $other = & $filled 'two-other' (& $linkIn 'git-tag')
+            Write-Host "    read: $(& $readIn 'two-same'), $(& $readIn 'two-other')"
+            -not $same.Threw -and (& $readIn 'two-same') -ceq 'repo-a v1.0.0' -and $other.Threw -and (& $readIn 'two-other') -ceq 'repo-a rel-1'
         }
     }
     # These start a portal of their own: one whose downloads fail, and two that count two at once.
