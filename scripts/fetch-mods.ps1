@@ -430,8 +430,9 @@ function Save-PortalMod {
     $cred = Get-PortalCredential -Path $PlayerDataPath
     $url  = "$BaseUrl$($release.download_url)?username=$([uri]::EscapeDataString($cred.Username))&token=$([uri]::EscapeDataString($cred.Token))"
     Write-Host "  $name`: downloading $($release.file_name) from the mod portal"
-    # Where $Error stood before the request, so the records this one adds can be dropped again.
-    $errorFloor = $Error.Count
+    # The newest error before the request, so the records this one adds can be dropped again. Not a
+    # count: that stays at 256 once $Error is full.
+    $newest = $Error.Count ? $Error[0] : $null
     try {
         # -Verbose:$false so a caller's -Verbose cannot print the URI, which is a secret here.
         $ProgressPreference = 'SilentlyContinue'
@@ -448,7 +449,7 @@ function Save-PortalMod {
         # Scrubbing the message and leaving the record is a leak into anything that later reads
         # $Error: a CI wrapper dumping it on failure, a transcript, or a session that
         # dot-sourced this script. Dropping the records rather than trusting nobody looks.
-        while ($Error.Count -gt $errorFloor) { $Error.RemoveAt(0) }
+        while ($Error.Count -and -not [object]::ReferenceEquals($Error[0], $newest)) { $Error.RemoveAt(0) }
         throw "$name`: the mod portal download failed -- $safe"
     }
     finally { $url = $null; $cred = $null }
@@ -1691,38 +1692,47 @@ function Invoke-SelfTest {
         # where $Error survives the failure and can be read, which is the only way to tell those
         # apart.
         Write-Host 'self-test: a failed download must leave no token in $Error either.'
-        $log4 = Join-Path $temp 'requests-errorscan.log'
-        New-Item -ItemType File -Path $log4 -Force | Out-Null
-        $job = Start-FakePortal -Port $port -RequestLog $log4 -Name $modName -Version '1.0.0' `
-            -ClaimedSha1 $trueSha1 -ZipPath $zip -FailDownload
-        $thrown = ''
-        try {
-            Save-PortalMod -Mod @{ Name = $modName; Version = '1.0.0' } `
-                -WorkDirectory (New-WorkDirectory -Parent $temp) -Target (Join-Path $temp 'errorscan') `
-                -PlayerDataPath $creds -BaseUrl ('http://localhost:' + $port) | Out-Null
-        }
-        catch { $thrown = $_.Exception.Message }
-        & $stopPortal $job
+        # PowerShell keeps 256: past that, a new error pushes the oldest out and the count stays.
+        foreach ($before in 0, 256) {
+            $log4 = Join-Path $temp "requests-errorscan-$before.log"
+            New-Item -ItemType File -Path $log4 -Force | Out-Null
+            $job = Start-FakePortal -Port $port -RequestLog $log4 -Name $modName -Version '1.0.0' `
+                -ClaimedSha1 $trueSha1 -ZipPath $zip -FailDownload
+            # Only now, as the wait for the portal leaves errors of its own.
+            $Error.Clear()
+            for ($i = 0; $i -lt $before; $i++) { try { throw 'an earlier error' } catch { } }
+            $thrown = ''
+            try {
+                Save-PortalMod -Mod @{ Name = $modName; Version = '1.0.0' } `
+                    -WorkDirectory (New-WorkDirectory -Parent $temp) -Target (Join-Path $temp "errorscan-$before") `
+                    -PlayerDataPath $creds -BaseUrl ('http://localhost:' + $port) | Out-Null
+            }
+            catch { $thrown = $_.Exception.Message }
+            & $stopPortal $job
 
-        $sawToken = (Get-Content -LiteralPath $log4 -Raw -ErrorAction SilentlyContinue) -match [regex]::Escape($sentinel)
-        $errorDump = ($Error | Format-List * -Force | Out-String)
-        if (-not $sawToken) {
-            Write-Host '  FAILED: the token never reached the download request, so this proves nothing.'
-            $failures++
-        }
-        elseif (-not $thrown) {
-            Write-Host '  FAILED: a 500 from the download endpoint did not throw.'; $failures++
-        }
-        elseif ($thrown -match [regex]::Escape($sentinel)) {
-            Write-Host '  FAILED: the thrown message carries the token.'; $failures++
-        }
-        elseif ($errorDump -match [regex]::Escape($sentinel)) {
-            Write-Host '  FAILED: the token survives in $Error -- the ErrorRecord holds the request'
-            Write-Host '          URI even when the message is clean, so scrubbing the message is not enough.'
-            $failures++
-        }
-        else {
-            Write-Host '  ok: the portal saw the token, the throw is clean, and $Error holds no copy'
+            $sawToken = (Get-Content -LiteralPath $log4 -Raw -ErrorAction SilentlyContinue) -match [regex]::Escape($sentinel)
+            $errorDump = ($Error | Format-List * -Force | Out-String)
+            if (-not $sawToken) {
+                Write-Host '  FAILED: the token never reached the download request, so this proves nothing.'
+                $failures++
+            }
+            elseif (-not $thrown) {
+                Write-Host '  FAILED: a 500 from the download endpoint did not throw.'; $failures++
+            }
+            elseif ($thrown -match [regex]::Escape($sentinel)) {
+                Write-Host '  FAILED: the thrown message carries the token.'; $failures++
+            }
+            elseif ($errorDump -match [regex]::Escape($sentinel)) {
+                Write-Host '  FAILED: the token survives in $Error -- the ErrorRecord holds the request'
+                Write-Host '          URI even when the message is clean, so scrubbing the message is not enough.'
+                $failures++
+            }
+            elseif ($before -and $errorDump -notmatch 'an earlier error') {
+                Write-Host '  FAILED: the errors that were in $Error before the download are gone.'; $failures++
+            }
+            else {
+                Write-Host "  ok: the portal saw the token, the throw is clean, and `$Error, holding $before before, holds no copy"
+            }
         }
 
         # -------------------------------------------------------------------------------------
