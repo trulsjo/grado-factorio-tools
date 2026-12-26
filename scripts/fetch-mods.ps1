@@ -690,6 +690,14 @@ function Add-SetRecord {
     Set-Content -LiteralPath $file -Value $path -Encoding utf8
 }
 
+function Test-SamePath {
+    <#  Whether two full paths are spelled alike, as the system reads names: letter case tells two
+        folders apart off Windows.  #>
+    param([Parameter(Mandatory)] [string] $One, [Parameter(Mandatory)] [string] $Other)
+
+    [string]::Equals($One, $Other, $IsWindows ? [StringComparison]::OrdinalIgnoreCase : [StringComparison]::Ordinal)
+}
+
 function Get-LinkTarget {
     <#  Where the link at $Path leads, whether or not that is there; $null for anything else.  #>
     param([Parameter(Mandatory)] [string] $Path)
@@ -728,7 +736,7 @@ function Invoke-Fetch {
         $entry = Join-Path $CacheDirectory $mod.Name
         $copy = Get-StoreCopy -Mod $mod -StoreDirectory $StoreDirectory -BaseUrl $BaseUrl -PreferPortal:$PreferPortal
         $linked = Get-LinkTarget -Path $entry
-        $right = if ($Link) { $linked -and $linked -eq $copy.Path -and (Test-StoreCopy -Copy $copy) }
+        $right = if ($Link) { $linked -and (Test-SamePath $linked $copy.Path) -and (Test-StoreCopy -Copy $copy) }
                  else { -not $linked -and (Get-ModVersion -Path $entry) -eq $mod.Version }
         if ($Link) { Add-SetRecord -StoreDirectory $StoreDirectory -CacheDirectory $CacheDirectory }
         if ($right -and -not $Force) {
@@ -1177,6 +1185,17 @@ function Test-ModStore {
             $sizes = @(foreach ($file in 'plain.txt', 'marked.lua', $long) { (Get-Item -LiteralPath (Join-Path (& $linkIn 'bytes') $file)).Length }) -join ','
             Write-Host "    bytes, 4 committed in each: $sizes"
             -not $r.Threw -and $sizes -ceq '4,4,4'
+        }
+        'a link to the copy''s path in other letter case is right on Windows, and another folder elsewhere' = {
+            $copy = Split-Path (& $linkIn 'git-tag')
+            $upper = Join-Path $root 'STORE' (Split-Path $copy -Leaf)
+            if (-not $IsWindows) { & $another $upper }
+            $entry = & $modIn 'other-case'
+            New-Item -ItemType Directory -Path (Split-Path $entry) -Force | Out-Null
+            New-Item -ItemType ($IsWindows ? 'Junction' : 'SymbolicLink') -Path $entry -Target (Join-Path $upper 'mod') | Out-Null
+            $r = & $fetch 'other-case' @{ Name = $ModName; Version = '1.0.0'; Git = $repoA; Tag = 'rel-1' }
+            Write-Host "    reads $(& $readIn 'other-case')"
+            ($r.Text -match 'already cached') -eq $IsWindows -and (& $readIn 'other-case') -ceq 'repo-a rel-1'
         }
     }
     # These start a portal of their own: one whose downloads fail, and two that count two at once.
