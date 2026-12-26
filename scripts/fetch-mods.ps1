@@ -703,13 +703,25 @@ function Get-RealPath {
     <#  The full path $Path with each link on the way followed, whether or not it is there.  #>
     param([Parameter(Mandatory)] [string] $Path)
 
-    $parent = Split-Path $Path
+    # Not Split-Path, which fails on the root off Windows.
+    $Path = [IO.Path]::TrimEndingDirectorySeparator($Path)
+    $parent = [IO.Path]::GetDirectoryName($Path)
     if (-not $parent) { return $Path }
-    $at = Join-Path (Get-RealPath $parent) (Split-Path $Path -Leaf)
+    $at = Join-Path (Get-RealPath $parent) ([IO.Path]::GetFileName($Path))
     $item = Get-Item -LiteralPath $at -Force -ErrorAction SilentlyContinue
     if (-not $item -or $item.LinkType -notin 'Junction', 'SymbolicLink') { return $at }
     # What it leads to can itself stand below a link.
     Get-RealPath $item.ResolveLinkTarget($true).FullName
+}
+
+function Test-InFolder {
+    <#  Whether $Path is $Folder or in it, by the paths Get-RealPath gives.  #>
+    param([Parameter(Mandatory)] [string] $Path, [Parameter(Mandatory)] [string] $Folder)
+
+    # One separator at the end of each: a drive's root has one already.
+    $end = [IO.Path]::DirectorySeparatorChar
+    $real, $around = $Path, $Folder | ForEach-Object { "$((Get-RealPath $_).TrimEnd($end))$end" }
+    $real.StartsWith($around, ($IsWindows ? [StringComparison]::OrdinalIgnoreCase : [StringComparison]::Ordinal))
 }
 
 function Test-SamePath {
@@ -752,9 +764,7 @@ function Invoke-Fetch {
     )
 
     # There a mod's place in the set can be the store's own copy, which would become a link.
-    $end = [IO.Path]::DirectorySeparatorChar
-    $comparison = $IsWindows ? [StringComparison]::OrdinalIgnoreCase : [StringComparison]::Ordinal
-    if ("$(Get-RealPath $CacheDirectory)$end".StartsWith("$(Get-RealPath $StoreDirectory)$end", $comparison)) {
+    if (Test-InFolder -Path $CacheDirectory -Folder $StoreDirectory) {
         throw "fetch-mods: the set's folder $CacheDirectory is in the store at $StoreDirectory. Give one outside it."
     }
 
@@ -1288,6 +1298,12 @@ function Test-ModStore {
             Write-Host "    refused: $($refused -join ', ')"
             $refused -notcontains $false -and (& $listing $copy) -ceq $before -and -not (Test-Path -LiteralPath (Join-Path $store 'new')) -and
                 -not $beside.Threw -and (& $readIn 'store-beside') -ceq 'repo-a v1.0.0'
+        }
+        'a folder under the root of its drive is in that root, and the root is not in the folder' = {
+            $top = [IO.Path]::GetPathRoot($root)
+            $found = (Test-InFolder -Path $root -Folder $top), (Test-InFolder -Path $top -Folder $top), (Test-InFolder -Path $top -Folder $root)
+            Write-Host "    $root in ${top}: $($found -join ', ')"
+            ($found -join ',') -ceq 'True,True,False'
         }
         '-Force takes a copy another fetch puts in the store at the rename for its own' = {
             $r = & {
