@@ -633,9 +633,18 @@ function Save-StoreCopy {
 
     $record = $Copy.Record
     foreach ($file in Get-ChildItem -Path (Join-Path ([WildcardPattern]::Escape($StoreDirectory)) '*' 'source.json') -ErrorAction SilentlyContinue) {
-        $other = Get-Content -LiteralPath $file.FullName -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json # strict-lists: one
-        if ($other -and $other.Name -ceq $record.Name -and $other.Version -eq $record.Version -and $file.DirectoryName -ne $Copy.Folder) {
-            Write-Host "  $($record.Name)`: the store has another copy of $($record.Version), from $("$($other.Url) $($other.Tag)".Trim()); this one is kept apart"
+        # Another copy's record is only read to be named, so a broken one stops no fetch.
+        try {
+            $other = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json # strict-lists: one
+            $alike = $other.Name -ceq $record.Name -and $other.Version -eq $record.Version -and $file.DirectoryName -ne $Copy.Folder
+            $from = "$($other.Url) $($other.Tag)".Trim()
+        }
+        catch {
+            if (Test-Path -LiteralPath $file.FullName) { Write-Warning "fetch-mods: cannot read $($file.FullName), so its copy is not compared with this one -- $($_.Exception.Message)" }
+            continue
+        }
+        if ($alike) {
+            Write-Host "  $($record.Name)`: the store has another copy of $($record.Version), from $from; this one is kept apart"
         }
     }
 
@@ -1094,6 +1103,18 @@ function Test-ModStore {
             $s = & $fetch 'late' @{ Name = $ModName; Version = '1.0.0'; Git = $repoA; Tag = 'late' }
             Write-Host "    read: $stays, then $(& $readIn 'late')"
             -not $r.Threw -and $stays -ceq 'another fetch' -and -not $s.Threw -and (& $readIn 'late') -ceq 'repo-a v1.0.0' -and -not (& $kept 'none')
+        }
+        'a record in the store that cannot be read is named in a warning, and stops no fetch' = {
+            $records = @(foreach ($set in 'git-2', 'git-tag') { Join-Path (Split-Path (& $linkIn $set)) 'source.json' })
+            $were = @(foreach ($file in $records) { Get-Content -LiteralPath $file -Raw })
+            Set-Content -LiteralPath $records[0] -Value 'not json {'
+            Set-Content -LiteralPath $records[1] -Value '{ "Version": "1.0.0" }'
+            $r = @(& { & $fetch 'broken-record' (& $freshPin 'broken-record') } 3>&1)
+            foreach ($i in 0, 1) { Set-Content -LiteralPath $records[$i] -Value $were[$i] }
+            $warned = @($r | Where-Object { $_ -is [Management.Automation.WarningRecord] })
+            foreach ($w in $warned) { Write-Host "    warned: $w" }
+            $named = @(foreach ($file in $records) { @($warned | Where-Object { "$_".Contains($file) }).Count })
+            $warned.Count -eq 2 -and ($named -join ',') -ceq '1,1' -and (& $readIn 'broken-record') -ceq 'repo-a v1.0.0'
         }
     }
     # These start a portal of their own: one whose downloads fail, and two that count two at once.
