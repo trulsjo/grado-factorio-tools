@@ -34,7 +34,8 @@
     GIT'S REPOSITORY VARIABLES (#655). A fetch from Git makes a repository of its own, whatever
     GIT_DIR or another of them says: git-environment-lib.ps1 clears them for it and puts them back.
     A setting handed on in the environment, as `git -c` does, is left for it to read: it can say how
-    to reach the pin's URL.
+    to reach the pin's URL. -SelfTest clears the settings too, for the whole of its run: it commits
+    and tags in repositories it makes.
 
     ONE COPY OF EACH MOD VERSION, IN A STORE EVERY PROJECT SHARES (grado-factorio-tools#648). A
     fetch puts each mod in the store, -StoreDirectory, once, and fills the set's folder with links
@@ -1764,7 +1765,10 @@ function Invoke-SelfTest {
 # Main
 # ---------------------------------------------------------------------------------------------
 
-if ($SelfTest) { Invoke-SelfTest -ScriptPath $PSCommandPath -UserPinFile $PinFile }
+if ($SelfTest) {
+    $cleared = Clear-GitEnvironment -Also $GIT_NOT_LISTED
+    try { Invoke-SelfTest -ScriptPath $PSCommandPath -UserPinFile $PinFile } finally { Restore-GitEnvironment $cleared }
+}
 
 if (-not $PinFile) { throw 'Give -PinFile: the manifest of pinned sets. Get-Help shows its format.' }
 $pins = Import-PinFile -Path $PinFile
