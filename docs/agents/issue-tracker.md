@@ -150,10 +150,10 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
   and the date, as `pr-body-check.ps1 -CiteSiblings` asks.
 
   **`scripts/blast-radius.ps1 -Base <base>` runs both** (#503), over each consumer cloned beside
-  this repository, at its `origin/main` once fetched, `<base>` being the pull request's base. The
-  body holds the list it prints, and what each hit means, which the script does not say. It sees no
-  script named by a variable after the path, as `scripts/$hook.ps1` in a loop; its header says what
-  else it cannot see.
+  this repository, at its `origin/main` once fetched, `<base>` being the pull request's base by its
+  full name, `refs/remotes/origin/main`. The body holds the list it prints, and what each hit means,
+  which the script does not say. It sees no script named by a variable after the path, as
+  `scripts/$hook.ps1` in a loop; its header says what else it cannot see.
 
   **A predicted break in a consumer is measured, not read** (#502): the greps find where a
   consumer names a script, not whether the change breaks it there. The consumer's form or gate that

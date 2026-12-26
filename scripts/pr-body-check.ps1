@@ -38,6 +38,11 @@
     abbreviated SHA can be all digits; a count or a run id is passed over unless it happens to
     abbreviate a commit here. A run id is read as a run with -CheckRuns, below.
 
+    WHICH REPOSITORY, AND WHICH main (#655). The one it is run in, whatever GIT_DIR or another of
+    git's repository variables says: git-environment-lib.ps1 clears them for the run and puts them
+    back after it. With no -Main, the remote-tracking branch, by its full name, so a tag named
+    origin/main is not read in its place.
+
     A CLOSING KEYWORD THE AUTHOR DID NOT MEAN (grado-factorio-tools#112). GitHub closes an issue
     when a pull request merges with a closing keyword before a reference to it anywhere in the body.
     PR #105 (2026-10-11) said "No ticket is closed: #103" and GitHub listed #103 as an issue the
@@ -317,6 +322,8 @@
     found; a list in an indented code block inside a list item, or in any code block inside a block
     quote, which is not found; and a revert-run.ps1 command in a code block continued on the next
     line, whose -Defaults or -Conditions stands there, which is not found, so the table fails.
+    A tag that has the name -Main is given, as origin/main typed there, which git reads before the
+    branch.
 
 .PARAMETER Path
     The file holding the body, as handed to `gh pr create --body-file`.
@@ -327,7 +334,8 @@
     argument and the run fails. Called from a pwsh session, as CI calls it, either form passes.
 
 .PARAMETER Main
-    The branch a cited commit must be on. origin/main unless said.
+    The branch a cited commit must be on, handed to git as typed. The remote-tracking branch
+    origin/main unless said, by its full name, refs/remotes/origin/main.
 
 .PARAMETER CiteSiblings
     Hold each statement about a sibling to a commit and an ISO date, as above. Off unless asked.
@@ -400,7 +408,7 @@ param(
     [Parameter(ParameterSetName = 'Path', Mandatory, Position = 0)] [string] $Path,
     [Parameter(ParameterSetName = 'Body', Mandatory)] [AllowEmptyString()] [string] $Body,
     [Parameter(ParameterSetName = 'SelfTest', Mandatory)] [switch] $SelfTest,
-    [string] $Main = 'origin/main',
+    [string] $Main = 'refs/remotes/origin/main',
     [switch] $CiteSiblings,
     [switch] $RequireSummaryVisual,
     [switch] $CheckRuns,
@@ -417,6 +425,10 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 
+. "$PSScriptRoot/git-environment-lib.ps1"
+
+# It stands alone, calling no other function here: grado-factorio-modpack's pr-body.ps1 takes its
+# text out of this file and runs it.
 function Test-Body {
     <#  What the words of $Text that could be a SHA name in the repository at $Top, as @{ Off; On;
         Unknown }: the words naming a commit that is not on $Main, how many name one that is, and
@@ -426,11 +438,14 @@ function Test-Body {
         [Parameter(Mandatory)] [string] $Top,
         [Parameter(Mandatory)] [string] $Main
     )
+    # The default is a full name, so that git reads the branch and never a tag origin/main, and
+    # every reader knows it as origin/main (#655).
+    $shown = $Main -replace '^refs/remotes/'
     if ((git -C $Top rev-parse --is-shallow-repository) -ne 'false') {
-        throw "This clone is shallow, so a commit on $Main cannot be told from one whose history was cut off. Fetch the whole history (git fetch --unshallow)."
+        throw "This clone is shallow, so a commit on $shown cannot be told from one whose history was cut off. Fetch the whole history (git fetch --unshallow)."
     }
     $null = git -C $Top rev-parse --verify --quiet "$Main^{commit}" 2>$null
-    if ($LASTEXITCODE -ne 0) { throw "git cannot resolve $Main here, so nothing can be checked against it. Fetch it, or name the branch with -Main." }
+    if ($LASTEXITCODE -ne 0) { throw "git cannot resolve $shown here, so nothing can be checked against it. Fetch it, or name the branch with -Main." }
 
     $result = @{ Off = @(); On = 0; Unknown = 0 }
     $words = [regex]::Matches($Text, '(?<![0-9A-Za-z_])[0-9a-fA-F]{7,40}(?![0-9A-Za-z_])') | ForEach-Object Value | Sort-Object -Unique
@@ -440,7 +455,7 @@ function Test-Body {
         git -C $Top merge-base --is-ancestor $commit $Main
         if ($LASTEXITCODE -eq 0) { $result.On++ }
         elseif ($LASTEXITCODE -eq 1) { $result.Off += $word }
-        else { throw "git could not say whether $word is on $Main." }
+        else { throw "git could not say whether $word is on $shown." }
     }
     $result
 }
@@ -660,13 +675,14 @@ function Invoke-BodyCheck {
         the one the current location is in. The rest are the script's parameters.  #>
     param([string] $Path, [string] $Body, [Parameter(Mandatory)] [string] $Main, [switch] $CiteSiblings, [switch] $RequireSummaryVisual,
         [switch] $CheckRuns, [string] $Head, [switch] $CheckClosing, [int] $PullRequest, [int] $MaxLineLength, [switch] $CheckMarkdown, [switch] $RequireRevertList, [switch] $Fragment)
+    $shown = $Main -replace '^refs/remotes/' # as Test-Body has it
     $top = git rev-parse --show-toplevel
     if ($LASTEXITCODE -ne 0) { throw 'git found no repository here. Run it inside the repository.' }
     if ($Path) { $Body = Get-Content -LiteralPath $Path -Raw }
 
     $read = Test-Body -Text "$Body" -Top $top -Main $Main
     foreach ($word in $read.Off) {
-        Write-Host "pr-body-check: $word is a commit that is not on $Main. A rebase-merge rewrites it: cite the pull request, or the commit once it is on main."
+        Write-Host "pr-body-check: $word is a commit that is not on $shown. A rebase-merge rewrites it: cite the pull request, or the commit once it is on main."
     }
     $closing = @(Get-ClosingKeyword -Text "$Body")
     foreach ($c in $closing) {
@@ -755,7 +771,7 @@ function Invoke-BodyCheck {
     $unchecked = if ($read.Unknown) { " $($read.Unknown) named no commit here and were NOT checked." } else { '' }
     $unchecked += $runNote + $closingNote
     if ($Fragment) { $unchecked += " Read as a fragment, so the pr template's headings, markers and Summary were NOT checked." }
-    $found = @("$($read.Off.Count) word(s) of the body name a commit that is not on $Main", "$($closing.Count) closing keyword(s) stand outside a Closes #N line",
+    $found = @("$($read.Off.Count) word(s) of the body name a commit that is not on $shown", "$($closing.Count) closing keyword(s) stand outside a Closes #N line",
         "$($format.Count) format character(s)")
     if (-not $Fragment) { $found += "$($headings.Count) problem(s) with the pr template's three headings", "$($markers.Count) marker(s) of the pr template missing" }
     if ($RequireSummaryVisual -and -not $Fragment) { $found += "$($visual.Count) Summary with no visual" }
@@ -777,7 +793,7 @@ function Invoke-BodyCheck {
     $sound = if ($CheckMarkdown -and "$Body".Trim()) { ' It has no finding of markdown-check.ps1 -Body other than line length.' } else { '' }
     $short = if ($MaxLineLength) { " No prose line is over $MaxLineLength characters." } else { '' }
     $template = if ($Fragment) { '' } else { ", and the pr template's three headings stand once each, in order, with ## Evidence and ## Merge Danger each carrying its markers" }
-    Write-Host "OK - pr-body-check: $($read.On) word(s) of the body name a commit, each on $Main$(if ($Fragment) { ', and' } else { ',' }) no closing keyword stands outside a Closes #N line$template.$drawn$cited$listed$sound$short$unchecked No line holds a format character this rule refuses."
+    Write-Host "OK - pr-body-check: $($read.On) word(s) of the body name a commit, each on $shown$(if ($Fragment) { ', and' } else { ',' }) no closing keyword stands outside a Closes #N line$template.$drawn$cited$listed$sound$short$unchecked No line holds a format character this rule refuses."
     return 0
 }
 
@@ -810,7 +826,9 @@ function Invoke-SelfTest {
     $onMain = & $commit 'the second on main'
     git -C $repo update-ref refs/remotes/origin/main $onMain
     $onBranch = & $commit 'on the branch'
-    $check = { param([string] $text, [string] $top = $repo, [string] $main = 'origin/main') Test-Body -Text $text -Top $top -Main $main }
+    # The script's own default, so a case that gives no -Main holds the default it ships with.
+    $defaultMain = $script:Main
+    $check = { param([string] $text, [string] $top = $repo, [string] $main = $defaultMain) Test-Body -Text $text -Top $top -Main $main }
     # The two headings that carry markers, each with its markers, for a body that is to pass.
     $marked = "## Evidence`n`n**Before:** none`n**After:** none`n`n## Merge Danger`n`n**Door:** two-way`n`n**Blast Radius:** none"
     # The script started as a process of its own, in the fixture repository, for the cases about its
@@ -829,7 +847,7 @@ function Invoke-SelfTest {
         $codes = [System.Collections.Generic.List[object]]::new()
         Push-Location $repo
         try {
-            foreach ($o in (Invoke-BodyCheck -Main 'origin/main' @Asked 2>&1 6>&1)) {
+            foreach ($o in (Invoke-BodyCheck -Main $defaultMain @Asked 2>&1 6>&1)) {
                 if ($o -is [System.Management.Automation.InformationRecord] -or $o -is [System.Management.Automation.ErrorRecord]) { $lines.Add("$o") } else { $codes.Add($o) }
             }
         }
@@ -950,6 +968,36 @@ function Invoke-SelfTest {
             $noMain = try { & $check 'nothing' $repo 'origin/nowhere'; 'ran' } catch { $_.Exception.Message }
             Write-Host "    $atShallow`n    $noMain"
             $atShallow -match 'shallow' -and $noMain -match 'origin/nowhere' } }
+        @{ Name = 'Test-Body, taken alone from this file, names a branch commit, as a consumer that loads it so needs (#655)'; Test = {
+            $ast = [Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
+            $alone = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Test-Body' }, $true).Extent.Text
+            $file = Join-Path $temp 'alone.ps1'
+            Set-Content -LiteralPath $file -Value "param(`$Text, `$Top)`n`$ErrorActionPreference = 'Stop'`n$alone`n(Test-Body -Text `$Text -Top `$Top -Main 'origin/main').Off"
+            $said = pwsh -NoProfile -File $file "See $onBranch." $repo 2>&1 | Out-String
+            Write-Host "    $($said.Trim())"
+            $said.Trim() -ceq $onBranch } }
+        @{ Name = 'with GIT_DIR naming another repository that has an origin/main, the run reads its own and refuses the branch commit by name (#655)'; Test = {
+            $foreign = Join-Path $temp 'foreign'
+            git init --quiet $foreign
+            git -C $foreign -c user.name=s -c user.email=s@example.invalid -c commit.gpgsign=false commit --quiet --allow-empty -m theirs
+            git -C $foreign update-ref refs/remotes/origin/main HEAD
+            $env:GIT_DIR = Join-Path $foreign '.git'
+            try { $r = & $run @('-Body', "## Summary`n`nSee $($onBranch.Substring(0, 7)).`n`n$marked") } finally { Remove-Item Env:GIT_DIR }
+            Write-Host ($r.Text.TrimEnd() -replace '(?m)^', '    ')
+            $r.Code -eq 1 -and $r.Text -match "(?m)^pr-body-check: $($onBranch.Substring(0, 7)) is a commit that is not on origin/main\." } }
+        @{ Name = 'a tag named origin/main on the cited commit is not read for the branch, there or not: beside it the commit is refused, by the name origin/main, and without it the run fails (#655)'; Test = {
+            $body = @{ Body = "## Summary`n`nSee $($onBranch.Substring(0, 7)).`n`n$marked" }
+            git -C $repo tag origin/main $onBranch
+            try {
+                $beside = & $call $body
+                git -C $repo update-ref -d refs/remotes/origin/main
+                $alone = try { (& $call $body).Text } catch { "threw: $($_.Exception.Message)" }
+            }
+            finally { git -C $repo update-ref refs/remotes/origin/main $onMain; git -C $repo tag -d origin/main | Out-Null }
+            Write-Host (($beside.Text + $alone).TrimEnd() -replace '(?m)^', '    ')
+            $beside.Code -eq 1 -and $beside.Text -match "(?m)^pr-body-check: $($onBranch.Substring(0, 7)) is a commit that is not on origin/main\." -and
+                $beside.Text -match '(?m)^FAILED - pr-body-check: 1 word\(s\) of the body name a commit that is not on origin/main,' -and
+                $alone -clike 'threw: git cannot resolve origin/main here,*' } }
         @{ Name = 'run on a body file it exits 1 naming the branch commit, and 0 on a body that cites none'; Test = {
             $file = Join-Path $temp 'body.md'
             Set-Content -LiteralPath $file -Value "## Summary`n`n## Evidence`n`nRun at ``$($onBranch.Substring(0, 7))``, after $($onMain.Substring(0, 7)) and 0123abc.`n`n## Merge Danger"
@@ -1609,23 +1657,27 @@ function Invoke-SelfTest {
     exit 0
 }
 
-# The caller's GIT_CONFIG_GLOBAL, put back however the self-test ends: by its exit, which runs the
-# finally, or by a throw at any step of its setup (PR #549's review, findings G and O).
-if ($SelfTest) {
-    $callerGlobal = $env:GIT_CONFIG_GLOBAL
-    try { Invoke-SelfTest } finally { $env:GIT_CONFIG_GLOBAL = $callerGlobal }
-}
+$cleared = Clear-GitEnvironment
+try {
+    # The caller's GIT_CONFIG_GLOBAL, put back however the self-test ends: by its exit, which runs
+    # the finally, or by a throw at any step of its setup (PR #549's review, findings G and O).
+    if ($SelfTest) {
+        $callerGlobal = $env:GIT_CONFIG_GLOBAL
+        try { Invoke-SelfTest } finally { $env:GIT_CONFIG_GLOBAL = $callerGlobal }
+    }
 
-# A limit that came out as 0 must not pass for a limit that was never asked for, as in
-# markdown-check.ps1.
-if ($PSBoundParameters.ContainsKey('MaxLineLength') -and $MaxLineLength -lt 1) {
-    [Console]::Error.WriteLine('FAILED - pr-body-check: -MaxLineLength must be 1 or more. Leave it out for no limit.')
-    exit 1
+    # A limit that came out as 0 must not pass for a limit that was never asked for, as in
+    # markdown-check.ps1.
+    if ($PSBoundParameters.ContainsKey('MaxLineLength') -and $MaxLineLength -lt 1) {
+        [Console]::Error.WriteLine('FAILED - pr-body-check: -MaxLineLength must be 1 or more. Leave it out for no limit.')
+        exit 1
+    }
+    # `exit` handed an array gives 0, so a stray output beside a failing body's 1 would pass it: a
+    # pass is 0 and nothing else (PR #644's review, A).
+    $code = "$(Invoke-BodyCheck -Path $Path -Body $Body -Main $Main -CiteSiblings:$CiteSiblings -RequireSummaryVisual:$RequireSummaryVisual `
+            -CheckRuns:$CheckRuns -Head $Head -CheckClosing:$CheckClosing -PullRequest $PullRequest -MaxLineLength $MaxLineLength `
+            -CheckMarkdown:$CheckMarkdown -RequireRevertList:$RequireRevertList -Fragment:$Fragment)"
+    if ($code -notin '0', '1') { [Console]::Error.WriteLine("FAILED - pr-body-check: the check gave `"$code`" and not one exit code, so the body is not passed.") }
+    exit $(if ($code -ceq '0') { 0 } else { 1 })
 }
-# `exit` handed an array gives 0, so a stray output beside a failing body's 1 would pass it: a
-# pass is 0 and nothing else (PR #644's review, A).
-$code = "$(Invoke-BodyCheck -Path $Path -Body $Body -Main $Main -CiteSiblings:$CiteSiblings -RequireSummaryVisual:$RequireSummaryVisual `
-        -CheckRuns:$CheckRuns -Head $Head -CheckClosing:$CheckClosing -PullRequest $PullRequest -MaxLineLength $MaxLineLength `
-        -CheckMarkdown:$CheckMarkdown -RequireRevertList:$RequireRevertList -Fragment:$Fragment)"
-if ($code -notin '0', '1') { [Console]::Error.WriteLine("FAILED - pr-body-check: the check gave `"$code`" and not one exit code, so the body is not passed.") }
-exit $(if ($code -ceq '0') { 0 } else { 1 })
+finally { Restore-GitEnvironment $cleared }

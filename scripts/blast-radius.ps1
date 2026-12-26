@@ -16,6 +16,11 @@
     also each file under scripts/ that HEAD changes, adds or deletes since it left <ref>, a renamed
     one by both its names. An edit not committed is not seen.
 
+    WHICH REPOSITORY, AND WHICH origin/main (#655). The one this script sits in, and each consumer's
+    own clone, whatever GIT_DIR or another of git's repository variables says:
+    git-environment-lib.ps1 clears them for the run and puts them back after it. The lookup at
+    origin/main reads the remote-tracking branch, never a tag of that name.
+
     WHICH CONSUMERS. Each folder straight under -Siblings that holds a .git, as a clone or a linked
     worktree does, and whose .gitmodules holds a submodule at vendor/grado-factorio-tools, as that
     checkout holds the file. No consumer is named here, and any other folder is skipped, so one that
@@ -46,13 +51,16 @@
     anything more, as `scripts; y`: `git grep vendor/grado-factorio-tools/scripts` there lists both.
     A tools path built in more than one step, as 'vendor/grado-factorio-tools' and then 'scripts',
     or written with backslashes. A script here that loads a changed one, which a consumer may run:
-    name it too. A binary file's lines. Whether a consumer's pin holds the script at all.
+    name it too. A tag that has the name -Base is given, as origin/main typed there, which git reads
+    before the branch: give refs/remotes/origin/main. A binary file's lines. Whether a consumer's
+    pin holds the script at all.
 
 .PARAMETER Script
     The changed scripts, comma-separated, each by its path under scripts/.
 
 .PARAMETER Base
-    A ref of this repository: also list each script changed since HEAD left it.
+    A ref of this repository: also list each script changed since HEAD left it. Handed to git as
+    typed, so a remote-tracking branch is given by its full name, as refs/remotes/origin/main.
 
 .PARAMETER Siblings
     The folder that holds the consumers' clones. The folder this repository is in unless given.
@@ -62,7 +70,7 @@
     directory whose origins are local, naming each as it runs. Needs git, and no network.
 
 .EXAMPLE
-    pwsh -File scripts/blast-radius.ps1 -Base origin/main
+    pwsh -File scripts/blast-radius.ps1 -Base refs/remotes/origin/main
 
 .EXAMPLE
     pwsh -File scripts/blast-radius.ps1 markdown-check.ps1,markdown-lib.ps1 -Siblings C:/src/mods
@@ -81,6 +89,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 # git's paths are UTF-8; read in the console's code page, a non-ASCII one would be mangled.
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+
+. "$PSScriptRoot/git-environment-lib.ps1"
 
 $SUBMODULE = 'vendor/grado-factorio-tools'
 
@@ -104,7 +114,7 @@ function Get-ChangedScript {
     $names = [System.Collections.Generic.List[string]]::new()
     foreach ($n in $Named) {
         $name = $n.Replace('\', '/') -replace '^(\./)?(scripts/)?'
-        $there = foreach ($ref in 'HEAD', 'origin/main') { if ((Read-Git $Repo @('cat-file', '-t', "${ref}:scripts/$name")).Out -contains 'blob') { $ref } }
+        $there = foreach ($ref in 'HEAD', 'refs/remotes/origin/main') { if ((Read-Git $Repo @('cat-file', '-t', "${ref}:scripts/$name")).Out -contains 'blob') { $ref } }
         if (-not $there) { throw "scripts/$name is tracked neither at HEAD nor at origin/main" }
         $names.Add($name)
     }
@@ -279,6 +289,24 @@ function Invoke-SelfTest {
         $names = & $changed @('a.ps1', 'scripts/same.ps1', './scripts/gone.ps1', 'scripts\sub\new.ps1', 'a.ps1') ''
         & $check 'a script is named with or without scripts/, once however often it is given, and one only origin/main holds is taken' (
             $names -ceq 'a.ps1 same.ps1 gone.ps1 sub/new.ps1') $names
+        # A tag named origin/main, first where gone.ps1 is not, then on a commit that alone holds
+        # early.ps1, with the branch of that name there and without it (#655).
+        $mainNow = "$(git -C $tools rev-parse refs/remotes/origin/main)"
+        git -C $tools tag origin/main branch
+        $atLater = & $changed @('gone.ps1') ''
+        git -C $tools tag -d origin/main | Out-Null
+        git -C $tools switch --quiet --detach $mainAt
+        & $write (Join-Path $tools 'scripts/early.ps1') "# early`n"
+        git -C $tools tag origin/main (& $commit $tools 'early')
+        git -C $tools switch --quiet branch
+        $tagBeside = & $changed @('early.ps1') ''
+        git -C $tools update-ref -d refs/remotes/origin/main
+        $tagAlone = & $changed @('early.ps1') ''
+        git -C $tools update-ref refs/remotes/origin/main $mainNow
+        git -C $tools tag -d origin/main | Out-Null
+        & $check 'a tag named origin/main on a commit without it hides no script the branch origin/main holds' ($atLater -ceq 'gone.ps1') $atLater
+        $at = 'threw: scripts/early.ps1 is tracked neither at HEAD nor at origin/main'
+        & $check 'a script at that tag alone is refused, the branch origin/main there or not' ($tagBeside -ceq $at -and $tagAlone -ceq $at) "beside: $tagBeside | alone: $tagAlone"
         $names = & $changed @('same.ps1') 'origin/main'
         & $check 'a named script and -Base are both taken' ($names -ceq 'same.ps1 a.ps1 gone.ps1 old.ps1 renamed.ps1 sub/new.ps1') $names
 
@@ -467,11 +495,22 @@ function Invoke-SelfTest {
 
         # The script itself, copied into the tools repository: a comma list as pwsh -File hands it
         # over, and -Siblings left out, which is the folder that repository is in.
-        Copy-Item -LiteralPath $PSCommandPath -Destination (Join-Path $tools 'scripts/blast-radius.ps1')
+        Copy-Item -LiteralPath $PSCommandPath, (Join-Path $PSScriptRoot 'git-environment-lib.ps1') -Destination (Join-Path $tools 'scripts')
         $said = & pwsh -NoProfile -File (Join-Path $tools 'scripts/blast-radius.ps1') 'a.ps1,same.ps1' 2>&1 | Out-String
         & $check 'run as a command from anywhere, a comma list is each script, and -Siblings is the folder the repository is in: exit 0' (
             $LASTEXITCODE -eq 0 -and $said -match '`docs/use\.md:2` names `a\.ps1`\.' -and $said -match '`docs/use\.md:3` names `same\.ps1`\.' -and
             $said -match '(?m)^OK - blast-radius: read 2 consumer\(s\) under .*, for a\.ps1, same\.ps1\.\r?$') "$LASTEXITCODE $said"
+        # A repository with an origin, and one script of the same name, for GIT_DIR to name (#655).
+        $foreignOrigin = Join-Path $temp 'foreign-origin'; $foreign = Join-Path $temp 'foreign'
+        git init --quiet $foreignOrigin
+        & $write (Join-Path $foreignOrigin 'scripts/a.ps1') "# theirs`n"
+        $null = & $commit $foreignOrigin 'theirs'
+        git clone --quiet $foreignOrigin $foreign
+        $env:GIT_DIR = Join-Path $foreign '.git'
+        try { $said = & pwsh -NoProfile -File (Join-Path $tools 'scripts/blast-radius.ps1') 'a.ps1' 2>&1 | Out-String; $code = $LASTEXITCODE } finally { Remove-Item Env:GIT_DIR }
+        & $check 'with GIT_DIR naming another repository, the consumers read are the ones beside this one, and the other is not fetched' (
+            $code -eq 0 -and $said -match '`docs/use\.md:2` names `a\.ps1`\.' -and $said -match '(?m)^OK - blast-radius: read 2 consumer\(s\) under ' -and
+            -not (Test-Path -LiteralPath (Join-Path $foreign '.git/FETCH_HEAD'))) "$code $said"
         $said = & pwsh -NoProfile -File (Join-Path $tools 'scripts/blast-radius.ps1') -Base origin/main -Siblings $some 2>&1 | Out-String
         & $check 'run as a command with -Base and -Siblings, a consumer that could not be read is exit 1' (
             $LASTEXITCODE -eq 1 -and $said -match '(?m)^FAILED - blast-radius: 1 of 2 consumer\(s\) under .*, for a\.ps1, gone\.ps1, ') "$LASTEXITCODE $said"
@@ -483,12 +522,16 @@ function Invoke-SelfTest {
     exit 0
 }
 
-if ($SelfTest) {
-    $callerGlobal = $env:GIT_CONFIG_GLOBAL
-    try { Invoke-SelfTest } finally { $env:GIT_CONFIG_GLOBAL = $callerGlobal }
+$cleared = Clear-GitEnvironment
+try {
+    if ($SelfTest) {
+        $callerGlobal = $env:GIT_CONFIG_GLOBAL
+        try { Invoke-SelfTest } finally { $env:GIT_CONFIG_GLOBAL = $callerGlobal }
+    }
+    # Under pwsh -File a comma list arrives as one string.
+    $named = @($Script -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    $result = Invoke-BlastRadius -Repo (Split-Path $PSScriptRoot -Parent) -Named $named -Base $Base -Siblings $Siblings
+    foreach ($l in $result.Lines) { Write-Host $l }
+    exit $result.Code
 }
-# Under pwsh -File a comma list arrives as one string.
-$named = @($Script -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-$result = Invoke-BlastRadius -Repo (Split-Path $PSScriptRoot -Parent) -Named $named -Base $Base -Siblings $Siblings
-foreach ($l in $result.Lines) { Write-Host $l }
-exit $result.Code
+finally { Restore-GitEnvironment $cleared }
