@@ -1254,6 +1254,30 @@ function Test-ModStore {
             $refused -notcontains $false -and (& $listing $copy) -ceq $before -and -not (Test-Path -LiteralPath (Join-Path $store 'new')) -and
                 -not $beside.Threw -and (& $readIn 'store-beside') -ceq 'repo-a v1.0.0'
         }
+        '-Force takes a copy another fetch puts in the store at the rename for its own' = {
+            $r = & {
+                function Move-Folder {
+                    param($Path, $Destination)
+                    if ((Split-Path $Path -Leaf) -ceq 'new') { & $another $Destination }
+                    [IO.Directory]::Move($Path, $Destination)
+                }
+                & $fetch 'forced' (& $freshPin 'forced') @{ Link = $true; Force = $true }
+            }
+            Write-Host "    reads $(& $readIn 'forced')"
+            -not $r.Threw -and (& $readIn 'forced') -ceq 'another fetch' -and -not (& $kept 'none')
+        }
+        'one set folder in two letter cases is recorded once on Windows, and twice elsewhere' = {
+            $count = { @(Get-ChildItem -LiteralPath (Join-Path $store '.sets') -File).Count }
+            & $fetch 'cased' $gitPin | Out-Null
+            $before = & $count
+            & $fetch 'CASED' $gitPin | Out-Null
+            Write-Host "    records: $before, then $(& $count)"
+            (& $count) - $before -eq ($IsWindows ? 0 : 1)
+        }
+        'a mod whose name differs in letter case alone is not named as another copy' = {
+            $r = & $fetch 'upper' @{ Name = $ModName.ToUpperInvariant(); Version = '1.0.0'; Git = $repoA }
+            -not $r.Threw -and $r.Text -match 'cloning' -and $r.Text -notmatch 'another copy'
+        }
     }
     # These start a portal of their own: one whose downloads fail, and two that count two at once.
     $ownPortal = [ordered]@{
