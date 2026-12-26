@@ -487,13 +487,14 @@ function Save-GitMod {
     )
 
     Write-Host "  $Name`: cloning $Tag from $Url"
+    # First, as it throws where git lists no variables, and nothing is to be put back then.
+    $cleared = Clear-GitEnvironment -Keep 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT' -Also $GIT_NOT_LISTED
     # GIT_TERMINAL_PROMPT=0 so a moved tag or a private URL fails instead of blocking on a prompt
     # this script has no way to answer.
     $previous = $env:GIT_TERMINAL_PROMPT, $env:GIT_ATTR_NOSYSTEM
     $env:GIT_TERMINAL_PROMPT = '0'
     # The system's attributes file can change line endings, as the user's can below.
     $env:GIT_ATTR_NOSYSTEM = '1'
-    $cleared = Clear-GitEnvironment -Keep 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT' -Also $GIT_NOT_LISTED
     try {
         # git writes ordinary progress to stderr, and with $ErrorActionPreference = 'Stop' that
         # alone would throw before the exit code is ever read. Gather the streams under Continue
@@ -1244,6 +1245,21 @@ function Test-ModStore {
             $changed = git -C (& $modIn 'elsewhere') status --short
             -not $r.Threw -and -not $LASTEXITCODE -and -not $changed -and (& $readIn 'elsewhere') -ceq 'repo-a v1.0.0' -and $before -and (& $refs) -ceq $before
         }
+        'where git does not list its variables, a fetch fails and leaves the caller''s environment as it was' = {
+            $pin = & $freshPin 'no-list'
+            $was = $env:GIT_TERMINAL_PROMPT, $env:GIT_ATTR_NOSYSTEM
+            try {
+                $env:GIT_TERMINAL_PROMPT, $env:GIT_ATTR_NOSYSTEM = 'mine', 'mine too'
+                $r = & {
+                    function git { $global:LASTEXITCODE = 128 }
+                    & $fetch 'no-list' $pin
+                }
+                $after = "$env:GIT_TERMINAL_PROMPT, $env:GIT_ATTR_NOSYSTEM"
+            }
+            finally { $env:GIT_TERMINAL_PROMPT, $env:GIT_ATTR_NOSYSTEM = $was }
+            Write-Host "    after: $after"
+            $r.Threw -match 'git did not list the variables' -and $after -ceq 'mine, mine too'
+        }
         'a setting handed on in the environment is read by a fetch' = {
             $pin = & $freshPin 'handed-on'
             $pin.Git = 'https://example.invalid/mod'
@@ -1275,7 +1291,7 @@ function Test-ModStore {
                 $env:GIT_ATTR_NOSYSTEM = 'mine'
                 $r = & {
                     # Whether the system's file is read shows in this variable alone.
-                    function git { $seen.Add($env:GIT_ATTR_NOSYSTEM); & $program @args }
+                    function git { if ($args -cnotcontains '--local-env-vars') { $seen.Add($env:GIT_ATTR_NOSYSTEM) }; & $program @args }
                     & $fetch 'bytes' @{ Name = $ModName; Version = '1.0.0'; Git = $repo }
                 }
                 $after = $env:GIT_ATTR_NOSYSTEM
