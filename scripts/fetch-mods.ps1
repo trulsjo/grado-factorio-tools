@@ -834,7 +834,10 @@ function Start-FakePortal {
         $h.Start()
         try {
             while ($true) {
-                $ctx = $h.GetContext()
+                # In steps, so that removing the job ends it: a waiting GetContext cannot stop.
+                $next = $h.GetContextAsync()
+                while (-not $next.Wait(200)) { }
+                $ctx = $next.Result
                 $req = $ctx.Request
                 $res = $ctx.Response
                 Add-Content -LiteralPath $log -Value $req.Url.PathAndQuery
