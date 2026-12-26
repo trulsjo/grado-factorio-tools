@@ -489,14 +489,14 @@ function Save-GitMod {
         # and judge the command by its exit code, which is the only thing that means failure.
         # The store's copy is every project's, so it holds what was committed, whatever line endings
         # the user's git writes, and on Windows a path longer than git takes by default. Of the
-        # attributes files only the mod's own is read.
+        # attributes files only the mod's own is read: a git template can hold one, so none is used.
         $settings = '-c', 'core.autocrlf=false', '-c', 'core.eol=lf', '-c', 'core.longpaths=true', '-c', 'core.attributesFile='
         $ref = "refs/tags/$Tag"
         # --git-dir, as a GIT_DIR in the environment outranks -C, and the tag would be written to
         # the repository it names.
         New-Item -ItemType Directory -Path $Target -Force | Out-Null
         $here = '-C', $Target, '--git-dir=.git'
-        $steps = ($here + 'init', '--quiet'),
+        $steps = ($here + 'init', '--quiet', '--template='),
             ($here + 'fetch', '--quiet', '--depth', '1', '--no-tags', '--', $Url, "${ref}:$ref"),
             ($here + 'checkout', '--quiet', '--detach', $ref)
         foreach ($step in $steps) {
@@ -1235,7 +1235,8 @@ function Test-ModStore {
             git -c init.defaultBranch=main init -q $repo
             $long = Join-Path ('d' * 60) ('e' * 60) ('f' * 60) 'deep.txt'
             New-Item -ItemType Directory -Path (Split-Path (Join-Path $repo $long)) -Force | Out-Null
-            foreach ($file in 'plain.txt', 'marked.lua', $long) { [IO.File]::WriteAllText((Join-Path $repo $file), "a`nb`n") }
+            $files = 'plain.txt', 'marked.lua', 'templated.txt', $long
+            foreach ($file in $files) { [IO.File]::WriteAllText((Join-Path $repo $file), "a`nb`n") }
             Set-Content -LiteralPath (Join-Path $repo '.gitattributes') -Value '*.lua text'
             git -C $repo config core.longpaths true
             git -C $repo config core.safecrlf false
@@ -1243,7 +1244,12 @@ function Test-ModStore {
             $config = Join-Path $root 'crlf.gitconfig'
             $attributes = Join-Path $root 'crlf.gitattributes'
             Set-Content -LiteralPath $attributes -Value 'plain.txt text eol=crlf'
-            Set-Content -LiteralPath $config -Value "[core]`n`tautocrlf = true`n`teol = crlf`n`tattributesFile = $($attributes.Replace('\', '/'))"
+            $template = Join-Path $root 'crlf-template'
+            New-Item -ItemType Directory -Path (Join-Path $template 'info') | Out-Null
+            Set-Content -LiteralPath (Join-Path $template 'info' 'attributes') -Value 'templated.txt text eol=crlf'
+            Set-Content -LiteralPath $config -Value @(
+                "[core]`n`tautocrlf = true`n`teol = crlf`n`tattributesFile = $($attributes.Replace('\', '/'))"
+                "[init]`n`ttemplateDir = $($template.Replace('\', '/'))")
             $was = $env:GIT_CONFIG_GLOBAL, $env:GIT_ATTR_NOSYSTEM
             $program = (Get-Command git -CommandType Application)[0].Source
             $seen = [System.Collections.Generic.List[string]]::new()
@@ -1258,9 +1264,9 @@ function Test-ModStore {
                 $after = $env:GIT_ATTR_NOSYSTEM
             }
             finally { $env:GIT_CONFIG_GLOBAL, $env:GIT_ATTR_NOSYSTEM = $was }
-            $sizes = @(foreach ($file in 'plain.txt', 'marked.lua', $long) { (Get-Item -LiteralPath (Join-Path (& $linkIn 'bytes') $file)).Length }) -join ','
+            $sizes = @(foreach ($file in $files) { (Get-Item -LiteralPath (Join-Path (& $linkIn 'bytes') $file)).Length }) -join ','
             Write-Host "    bytes, 4 committed in each: $sizes; GIT_ATTR_NOSYSTEM for git: $($seen -join ','), then $after"
-            -not $r.Threw -and $sizes -ceq '4,4,4' -and $seen.Count -gt 0 -and -not ($seen -cne '1') -and $after -ceq 'mine'
+            -not $r.Threw -and $sizes -ceq '4,4,4,4' -and $seen.Count -gt 0 -and -not ($seen -cne '1') -and $after -ceq 'mine'
         }
         'a link to the copy''s path in other letter case is right on Windows, and another folder elsewhere' = {
             $copy = Split-Path (& $linkIn 'git-tag')
