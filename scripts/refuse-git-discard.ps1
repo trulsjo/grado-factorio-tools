@@ -57,7 +57,10 @@
     is not named as a move that may not run (Truls, 2026-12-12, #590's ruling), after a leading
     redirection too, as in `>out CD <dir>; git restore a.txt` (#591). A skipped `chdir`, `sl`,
     `Set-Location`, `Push-Location` or `Pop-Location` is still named so under the Bash tool too, as
-    under the PowerShell tool, where each is a move; #590 ruled on the three names alone (G).
+    under the PowerShell tool, where each is a move; #590 ruled on the three names alone (G). A name
+    that holds a format character, as `c<U+200B>d`, is no move under either tool: neither shell has
+    such a command, so the shell stays where it stood, and a git call after it is judged there
+    (#596).
 
     A MOVE THAT MAY NOT RUN, OR IS UNDONE (#572, ruled at triage 2026-12-07). Where the session may
     stand is followed down each branch the command can take, and a git call is judged at each place
@@ -235,7 +238,8 @@
     the section on a command after `!` says, `! !` flipping back and a group skipped whole not
     flipped, and under the PowerShell tool `! git restore a.txt` let through as before; a git call
     and a move after a shell keyword, each read as the section on a command after a shell keyword
-    says; six pushes that may not run refused, and seven NOT checked, past the bound; a call that
+    says; a move whose name holds a zero-width space read as none, under either tool; six pushes
+    that may not run refused, and seven NOT checked, past the bound; a call that
     holds no command, one outside a repository, one with `--git-dir` and one with an unpaired quote
     let through with the NOT-checked message; the script run on a Git Bash path to the dirty tree,
     exit 2 under the Bash tool, and exit 0 with the NOT-checked JSON under the PowerShell tool,
@@ -519,6 +523,7 @@ if ($SelfTest) {
         # to where the matching `pushd` started, and under the Bash tool a move inside parentheses
         # ends at the `)`. Each: the command, where it runs from, the tool, the verdict, and the
         # words the reason must hold, naming the move.
+        $zero = [string] [char] 0x200B
         $moves = @(
             @("false && cd '$clean'; git restore a.txt", $repo, 'Bash', 'refused', "``cd '$clean'``, after ``&&``, may not run"),
             @("pushd '$clean'; popd; git restore a.txt", $repo, 'Bash', 'refused', "``popd`` returns to where ``pushd '$clean'`` started"),
@@ -614,6 +619,17 @@ if ($SelfTest) {
             @("cd '$clean'; git restore a.txt", $repo, 'Bash', 'through', ''),
             @("GIT restore a.txt", $repo, 'Bash', 'refused', ''),
             @("CD '$clean'; git restore a.txt", $repo, 'PowerShell', 'through', ''),
+            @("cd '$clean'; git restore a.txt", $repo, 'PowerShell', 'through', ''),
+            # A name holding a zero-width space is no move under either tool, so git runs where the
+            # shell stood (#596). One after `&&` has a case of its own, below the list.
+            @("c${zero}d '$clean'; git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("push${zero}d '$clean'; git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("pushd '$repo'; pop${zero}d; git restore a.txt", $clean, 'Bash', 'refused', ''),
+            @("c${zero}d; git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("if c${zero}d '$clean'; then :; fi; git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("Set-Loc${zero}ation '$clean'; git restore a.txt", $repo, 'Bash', 'refused', ''),
+            @("c${zero}d '$clean'; git restore a.txt", $repo, 'PowerShell', 'refused', ''),
+            @("Set-Loc${zero}ation '$clean'; git restore a.txt", $repo, 'PowerShell', 'refused', ''),
             # A move with no target, of any kind, under either tool, leaves the place not known,
             # named; a comment is no target (#582). A bare Push-Location leaves the stack not
             # known too.
@@ -794,7 +810,7 @@ if ($SelfTest) {
             elseif ($r.Code -eq 0 -and -not $r.Text.Trim()) { 'through', '' }
             else { "exit $($r.Code)", $r.Text }
             $ok = $got -eq $m[3] -and (-not $m[4] -or $said.Contains($m[4]))
-            $shown = $m[0].Replace("'$clean'", '<clean>').Replace("'$repo'", '<dirty>')
+            $shown = $m[0].Replace("'$clean'", '<clean>').Replace("'$repo'", '<dirty>').Replace($zero, '<U+200B>')
             $from = if ($m[1] -eq $repo) { 'the dirty tree' } elseif ($m[1] -eq $clean) { 'the clean tree' } else { 'the temp folder' }
             & $check "``$shown`` from $from under the $($m[2]) tool, the script run: $($m[3])$(if ($m[4]) { ', the reason naming the move' })" $ok "$got $said"
         }
@@ -816,6 +832,11 @@ if ($SelfTest) {
                 if ($got -cne $(if ($move -cin 'echo', 'CD', 'PUSHD', 'POPD') { 'not named' } else { 'named' })) { "${move}: $got" }
             })
         & $check '`false && <move> <clean>; git restore a.txt` from the dirty tree under the Bash tool, the script run: refused, naming each of the eight moves as one that may not run, and neither `echo` nor `CD`, `PUSHD` or `POPD`' ($wrong.Count -eq 0) ($wrong -join '; ')
+        $named = @(foreach ($tool in 'Bash', 'PowerShell') {
+                $r = & $run (@{ tool_name = $tool; cwd = $repo; tool_input = @{ command = "false && c${zero}d '$clean'; git restore a.txt" } } | ConvertTo-Json -Compress)
+                if ($r.Code -ne 2 -or $r.Text -match 'may not run') { "${tool}: $($r.Code) $($r.Text)" }
+            })
+        & $check '`false && c<U+200B>d <clean>; git restore a.txt` from the dirty tree under either tool, the script run: refused, naming no move (#596)' ($named.Count -eq 0) ($named -join '; ')
         # The bound of 64 branches, on either side (PR #576's review, finding H): six pushes that
         # may not run, each to a directory of its own, still refused; seven NOT checked.
         $far = 1..7 | ForEach-Object { $d = Join-Path $temp "far$_"; $null = New-Item -ItemType Directory -Force $d; $d }
