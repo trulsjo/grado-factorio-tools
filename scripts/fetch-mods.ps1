@@ -1164,10 +1164,11 @@ function Test-ModStore {
         'a set link that cannot be replaced is put back, and no link is in the work folder when that is deleted' = {
             $stood = & $linkIn 'git-2'
             $seen = [System.Collections.Generic.List[int]]::new()
+            $refuse = @{ Now = $true }
             $r = & {
                 function Move-Folder {
                     param($Path, $Destination)
-                    if ((Split-Path $Path -Leaf) -ceq 'mod') { throw 'rename refused' }
+                    if ($refuse.Now -and (Split-Path $Path -Leaf) -ceq 'mod') { throw 'rename refused' }
                     [IO.Directory]::Move($Path, $Destination)
                 }
                 function Remove-Item {
@@ -1176,10 +1177,13 @@ function Test-ModStore {
                     Microsoft.PowerShell.Management\Remove-Item @PSBoundParameters
                 }
                 & $fetch 'git-2' @{ Name = $ModName; Version = '1.0.0'; Git = $repoB }
+                $refuse.Now = $false
+                & $fetch 'replaced' $gitPin | Out-Null
+                & $fetch 'replaced' @{ Name = $ModName; Version = '1.0.0'; Git = $repoB } | Out-Null
             }
             Write-Host "    linked to $(& $linkIn 'git-2'); links in each folder deleted: $($seen -join ', ')"
             $r.Threw -match 'rename refused' -and $stood -and (& $linkIn 'git-2') -ceq $stood -and (& $readIn 'git-2') -ceq 'repo-a v1.0.0' -and
-                $seen.Count -gt 0 -and -not ($seen -ne 0) -and
+                (& $readIn 'replaced') -ceq 'repo-b v1.0.0' -and $seen.Count -gt 0 -and -not ($seen -ne 0) -and
                 -not @(Get-ChildItem -LiteralPath (Join-Path $root 'git-2') -Force -Filter '.staging-*')
         }
         'a branch is not taken for a tag of its name, whether or not that tag is there' = {
@@ -1281,6 +1285,12 @@ function Test-ModStore {
         'a folder in a pin with a separator at its end is the same repository as without' = {
             $r = & $fetch 'ended' @{ Name = $ModName; Version = '1.0.0'; Git = "$repoA$([IO.Path]::DirectorySeparatorChar)" }
             -not $r.Threw -and (& $linkIn 'ended') -and (& $linkIn 'ended') -ceq (& $linkIn 'git-2')
+        }
+        'a pin can name a file by a relative path, as a bundle' = {
+            git -C $repoB bundle create -q (Join-Path $root 'mod.bundle') --all
+            Push-Location -LiteralPath $root
+            try { $r = & $fetch 'bundle' @{ Name = $ModName; Version = '1.0.0'; Git = 'mod.bundle' } } finally { Pop-Location }
+            -not $r.Threw -and (& $readIn 'bundle') -ceq 'repo-b v1.0.0'
         }
     }
     # These start a portal of their own: one whose downloads fail, and two that count two at once.
