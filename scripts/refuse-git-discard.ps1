@@ -465,13 +465,13 @@ if ($SelfTest) {
             foreach ($w in $tried) {
                 $joined = [bool] ($w -match '^(&>|[<>])')
                 $want = if ($listed -ccontains $w) { 2 } elseif ($joined) { 1 } else { 0 }
-                foreach ($before in '', '2', '*', '{fd}') {
+                foreach ($before in '', '2', '10', '*', '{fd}') {
                     $expected = if ($before -eq '{fd}' -or ($before -and $w[0] -eq '&')) { 0 } else { $want }
                     $got = Get-RedirectionWordCount "$before$w"
                     if ($got -ne $expected) { "``$before$w`` takes $got word(s), by the list $expected" }
                 }
             })
-        & $check "the list of redirection forms is the one Get-RedirectionWordCount takes, among $($tried.Count) words of operator characters, each alone and after ``2``, ``*`` and ``{fd}``" ($drift.Count -eq 0) ($drift -join '; ')
+        & $check "the list of redirection forms is the one Get-RedirectionWordCount takes, among $($tried.Count) words of operator characters, each alone and after ``2``, ``10``, ``*`` and ``{fd}``" ($drift.Count -eq 0) ($drift -join '; ')
         $picked = Get-RedirectionWordCount '{fd}>'
         $passed = & $verdict (Get-GitRefusal 'git {fd}>out restore a.txt' $repo -GitBash)
         & $check '`{fd}>`, which bash reads as a redirection, is an expected miss: it is taken for none, and `git {fd}>out restore a.txt` is let through' ($picked -eq 0 -and $passed -eq 'through') "$picked, $passed"
