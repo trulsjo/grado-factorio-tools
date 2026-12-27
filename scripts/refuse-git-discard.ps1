@@ -591,6 +591,9 @@ if ($SelfTest) {
             @("pushd -- -n; git restore a.txt", $repo, 'Bash', 'unchecked', '`pushd -- -n` moves where this does not follow'),
             @("pushd '$clean'; popd -PassThru; git restore a.txt", $repo, 'PowerShell', 'refused', "``popd`` returns to where ``pushd '$clean'`` started"),
             @("Pop-Location; git restore a.txt", $repo, 'PowerShell', 'unchecked', '`Pop-Location` has no `Push-Location` before it'),
+            # In capitals, each names its own push still.
+            @("POPD; git restore a.txt", $repo, 'PowerShell', 'unchecked', '`POPD` has no `pushd` before it'),
+            @("POP-LOCATION; git restore a.txt", $repo, 'PowerShell', 'unchecked', '`POP-LOCATION` has no `Push-Location` before it'),
             @("Push-Location '$clean'; Pop-Location; git restore a.txt", $repo, 'Bash', 'unchecked', '`Pop-Location` is no Git Bash command'),
             # Git Bash's `cd`, `pushd` and `popd` are lowercase alone; in any other case each is
             # no command there, after a keyword too (#590). Under the PowerShell tool `CD` is
