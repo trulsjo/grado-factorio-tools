@@ -35,12 +35,13 @@
     the new commits' committer is the one the repository's and the user's own settings name.
 
     WHAT IT CANNOT SEE. Whether the new message is true: that is the reviewer's. A tag that has the
-    name -Base is given, as origin/main typed there, which git reads before the branch. A push to a
-    remote other than `origin`, or one this clone has not fetched. A commit-msg hook is not run: the
-    commit check beside this script is run directly, and a check of the repository's own that its
-    hook chains, as the modpack's member-change-check.ps1, is not. Where the commit check is not
-    there, it says the messages were NOT checked and goes on. The committer date is the time of the
-    rewrite. The replaced commits stay in the reflog.
+    name -Base is given, as origin/main typed there, which git reads before the branch; or, with no
+    -Base and no such branch, a tag spelled refs/remotes/origin/main, which git reads in its place.
+    A push to a remote other than `origin`, or one this clone has not fetched. A commit-msg hook is
+    not run: the commit check beside this script is run directly, and a check of the repository's
+    own that its hook chains, as the modpack's member-change-check.ps1, is not. Where the commit
+    check is not there, it says the messages were NOT checked and goes on. The committer date is the
+    time of the rewrite. The replaced commits stay in the reflog.
 
 .PARAMETER Commit
     The commit to reword: a hash, or anything `git rev-parse` takes.

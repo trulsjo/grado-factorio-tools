@@ -52,8 +52,9 @@
     A tools path built in more than one step, as 'vendor/grado-factorio-tools' and then 'scripts',
     or written with backslashes. A script here that loads a changed one, which a consumer may run:
     name it too. A tag that has the name -Base is given, as origin/main typed there, which git reads
-    before the branch: give refs/remotes/origin/main. A binary file's lines. Whether a consumer's
-    pin holds the script at all.
+    before the branch: give refs/remotes/origin/main; or, with no such branch, a tag spelled that
+    way in full, which git reads in its place. A binary file's lines. Whether a consumer's pin holds
+    the script at all.
 
 .PARAMETER Script
     The changed scripts, comma-separated, each by its path under scripts/.
