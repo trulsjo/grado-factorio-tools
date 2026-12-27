@@ -16,8 +16,9 @@
     `git rev-parse --local-env-vars` lists: the installed git's own list, so one a later git adds is
     cleared too. It removes those of $GIT_NOT_LISTED as well, which git reads and leaves off that
     list (git 2.56.1): GIT_REFERENCE_BACKEND makes git read and write another repository's branches,
-    and GIT_ATTR_SOURCE names a tree to read .gitattributes from, and fails a command in a
-    repository without it. It returns the ones it removed, by name, with their values. A process
+    GIT_ATTR_SOURCE names a tree to read .gitattributes from, and fails a command in a repository
+    without it, and GIT_NAMESPACE hides a local repository's branches and tags from a fetch. It
+    returns the ones it removed, by name, with their values. A process
     started after it is not handed them either.
 
     -Keep names those to leave as they are. A script a hook runs needs that where the variable says
@@ -42,7 +43,7 @@
     -SelfTest, run as a script, holds the cases; it needs git.
 #>
 
-$GIT_NOT_LISTED = 'GIT_REFERENCE_BACKEND', 'GIT_ATTR_SOURCE'
+$GIT_NOT_LISTED = 'GIT_REFERENCE_BACKEND', 'GIT_ATTR_SOURCE', 'GIT_NAMESPACE'
 
 function Clear-GitEnvironment {
     param([string[]] $Keep = @())
@@ -81,7 +82,7 @@ if ($MyInvocation.InvocationName -ne '.' -and $args -contains '-SelfTest') {
     $still = { @($listed | Where-Object { $null -ne [Environment]::GetEnvironmentVariable($_) }) -join ' ' }
     $cases = [ordered] @{
         'every variable git rev-parse --local-env-vars lists is cleared, and each git reads and does not list, all set before the call, and another is left' = {
-            $unlisted = 'GIT_REFERENCE_BACKEND', 'GIT_ATTR_SOURCE'
+            $unlisted = 'GIT_REFERENCE_BACKEND', 'GIT_ATTR_SOURCE', 'GIT_NAMESPACE'
             & $set ($listed + $unlisted); $env:GIT_NOT_NAMED = 'mine'
             $null = Clear-GitEnvironment
             $left = $env:GIT_NOT_NAMED
