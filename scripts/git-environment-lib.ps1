@@ -81,7 +81,7 @@ if ($MyInvocation.InvocationName -ne '.' -and $args -contains '-SelfTest') {
     $set = { param([string[]] $names) foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, "value of $name") } }
     $still = { @($listed | Where-Object { $null -ne [Environment]::GetEnvironmentVariable($_) }) -join ' ' }
     $cases = [ordered] @{
-        'every variable git rev-parse --local-env-vars lists is cleared, and each git reads and does not list, all set before the call, and another is left' = {
+        'every variable git rev-parse --local-env-vars lists is cleared, and GIT_REFERENCE_BACKEND, GIT_ATTR_SOURCE and GIT_NAMESPACE, all set before the call, and another is left' = {
             $unlisted = 'GIT_REFERENCE_BACKEND', 'GIT_ATTR_SOURCE', 'GIT_NAMESPACE'
             & $set ($listed + $unlisted); $env:GIT_NOT_NAMED = 'mine'
             $null = Clear-GitEnvironment
