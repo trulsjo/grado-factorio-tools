@@ -242,11 +242,10 @@
     and a move after a shell keyword, each read as the section on a command after a shell keyword
     says; each form of redirection, from one list checked against what Get-RedirectionWordCount
     takes, quoted as the command and as an exclude pattern, and each that bash has joined to an
-    empty quoted target;
-    a move whose name holds a zero-width space read as none, under either tool, from the dirty
-    tree and from the clean one; six pushes that may not run refused, and seven NOT checked, past
-    the bound; a call that holds no command, one outside a repository, one with `--git-dir` and one
-    with an unpaired quote
+    empty quoted target; a move whose name holds a zero-width space read as none, under either tool,
+    from the dirty tree and from the clean one; six pushes that may not run refused, and seven NOT
+    checked, past the bound; a call that holds no command, one outside a repository, one with
+    `--git-dir` and one with an unpaired quote
     let through with the NOT-checked message; the script run on a Git Bash path to the dirty tree,
     exit 2 under the Bash tool, and exit 0 with the NOT-checked JSON under the PowerShell tool,
     where the call names no tool and where it names `bash`, on Windows. Then the first example's
