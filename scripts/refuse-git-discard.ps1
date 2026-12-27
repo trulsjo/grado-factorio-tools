@@ -480,7 +480,9 @@ if ($SelfTest) {
         $dirtyTree = Get-TreeState $repo; $cleanTree = Get-TreeState $clean
         & {
             function Get-TreeState { param([string] $Dir, [switch] $Ignored) if ($Ignored) { $ignoredTree } elseif ($Dir -eq $clean) { $cleanTree } else { $dirtyTree } }
-            foreach ($form in $listed + @($forms -notlike '&*' | ForEach-Object { "2$_" }) + '2>&1') {
+            foreach ($form in $listed + @($forms -notlike '&*' | ForEach-Object { "2$_" }) + '2>&1' + '*>') {
+                # In bash the `*` of `*>` is a word of its own, so nothing is joined to that one.
+                $joins = $form -cne '*>' -and $noSuchForm -cnotcontains $form
                 $calls = @(foreach ($q in "'", '"') {
                         # Quoted, it is the command, and the rest its arguments: no `cd` is made,
                         # and a `git` there is not run (Truls, 2026-12-26, on #598).
@@ -492,13 +494,13 @@ if ($SelfTest) {
                         # With an empty quoted target joined on it is one word, and git the command
                         # as the hook reads it. bash runs git after `<<<`, `<<` and `<<-` alone, and
                         # fails the others on the empty target; those it lacks are left out.
-                        if ($noSuchForm -cnotcontains $form) { , @("$form$q$q git restore a.txt", $true, 'refused') }
+                        if ($joins) { , @("$form$q$q git restore a.txt", $true, 'refused') }
                     })
                 $missed = @(foreach ($call in $calls) {
                         $got = & $verdict (Get-GitRefusal $call[0] $repo -GitBash:$call[1])
                         if ($got -ne $call[2]) { "$($call[0].Replace("'$clean'", '<clean>')) under the $(if ($call[1]) { 'Bash' } else { 'PowerShell' }) tool: $got" }
                     })
-                & $check "``$form``, quoted as the command and after ``-e``$(if ($noSuchForm -cnotcontains $form) { ', and joined to an empty quoted target' }), in either quote: each of $($calls.Count) calls refused, but for the 2 where a git after the quoted word is no command" ($missed.Count -eq 0) ($missed -join '; ')
+                & $check "``$form``, quoted as the command and after ``-e``$(if ($joins) { ', and joined to an empty quoted target' }), in either quote: each of $($calls.Count) calls refused, but for the 2 where a git after the quoted word is no command" ($missed.Count -eq 0) ($missed -join '; ')
             }
         }
         $compound = 'git status && git reset --hard', 'git log -1; git stash', "echo x |`ngit checkout other", '(git switch other)',
