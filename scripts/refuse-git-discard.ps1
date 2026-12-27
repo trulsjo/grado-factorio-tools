@@ -476,10 +476,11 @@ if ($SelfTest) {
         $passed = & $verdict (Get-GitRefusal 'git {fd}>out restore a.txt' $repo -GitBash)
         & $check '`{fd}>`, which bash reads as a redirection, is an expected miss: it is taken for none, and `git {fd}>out restore a.txt` is let through' ($picked -eq 0 -and $passed -eq 'through') "$picked, $passed"
         # The trees' states are read once and answered from here, in place of two git processes for
-        # each call below; the reading of the command is the hook's own.
+        # each call below; the reading of the command is the hook's own. A folder that is neither
+        # tree is no call's, so to be asked of one stops the self-test.
         $dirtyTree = Get-TreeState $repo; $cleanTree = Get-TreeState $clean
         & {
-            function Get-TreeState { param([string] $Dir, [switch] $Ignored) if ($Ignored) { $ignoredTree } elseif ($Dir -eq $clean) { $cleanTree } else { $dirtyTree } }
+            function Get-TreeState { param([string] $Dir, [switch] $Ignored) if ($Dir -ceq $clean) { $cleanTree } elseif ($Dir -cne $repo) { throw "the hook asked for the state of $Dir, which is neither tree of these cases" } elseif ($Ignored) { $ignoredTree } else { $dirtyTree } }
             foreach ($form in $listed + @($forms -notlike '&*' | ForEach-Object { "2$_" }) + '2>&1' + '*>') {
                 # In bash the `*` of `*>` is a word of its own, so nothing is joined to that one.
                 $joins = $form -cne '*>' -and $noSuchForm -cnotcontains $form
