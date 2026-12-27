@@ -12,14 +12,14 @@
     that write changed the other repository. Git sets them itself for the hooks it runs in a linked
     worktree and in a submodule, so a script a hook starts can be handed them.
 
-    Clear-GitEnvironment [-Keep <names>] removes from this process each variable that
-    `git rev-parse --local-env-vars` lists: the installed git's own list, so one a later git adds is
-    cleared too. It removes those of $GIT_NOT_LISTED as well, which git reads and leaves off that
-    list (git 2.56.1): GIT_REFERENCE_BACKEND makes git read and write another repository's branches,
+    Clear-GitEnvironment [-Keep <names>] removes from this process each variable that `git rev-parse
+    --local-env-vars` lists: the installed git's own list, so one a later git adds is cleared too.
+    It removes those of $GIT_NOT_LISTED as well, which git reads and leaves off that list (git
+    2.56.1): GIT_REFERENCE_BACKEND makes git read and write another repository's branches,
     GIT_ATTR_SOURCE names a tree to read .gitattributes from, and fails a command in a repository
     without it, and GIT_NAMESPACE hides a local repository's branches and tags from a fetch. It
-    returns the ones it removed, by name, with their values. A process
-    started after it is not handed them either.
+    returns the ones it removed, by name, with their values. A process started after it is not
+    handed them either.
 
     -Keep names those to leave as they are. A script a hook runs needs that where the variable says
     what the hook is to read: on `git commit <path>` GIT_INDEX_FILE names the index of that commit
