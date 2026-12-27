@@ -1720,13 +1720,16 @@ function Invoke-SelfTest {
                     -PlayerDataPath $creds -BaseUrl ('http://localhost:' + $port) | Out-Null
             }
             catch { $thrown = $_.Exception.Message }
-            & $stopPortal $job
-
-            $sawToken = (Get-Content -LiteralPath $log4 -Raw -ErrorAction SilentlyContinue) -match [regex]::Escape($sentinel)
+            # Read before the stop call: one that is lost leaves an error of its own, which pushes
+            # out another. The second call here finds no portal, so one is lost each time.
             $errorDump = ($Error | Format-List * -Force | Out-String)
             # Newest first. The one record a failed request adds pushes out the oldest, number 1.
             $stayed = @($Error | ForEach-Object { "$_" } | Where-Object { $_ -like 'earlier error *' }) -join ','
             $expected = @(for ($i = $before; $i -gt 1; $i--) { "earlier error $i" }) -join ','
+            & $stopPortal $job
+            if ($before) { & $stopPortal $job }
+
+            $sawToken = (Get-Content -LiteralPath $log4 -Raw -ErrorAction SilentlyContinue) -match [regex]::Escape($sentinel)
             if (-not $sawToken) {
                 Write-Host '  FAILED: the token never reached the download request, so this proves nothing.'
                 $failures++
