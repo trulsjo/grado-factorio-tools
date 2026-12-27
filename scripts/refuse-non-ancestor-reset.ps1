@@ -81,9 +81,10 @@
     the Bash tool and the PowerShell tool: the sequence of #482 and each refused form refused; each
     let-through form let through; a target that does not resolve, and the other cases above, NOT
     checked; `git -C` and a `cd` judged where they point. Then run as the script: the refusal's
-    words, the NOT-checked JSON, and a copy with no hook-matcher.ps1 beside it. Then the first
-    example's command, and the command -Settings wires, through sh. Needs git, and sh: the one on
-    the path, or the one Git for Windows ships. Exit 0 means every case held.
+    words, the NOT-checked JSON, a move whose name holds a zero-width space read as none under each
+    tool, and a copy with no hook-matcher.ps1 beside it. Then the first example's command, and the
+    command -Settings wires, through sh. Needs git, and sh: the one on the path, or the one Git for
+    Windows ships. Exit 0 means every case held.
 
 .PARAMETER Settings
     With -SelfTest: the .claude/settings.json whose PreToolUse command naming this script the wired
@@ -319,6 +320,16 @@ if ($SelfTest) {
         $silent = & $run (& $call 'git reset --soft HEAD~1')
         $broken = & $run 'not json'
         & $check 'run as the script, a reset onto an ancestor exits 0 in silence, and a call that cannot be read exits 0 and is said NOT checked' ($silent.Code -eq 0 -and -not $silent.Text.Trim() -and $broken.Code -eq 0 -and "$(& $told $broken)" -match 'NOT checked') "$($silent.Code) $($silent.Text) | $($broken.Code) $($broken.Text)"
+        # Neither shell has a command so named, so the reset runs where the shell stood (#596); a
+        # real `cd` beside it leaves the repository, and the reset is NOT checked there.
+        $wrong = @(foreach ($tool in 'Bash', 'PowerShell') {
+                foreach ($case in @("c$([char] 0x200B)d", 'refused'), @('cd', 'unchecked')) {
+                    $r = & $run (& $call "$($case[0]) '$outside'; git reset --soft main" $tool)
+                    $got = if ($r.Code -eq 2) { 'refused' } elseif ($r.Code -eq 0 -and "$(& $told $r)" -match 'NOT checked') { 'unchecked' } else { "exit $($r.Code) $($r.Text)" }
+                    if ($got -cne $case[1]) { "$tool, $($case[1]) expected: $got" }
+                }
+            })
+        & $check 'run as the script, `c<U+200B>d <outside>; git reset --soft main` is refused under each tool, and with `cd` NOT checked' ($wrong.Count -eq 0) ($wrong -join '; ')
         $lone = Join-Path $outside (Split-Path $PSCommandPath -Leaf)
         Copy-Item -LiteralPath $PSCommandPath -Destination $lone
         $alone = & $run (& $call 'git reset --soft main') $lone
