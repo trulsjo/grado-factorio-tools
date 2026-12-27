@@ -12,9 +12,12 @@
     that write changed the other repository. Git sets them itself for the hooks it runs in a linked
     worktree and in a submodule, so a script a hook starts can be handed them.
 
-    Clear-GitEnvironment [-Keep <names>] [-Also <names>] removes from this process each variable
-    that `git rev-parse --local-env-vars` lists: the installed git's own list, so one a later git
-    adds is cleared too. It returns the ones it removed, by name, with their values. A process
+    Clear-GitEnvironment [-Keep <names>] removes from this process each variable that
+    `git rev-parse --local-env-vars` lists: the installed git's own list, so one a later git adds is
+    cleared too. It removes those of $GIT_NOT_LISTED as well, which git reads and leaves off that
+    list (git 2.56.1): GIT_REFERENCE_BACKEND makes git read and write another repository's branches,
+    and GIT_ATTR_SOURCE names a tree to read .gitattributes from, and fails a command in a
+    repository without it. It returns the ones it removed, by name, with their values. A process
     started after it is not handed them either.
 
     -Keep names those to leave as they are. A script a hook runs needs that where the variable says
@@ -23,20 +26,15 @@
     `git -c <setting>` hands the setting on in GIT_CONFIG_PARAMETERS, so a check that reads a
     setting would miss it. #662 lists the scripts that keep one.
 
-    -Also names those to clear besides, which git reads and does not list, as below. The caller
-    names them, as a later git may list them, or read others.
-
     Restore-GitEnvironment <what Clear returned> puts them back. An environment variable belongs to
     the whole process, so a script run inside a pwsh session, and not by `pwsh -File`, would leave
     the caller's git reading another repository than before. In a finally, it runs on `exit` too.
 
     WHAT FAILS. Clear-GitEnvironment throws where git gives no list, and has removed nothing then.
 
-    WHAT IT CANNOT SEE. A variable git reads but does not list is left, unless -Also names it. Two
-    are such (git 2.56.1): GIT_REFERENCE_BACKEND makes git read and write another repository's
-    branches, and GIT_ATTR_SOURCE names a tree to read .gitattributes from, and fails a command in a
-    repository without it. GIT_CONFIG_GLOBAL, GIT_TRACE and GIT_CEILING_DIRECTORIES name no
-    repository. What a kept variable names.
+    WHAT IT CANNOT SEE. A variable that a later git reads, and that neither its list nor
+    $GIT_NOT_LISTED holds, is left. So are GIT_CONFIG_GLOBAL, GIT_TRACE and GIT_CEILING_DIRECTORIES,
+    which name no repository. What a kept variable names.
 
     WHAT ELSE GOES. The list holds GIT_CONFIG_COUNT and GIT_CONFIG_PARAMETERS, so a setting handed
     on in the environment, as a user.email or a safe.directory, is not read either.
@@ -44,12 +42,14 @@
     -SelfTest, run as a script, holds the cases; it needs git.
 #>
 
+$GIT_NOT_LISTED = 'GIT_REFERENCE_BACKEND', 'GIT_ATTR_SOURCE'
+
 function Clear-GitEnvironment {
-    param([string[]] $Keep = @(), [string[]] $Also = @())
+    param([string[]] $Keep = @())
     $names = @(git rev-parse --local-env-vars)
     if ($LASTEXITCODE -or -not $names) { throw 'git did not list the variables that name its repository, so none was cleared.' }
     $cleared = [ordered] @{}
-    foreach ($name in $names + $Also) {
+    foreach ($name in $names + $GIT_NOT_LISTED) {
         if ($name -cin $Keep) { continue }
         $value = [Environment]::GetEnvironmentVariable($name)
         if ($null -eq $value) { continue }
@@ -71,36 +71,30 @@ if ($MyInvocation.InvocationName -ne '.' -and $args -contains '-SelfTest') {
     $temp = Join-Path ([IO.Path]::GetTempPath()) "git-environment-selftest-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     $repo = Join-Path $temp 'repo'; $other = Join-Path $temp 'other'
     New-Item -ItemType Directory -Path $temp | Out-Null
-    $listed = @(git rev-parse --local-env-vars)
-    # Each listed variable as the caller has it, put back when the cases end. Removed through Env:,
-    # as pwsh hands SetEnvironmentVariable a $null as '', which sets the variable empty.
+    $listed = @(git rev-parse --local-env-vars) + $GIT_NOT_LISTED
+    # Each of these as the caller has it, put back when the cases end. Removed through Env:, as pwsh
+    # hands SetEnvironmentVariable a $null as '', which sets the variable empty.
     $unset = { param([string[]] $names) foreach ($name in $names) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue } }
     $callers = [ordered] @{}
     foreach ($name in $listed) { $value = [Environment]::GetEnvironmentVariable($name); if ($null -ne $value) { $callers[$name] = $value } }
     $set = { param([string[]] $names) foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, "value of $name") } }
     $still = { @($listed | Where-Object { $null -ne [Environment]::GetEnvironmentVariable($_) }) -join ' ' }
     $cases = [ordered] @{
-        'every variable git rev-parse --local-env-vars lists is cleared, each set before the call, and one it does not list is left' = {
-            & $set $listed; $env:GIT_NOT_LISTED = 'mine'
+        'every variable git rev-parse --local-env-vars lists is cleared, and each git reads and does not list, all set before the call, and another is left' = {
+            $unlisted = 'GIT_REFERENCE_BACKEND', 'GIT_ATTR_SOURCE'
+            & $set ($listed + $unlisted); $env:GIT_NOT_NAMED = 'mine'
             $null = Clear-GitEnvironment
-            $left = $env:GIT_NOT_LISTED; & $unset 'GIT_NOT_LISTED'
-            Write-Host "    $($listed.Count) listed; still set: '$(& $still)'"
-            $listed.Count -gt 1 -and (& $still) -ceq '' -and $left -ceq 'mine' }
+            $left = $env:GIT_NOT_NAMED
+            $kept = @($unlisted | Where-Object { Test-Path -LiteralPath "Env:$_" })
+            & $unset (@($unlisted) + 'GIT_NOT_NAMED')
+            Write-Host "    $($listed.Count) set; still set: '$(& $still)$kept'"
+            $listed.Count -gt $unlisted.Count + 1 -and (& $still) -ceq '' -and -not $kept -and $left -ceq 'mine' }
         'each name -Keep gives is as it was, and the others are cleared' = {
             & $set $listed
             $null = Clear-GitEnvironment -Keep 'GIT_INDEX_FILE', 'GIT_CONFIG_COUNT'
             Write-Host "    still set: '$(& $still)'"
             (& $still) -ceq (@($listed | Where-Object { $_ -in 'GIT_INDEX_FILE', 'GIT_CONFIG_COUNT' }) -join ' ') -and $env:GIT_INDEX_FILE -ceq 'value of GIT_INDEX_FILE' -and
                 $env:GIT_CONFIG_COUNT -ceq 'value of GIT_CONFIG_COUNT' }
-        'a name -Also gives, which git does not list, is cleared with the listed ones and put back, and another is left' = {
-            & $set 'GIT_DIR'; $env:GIT_NOT_LISTED = 'mine'; $env:GIT_NOT_NAMED = 'mine too'
-            $cleared = Clear-GitEnvironment -Also 'GIT_NOT_LISTED', 'GIT_NOT_SET'
-            $between = "$(& $still)|$env:GIT_NOT_LISTED|$env:GIT_NOT_NAMED"
-            Restore-GitEnvironment $cleared
-            $after = "$(& $still)|$env:GIT_NOT_LISTED|$(Test-Path -LiteralPath Env:GIT_NOT_SET)"
-            & $unset 'GIT_NOT_LISTED', 'GIT_NOT_NAMED'
-            Write-Host "    between: '$between'; after: '$after'"
-            $between -ceq '||mine too' -and $after -ceq 'GIT_DIR|mine|False' }
         'what was cleared is put back with its value, one that was not set stays unset, and with none set there is nothing to put back' = {
             & $set 'GIT_DIR', 'GIT_PREFIX'
             $cleared = Clear-GitEnvironment
