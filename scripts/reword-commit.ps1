@@ -61,16 +61,16 @@
 .PARAMETER SelfTest
     Prove, giving no -Base, that GIT_DIR naming another repository and a tag named origin/main
     change neither the repository nor the commits reworded, and that a tip and a commit below the
-    tip are reworded with trees, authors, dates and later
-    messages kept, that a commit off the branch, one already pushed, staged changes, a detached HEAD
-    and a merge commit to replay are refused, and that a rejected message, a scope the repository's
-    commit-scopes.txt or -ScopeFile does not list among them, leaves the branch where it was. A copy
-    of the script beside a commit check that commits proves a branch moved while it runs keeps that
-    commit, and beside one that leaves the branch's lock file, that git's reason is shown and no
-    move is claimed. Needs git, for a fixture repository in a temp directory, built once and copied
-    for each case, and commit-check.ps1 beside this script. Its git, and each process it starts,
-    reads a global config of its own, empty (#542), so a value the machine's global config sets, as
-    a core.hooksPath, is not seen by it.
+    tip are reworded with trees, authors, dates and later messages kept, that a commit off the
+    branch, one already pushed, staged changes, a detached HEAD and a merge commit to replay are
+    refused, and that a rejected message, a scope the repository's commit-scopes.txt or -ScopeFile
+    does not list among them, leaves the branch where it was. A copy of the script beside a commit
+    check that commits proves a branch moved while it runs keeps that commit, and beside one that
+    leaves the branch's lock file, that git's reason is shown and no move is claimed. Needs git, for
+    a fixture repository in a temp directory, built once and copied for each case, and
+    commit-check.ps1 beside this script. Its git, and each process it starts, reads a global config
+    of its own, empty (#542), so a value the machine's global config sets, as a core.hooksPath, is
+    not seen by it.
 
 .EXAMPLE
     From a consumer's root:
