@@ -492,8 +492,9 @@ if ($SelfTest) {
                         , @("git clean -f -e $q$form$q -x", $true, 'refused')
                         , @("git clean -f -e $q$form$q -x", $false, 'refused')
                         # With an empty quoted target joined on it is one word, and git the command
-                        # as the hook reads it. bash runs git after `<<<`, `<<` and `<<-` alone, and
-                        # fails the others on the empty target; those it lacks are left out.
+                        # as the hook reads it. bash runs git after `<<<`, `<<` and `<<-`, and after
+                        # `2>&1`, whose target is the `1`; it fails the others on the empty target,
+                        # and those it lacks are left out.
                         if ($joins) { , @("$form$q$q git restore a.txt", $true, 'refused') }
                     })
                 $missed = @(foreach ($call in $calls) {
