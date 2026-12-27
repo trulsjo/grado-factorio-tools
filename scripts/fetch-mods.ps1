@@ -1236,7 +1236,7 @@ function Test-ModStore {
             $refs = { @(git -C $repoB for-each-ref) + @(git -C $repoB rev-parse HEAD) + @(git -C $repoB status --short) -join ' ' }
             $before = & $refs
             $theirs = Join-Path $repoB '.git'
-            $names = @{ GIT_DIR = $theirs; GIT_WORK_TREE = $repoB; GIT_INDEX_FILE = Join-Path $theirs 'index'; GIT_ATTR_SOURCE = 'no-such-tree'
+            $names = @{ GIT_DIR = $theirs; GIT_WORK_TREE = $repoB; GIT_INDEX_FILE = Join-Path $theirs 'index'; GIT_ATTR_SOURCE = 'no-such-tree'; GIT_NAMESPACE = 'theirs'
                 GIT_REFERENCE_BACKEND = "files://$($theirs.Replace('\', '/'))" }
             foreach ($name in $names.Keys) { [Environment]::SetEnvironmentVariable($name, $names[$name]) }
             try {
