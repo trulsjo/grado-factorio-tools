@@ -323,7 +323,8 @@
     quote, which is not found; and a revert-run.ps1 command in a code block continued on the next
     line, whose -Defaults or -Conditions stands there, which is not found, so the table fails.
     A tag that has the name -Main is given, as origin/main typed there, which git reads before the
-    branch.
+    branch; or, with no -Main and no such branch, a tag spelled refs/remotes/origin/main, which git
+    reads in its place.
 
 .PARAMETER Path
     The file holding the body, as handed to `gh pr create --body-file`.

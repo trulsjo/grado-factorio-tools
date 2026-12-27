@@ -206,7 +206,8 @@
     -Base, a condition the diff deletes, which leaves nothing to drop, or one it changes by a line
     outside the operand, as the `if (` above it.
     A tag that has the name -Base is given, as origin/main typed there, which git reads before the
-    branch, so reverts are left out: give refs/remotes/origin/main.
+    branch, so reverts are left out: give refs/remotes/origin/main; or, with no such branch, a tag
+    spelled that way in full, which git reads in its place.
 
 .PARAMETER Copy
     The git working tree to revert in. Left out, a clone of the HEAD of the repository the run is

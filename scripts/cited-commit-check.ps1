@@ -42,11 +42,12 @@
     fetched the pre-reword copy of a commit, so CI is blind to the case #815 had, and a clone that
     made the commit is not. A prefix two objects share. A hash of 6 characters or fewer. -Main as
     this clone last fetched it. A tag that has the name -Main is given, as origin/main typed there,
-    which git reads before the branch. Whether a commit on main is the one the prose means. A hash
-    in a fence, in an exempt page, or in a file -Path does not name. A fence opened after a > or a
-    list marker on its line is not seen as one, so the lines in it are read. -SelfTest runs the
-    reading on a scratch repository, and the script once through pwsh from a folder whose name is
-    not ASCII; its exit code is not held.
+    which git reads before the branch; or, with no -Main and no such branch, a tag spelled
+    refs/remotes/origin/main, which git reads in its place. Whether a commit on main is the one the
+    prose means. A hash in a fence, in an exempt page, or in a file -Path does not name. A fence
+    opened after a > or a list marker on its line is not seen as one, so the lines in it are read.
+    -SelfTest runs the reading on a scratch repository, and the script once through pwsh from a
+    folder whose name is not ASCII; its exit code is not held.
 
 .PARAMETER Path
     The git pathspecs of the files to read, as globs from the repository root. The tracked .md,
