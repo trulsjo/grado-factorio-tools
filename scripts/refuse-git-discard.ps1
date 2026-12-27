@@ -238,9 +238,10 @@
     the section on a command after `!` says, `! !` flipping back and a group skipped whole not
     flipped, and under the PowerShell tool `! git restore a.txt` let through as before; a git call
     and a move after a shell keyword, each read as the section on a command after a shell keyword
-    says; a move whose name holds a zero-width space read as none, under either tool; six pushes
-    that may not run refused, and seven NOT checked, past the bound; a call that
-    holds no command, one outside a repository, one with `--git-dir` and one with an unpaired quote
+    says; a move whose name holds a zero-width space read as none, under either tool, from the dirty
+    tree and from the clean one; six pushes that may not run refused, and seven NOT checked, past
+    the bound; a call that holds no command, one outside a repository, one with `--git-dir` and one
+    with an unpaired quote
     let through with the NOT-checked message; the script run on a Git Bash path to the dirty tree,
     exit 2 under the Bash tool, and exit 0 with the NOT-checked JSON under the PowerShell tool,
     where the call names no tool and where it names `bash`, on Windows. Then the first example's
@@ -630,6 +631,11 @@ if ($SelfTest) {
             @("Set-Loc${zero}ation '$clean'; git restore a.txt", $repo, 'Bash', 'refused', ''),
             @("c${zero}d '$clean'; git restore a.txt", $repo, 'PowerShell', 'refused', ''),
             @("Set-Loc${zero}ation '$clean'; git restore a.txt", $repo, 'PowerShell', 'refused', ''),
+            # The other way: from the clean tree git runs there, and a real `cd` is refused.
+            @("c${zero}d '$repo'; git restore a.txt", $clean, 'Bash', 'through', ''),
+            @("cd '$repo'; git restore a.txt", $clean, 'Bash', 'refused', ''),
+            @("c${zero}d '$repo'; git restore a.txt", $clean, 'PowerShell', 'through', ''),
+            @("cd '$repo'; git restore a.txt", $clean, 'PowerShell', 'refused', ''),
             # A move with no target, of any kind, under either tool, leaves the place not known,
             # named; a comment is no target (#582). A bare Push-Location leaves the stack not
             # known too.
