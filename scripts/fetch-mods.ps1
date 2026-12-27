@@ -842,7 +842,7 @@ function Start-FakePortal {
         [switch] $HoldForTwo
     )
 
-    $job = Start-ThreadJob -ScriptBlock {
+    $job = Start-ThreadJob -Name 'fetch-mods self-test portal' -ScriptBlock {
         param($port, $log, $name, $version, $sha1, $zip, $fail, $hold)
         $held = [System.Collections.Generic.List[object]]::new()
         $h = [System.Net.HttpListener]::new()
@@ -906,6 +906,12 @@ function Start-FakePortal {
         catch { Start-Sleep -Milliseconds 100 }
     }
     $job
+}
+
+function Remove-FakePortal {
+    <#  Remove what is left of the portals, and none of the session's own jobs, listed beside.  #>
+    Get-Job -Name 'fetch-mods self-test portal' -ErrorAction SilentlyContinue |
+        Remove-Job -Force -ErrorAction SilentlyContinue
 }
 
 function Test-ModStore {
@@ -1764,12 +1770,23 @@ function Invoke-SelfTest {
         else { Write-Host '  ok: the two errors held before are there, in order, and none made meanwhile' }
 
         # -------------------------------------------------------------------------------------
+        Write-Host 'self-test: a session that runs this in itself keeps its own jobs.'
+        $own = Start-ThreadJob -Name 'held' -ScriptBlock { Start-Sleep 600 }
+        $job = Start-FakePortal -Port $port -RequestLog (Join-Path $temp 'requests-jobs.log') -Name $modName `
+            -Version '1.0.0' -ClaimedSha1 $trueSha1
+        Remove-FakePortal
+        $stayed = @($own, $job | Where-Object { Get-Job -Id $_.Id -ErrorAction SilentlyContinue } | ForEach-Object Name) -join ', '
+        $own, $job | Remove-Job -Force -ErrorAction SilentlyContinue
+        if ($stayed -cne 'held') { Write-Host "  FAILED: the jobs left are '$stayed', not the session's own alone."; $failures++ }
+        else { Write-Host "  ok: the portal's job is removed, and the session's own is left" }
+
+        # -------------------------------------------------------------------------------------
         Write-Host 'self-test: the store.'
         $failures += Test-ModStore -ScriptPath $ScriptPath -Temp $temp -PinFile $fixture -ModName $modName `
             -Zip $zip -Sha1 $trueSha1 -PlayerDataPath $creds -Port $port -StopPortal $stopPortal
     }
     finally {
-        Get-Job -ErrorAction SilentlyContinue | Remove-Job -Force -ErrorAction SilentlyContinue
+        Remove-FakePortal
         Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
     }
 
