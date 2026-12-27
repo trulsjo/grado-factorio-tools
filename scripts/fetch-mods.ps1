@@ -217,9 +217,6 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'mod-store-lib.ps1')
 . (Join-Path $PSScriptRoot 'git-environment-lib.ps1')
 
-# What git 2.56.1 reads and does not list: another repository's branches, and a tree for attributes.
-$GIT_NOT_LISTED = 'GIT_REFERENCE_BACKEND', 'GIT_ATTR_SOURCE'
-
 # Off Windows there is no %APPDATA%, and Join-Path fails on it before -SelfTest can start
 # (grado-factorio-tools#117). The path is then the caller's to give.
 if (-not $PlayerDataPath -and $env:APPDATA) { $PlayerDataPath = Join-Path $env:APPDATA 'Factorio\player-data.json' }
@@ -489,7 +486,7 @@ function Save-GitMod {
 
     Write-Host "  $Name`: cloning $Tag from $Url"
     # First, as it throws where git lists no variables, and nothing is to be put back then.
-    $cleared = Clear-GitEnvironment -Keep 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT' -Also $GIT_NOT_LISTED
+    $cleared = Clear-GitEnvironment -Keep 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT'
     # GIT_TERMINAL_PROMPT=0 so a moved tag or a private URL fails instead of blocking on a prompt
     # this script has no way to answer.
     $previous = $env:GIT_TERMINAL_PROMPT, $env:GIT_ATTR_NOSYSTEM
@@ -1843,7 +1840,7 @@ function Invoke-SelfTest {
 # ---------------------------------------------------------------------------------------------
 
 if ($SelfTest) {
-    $cleared = Clear-GitEnvironment -Also $GIT_NOT_LISTED
+    $cleared = Clear-GitEnvironment
     try { Invoke-KeepingErrors { Invoke-SelfTest -ScriptPath $PSCommandPath -UserPinFile $PinFile } }
     finally { Restore-GitEnvironment $cleared }
 }
