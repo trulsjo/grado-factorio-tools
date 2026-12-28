@@ -384,6 +384,8 @@ function Invoke-SelfTest {
         Write-Host "    exit $code"
         @{ Code = $code; Text = $said -join "`n" }
     }
+    # Gives a folder a time of its own: two made within one tick of the clock are taken for one.
+    $apart = { param([string] $Folder) [IO.Directory]::SetCreationTimeUtc($Folder, [datetime]::UtcNow.AddDays(-1)) }
     # Each file and folder under a path, with its size and when it was written. The time is asked of
     # each by its path, as a folder's own listing can show an older one on Windows.
     $listing = {
@@ -477,6 +479,7 @@ function Invoke-SelfTest {
         'one folder spelled two ways is one, and two folders are two (Windows)' = {
             if (-not $IsWindows) { Write-Host '    not run: off Windows a path without links has one spelling'; return $true }
             $s = & $newStore 'spelled'
+            & $apart $s.B
             (Test-SameFolder "\\?\$($s.Store)" $s.Store) -and -not (Test-SameFolder $s.A $s.B)
         }
         'the record of a set filled anew while -Remove runs stays' = {
@@ -498,6 +501,7 @@ function Invoke-SelfTest {
             $s = & $newStore 'two-stores'
             $elsewhere = Join-Path $s.Root 'store-2'
             & $newLink (Join-Path $s.A 'm3') (Join-Path (& $newCopy $elsewhere '3.0.0') 'mod')
+            & $apart $elsewhere
             $r = & $prune $s.Store @{ Remove = $true }
             $r.Code -eq 0 -and (& $has $s) -ceq '1.0.0 2.0.0' -and (Test-Path -LiteralPath (Join-Path $s.A 'm3' 'data.bin'))
         }
