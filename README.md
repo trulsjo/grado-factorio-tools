@@ -315,7 +315,7 @@ holds its own copy, until
 An agent session's tooling writes state files into the directory its shell stands in, and a file
 inside a mod in the cache is part of what the game loads. `scripts/refuse-cd-into-mod-cache.ps1`
 is a hook that refuses a shell command which would stand in `.mod-cache` under a repository root,
-and lets through one that reads the cache by path.
+or in the mod store every project shares, and lets through one that reads either by path.
 
 This repository cannot wire it for a consumer, and keeps no mod cache of its own: a session reads
 its hooks from the consumer's own tracked settings. A consumer's line in its
@@ -325,11 +325,14 @@ its hooks from the consumer's own tracked settings. A consumer's line in its
 [ADR 0004](docs/adr/0004-a-shared-hook-is-wired-from-the-pin-by-each-consumer.md) rules.
 
 `-Root` is the repository whose cache is guarded, and `-CacheName` names the caches, a
-comma-separated list that defaults to `.mod-cache`; the `case` has to name each. The `case`
-keeps PowerShell from starting before every shell command. Exit 2 refuses and says what to do
-instead. Any other failure exits non-zero and not 2, and says on stderr that the command was not
-checked: no `-Root`, an empty `-CacheName`, a tool call it cannot read, or `hook-matcher.ps1`,
-which reads a Git Bash path, not beside it.
+comma-separated list that defaults to `.mod-cache`; the `case` has to name each. The shared store
+is guarded at its default place without a parameter, once the `case` holds its name as the
+example's does, and `-StoreDirectory` names one kept elsewhere, whose name the `case` then holds
+too. The `case` keeps PowerShell from starting before every shell command. Exit 2 refuses and says
+what to do instead. Any other failure exits non-zero and not 2, and says on stderr that the command
+was not checked: no `-Root`, an empty `-CacheName`, a tool call it cannot read, or a library not
+beside it, `hook-matcher.ps1`, which reads a Git Bash path, or `mod-store-lib.ps1`, which says where
+the store is.
 
 Where the script is not there, as in a clone whose submodule is not initialised, the example's
 command lets the shell command run and prints JSON whose `systemMessage` and `additionalContext`
@@ -347,7 +350,8 @@ the example's command reaches the script, and that it tells the agent where the 
 there. A consumer runs `-SelfTest -Settings .claude/settings.json` to prove the same of its own
 wiring, found by the script's name wherever it stands in the file: one that
 refuses the command in that branch, says nothing on stdout, or prints JSON a quote in its
-message has broken, fails. So does one whose `matcher` would not start the hook for the `Bash`
+message has broken, fails. So does one whose `case` lacks the shared store's name, and one whose
+`matcher` would not start the hook for the `Bash`
 tool and for the `PowerShell` tool: a line above the failing case names the tool and the file.
 How a matcher is read is in `scripts/hook-matcher.ps1`, from the client's hooks reference. What
 the hook cannot see is in its header.

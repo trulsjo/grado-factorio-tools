@@ -1,8 +1,9 @@
 <#
 .SYNOPSIS
     A hook for agent sessions: refuses a shell command that changes directory into a mod cache,
-    .mod-cache/ under the repository root it is given, or each directory -CacheName names there.
-    Exit 2 refuses the command before it runs and says what to do instead; exit 0 lets it run.
+    .mod-cache/ under the repository root it is given, or each directory -CacheName names there, or
+    into the mod store every project shares. Exit 2 refuses the command before it runs and says what
+    to do instead; exit 0 lets it run.
 
 .DESCRIPTION
     WHY (grado-factorio-modpack#150, where this was written). An agent session's tooling writes
@@ -11,16 +12,23 @@
     and a file inside a mod is part of what the game loads. Reading the cache by path from the
     repository root leaves nothing behind.
 
+    THE SHARED MOD STORE (#649), which fetch-mods.ps1 fills and the links in a cache lead to, is
+    guarded too, with no parameter to give: a file left inside a mod there is loaded by every
+    project whose set links to that copy. It is guarded where Get-DefaultModStore in
+    mod-store-lib.ps1 puts it, and one a consumer keeps elsewhere is named with -StoreDirectory, and
+    guarded beside it. Where the variable the default is built from, LOCALAPPDATA or HOME, is not
+    set there is no default store, and the caches are guarded as ever.
+
     HOW A CONSUMER WIRES IT. This repository cannot, and keeps no mod cache to guard (#323 ruling
     7): a session reads its hooks from the consumer's own tracked settings. In
     .claude/settings.json, a PreToolUse hook on the two shell tools, matcher `Bash|PowerShell`,
     whose command is the first example below, the wired command (ADR 0004). A consumer that names
     other caches gives them after -CacheName on its own line, and in the `case` with each letter in
-    both cases, as the example has it.
+    both cases, as the example has it. One with a store elsewhere does so with -StoreDirectory.
 
     The session hands the hook the tool call as JSON on stdin: this reads `tool_input.command` and
-    `cwd`. The `case` starts this script only when that JSON holds the cache's name, in
-    either case since Windows opens the folder by both (#657), because starting PowerShell took a
+    `cwd`. The `case` starts this script only when that JSON holds the cache's name or the store's,
+    in either case since Windows opens the folder by both (#657), because starting PowerShell took a
     second on the machine it was written on (2026-10-06) and the hook runs before every shell
     command.
 
@@ -40,40 +48,45 @@
     wired command does.
 
     WHAT IT REFUSES. A cd, chdir, pushd, sl, Set-Location or Push-Location, standing where a command
-    can stand, whose target resolves to the cache or anything under it: relative or absolute, and on
-    Windows with either slash, as C:\... or C:/.... In a call the Bash tool makes on Windows, Git
-    Bash's /c/... is read as C:/..., by hook-matcher.ps1's ConvertFrom-GitBashPath, as
-    refuse-git-discard.ps1 and refuse-pr-body.ps1 read it, and WSL's /mnt/c/... is too, by this
+    can stand, whose target resolves to a cache, a store or anything under one: relative or
+    absolute, and on Windows with either slash, as C:\... or C:/.... In a call the Bash tool makes
+    on Windows, Git Bash's /c/... is read as C:/..., by hook-matcher.ps1's ConvertFrom-GitBashPath,
+    as refuse-git-discard.ps1 and refuse-pr-body.ps1 read it, and WSL's /mnt/c/... is too, by this
     script alone: Git Bash has no /mnt/c, so the cd it refuses would fail, where a discard hook's
     git call read so would be judged where it does not run. A /mnt/c/... the shared reading would
     decline without its /mnt, as one with a line feed in it, is read as written, and so is
     /MNT/c/.... In a call the PowerShell tool makes, each is read as written, as pwsh reads it,
     C:\c\... (#568, ruled at triage 2026-12-07); and so in a call that names no tool, as
     refuse-git-discard.ps1 reads one (PR #564's review, finding A). A leading ~ is the home
-    directory under either. Where hook-matcher.ps1 cannot be loaded, the command runs and is said to
-    be NOT checked, as for a call it cannot read: on stderr, exit 1. A relative target is resolved
-    from where the earlier ones in the command left the shell, and from where it started, since one
-    in a subshell does not last. A target it cannot resolve - one holding a variable, a substitution
-    or a wildcard
-    - is refused if it holds the cache's name. And any command at all while the shell already stands
-    in the cache, unless it begins by changing directory out.
+    directory under either. Where hook-matcher.ps1 or mod-store-lib.ps1 cannot be loaded, the
+    command runs and is said to be NOT checked, as for a call it cannot read: on stderr, exit 1. A
+    relative target is resolved from where the earlier ones in the command left the shell, and from
+    where it started, since one in a subshell does not last. A target it cannot resolve - one
+    holding a variable, a substitution or a wildcard - is refused if it holds the cache's name, or
+    the store's last two folders one after the other, as grado-factorio-tools/mod-store, with either
+    separator. And any command at all while the shell already stands in a cache or a store, unless
+    it begins by changing directory out.
 
-    WHAT IT LETS THROUGH. Everything else, and so a command that reads, lists or searches the cache
-    by path, and a script that is given a path and never stands there, as fetch-mods.ps1,
+    WHAT IT LETS THROUGH. Everything else, and so a command that reads, lists or searches a cache or
+    a store by path, and a script that is given a path and never stands there, as fetch-mods.ps1,
     get-dump.ps1 and the load harness are.
 
     WHAT IT CANNOT SEE. A script or program that changes directory itself. A target that reaches the
-    cache through a variable, a wildcard, a link or a junction whose text does not say so. `git -C`,
-    and a tool's own working-directory option. Off Windows,
-    a target written with a backslash, which pwsh takes as a separator there and this does not
-    (ruled for grado-factorio-tools#113); and /c/... or /mnt/c/... is read there as the path it
-    says, not as a drive. Anything under WSL, where it has not been run. It reads the command as
-    text and does not parse the shell, so `cd .mod-cache` where a command could stand is refused
-    inside a quoted string too: after a `;`, `&`, `|`, `(` or `{`, or at the start of a line. And
-    whether a consumer's settings still reach it, unless -SelfTest is given them. That reads the
-    wired command and the matchers of the entries that run it, and nothing else of the settings: not
-    a handler's `if`, which narrows further, and not whether a session reads a matcher as
-    hook-matcher.ps1 does.
+    cache or the store through a variable, a wildcard, a link, a junction or a Windows short name
+    whose text does not say so, as a link into the store from another folder; or in two steps, the
+    first through a variable, as `cd "$LOCALAPPDATA" && cd grado-factorio-tools/mod-store`; or
+    behind a substitution that holds quotes or parentheses of its own, as
+    `cd "$(dirname "$X")/.mod-cache"`. A store right under a root, as D:/mods, is not known behind a
+    variable. A store a fetch was given with its own -StoreDirectory and this was not. `git -C`, and
+    a tool's own working-directory option. Off Windows, a target written with a backslash, which
+    pwsh takes as a separator there and this does not, but for the store's behind a variable (ruled
+    for grado-factorio-tools#113); and /c/... or /mnt/c/... is read there as the path it says, not
+    as a drive. Anything under WSL, where it has not been run. It reads the command as text and does
+    not parse the shell, so `cd .mod-cache` where a command could stand is refused inside a quoted
+    string too: after a `;`, `&`, `|`, `(` or `{`, or at the start of a line. And whether a
+    consumer's settings still reach it, unless -SelfTest is given them. That reads the wired command
+    and the matchers of the entries that run it, and nothing else of the settings: not a handler's
+    `if`, which narrows further, and not whether a session reads a matcher as hook-matcher.ps1 does.
 
     TO CHECK IT, run the second example below.
 
@@ -87,37 +100,43 @@
     gives them here and in the wiring's `case`, each letter in both cases. The refusal names the
     cache the command would stand in.
 
+.PARAMETER StoreDirectory
+    A mod store kept elsewhere than the default, guarded beside it. A relative path is read from
+    -Root. The wiring's `case` then holds its folder's name too, each letter in both cases.
+
 .PARAMETER SelfTest
     Prove it refuses what it should and lets the rest through, that a wired command reaches it, and
     that the wiring tells the agent where the script is not there. A cd to the cache by /c/... or
     /mnt/c/... is refused in a Bash call, and let through in a PowerShell call or one naming no
-    tool; ~ is read under both; and with hook-matcher.ps1 not beside a copy of the script, a call is
-    NOT checked, exit 1 naming it, and that copy's -SelfTest fails at once, naming it. With
-    -Settings, also that the matcher beside that command starts the hook for both shell tools. The
-    cases that run the wiring need sh: the one on the path, or the one Git for Windows ships. Off
-    Windows the cases that are a Windows way of writing a path are not run, and each says so on its
-    line: a backslash as separator, Git Bash's /c/... and WSL's /mnt/c/.... What each platform
-    printed, and when, is in docs/measurements.md.
+    tool; ~ is read under both; and with a library not beside a copy of the script, a call is NOT
+    checked, exit 1 naming it, and that copy's -SelfTest fails at once, naming it. The default store
+    is a folder in the temporary one for these cases, so none is about the real one. With -Settings,
+    also that the matcher beside that command starts the hook for both shell tools. The cases that
+    run the wiring need sh: the one on the path, or the one Git for Windows ships. Off Windows the
+    cases that are a Windows way of writing a path are not run, and each says so on its line: a
+    backslash as separator, Git Bash's /c/... and WSL's /mnt/c/.... The default store's case drops
+    Git Bash's form and the capitals there. What each platform printed, and when, is in
+    docs/measurements.md.
 
 .PARAMETER Settings
     With -SelfTest: a consumer's .claude/settings.json. The cases that run the wiring then run the
     command wired there, the first command of any PreToolUse entry that names this script, found by
     its name and not by its place (#315 ruling 3), with that file's repository as the project, where
     they would otherwise run the first example's command against this script. A consumer runs this
-    to know its wiring still reaches the hook, and still tells the agent when it cannot. A last
-    case, run only with -Settings, reads the matcher of that entry (grado-factorio-tools#120) and
-    fails, naming the tool and the file, unless a session would start the hook for the Bash tool and
-    for the PowerShell tool. An entry with no matcher passes: it is started for every tool. How a
-    matcher is read is in hook-matcher.ps1. The example's command comes from no file and has no
-    matcher, so without -Settings none is read.
+    to know its wiring still reaches the hook, for the store's name too, and still tells the agent
+    when it cannot. A last case, run only with -Settings, reads the matcher of that entry
+    (grado-factorio-tools#120) and fails, naming the tool and the file, unless a session would start
+    the hook for the Bash tool and for the PowerShell tool. An entry with no matcher passes: it is
+    started for every tool. How a matcher is read is in hook-matcher.ps1. The example's command
+    comes from no file and has no matcher, so without -Settings none is read.
 
 .EXAMPLE
     The wired command: the PreToolUse hook a consumer puts in its .claude/settings.json, as
     HOW A CONSUMER WIRES IT says. It gives -CacheName its default, .mod-cache; a consumer with
-    other caches names each there and in the `case`. Where the script is not there, it names the
-    missing path to the agent and lets the command run.
+    other caches names each there and in the `case`, and the store's pattern stays beside them.
+    Where the script is not there, it names the missing path to the agent and lets the command run.
 
-        i=$(cat); case $i in *[Mm][Oo][Dd]-[Cc][Aa][Cc][Hh][Ee]*) h="$CLAUDE_PROJECT_DIR/vendor/grado-factorio-tools/scripts/refuse-cd-into-mod-cache.ps1"; if [ -f "$h" ]; then printf '%s' "$i" | pwsh -NoProfile -File "$h" -Root "$CLAUDE_PROJECT_DIR" -CacheName .mod-cache; else m='refuse-cd-into-mod-cache: vendor/grado-factorio-tools/scripts/refuse-cd-into-mod-cache.ps1 was not found, so this command was NOT checked by the mod-cache hook. git submodule update --init fetches the script.'; printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}' "$m" "$m"; fi;; esac
+        i=$(cat); case $i in *[Mm][Oo][Dd]-[Cc][Aa][Cc][Hh][Ee]*|*[Mm][Oo][Dd]-[Ss][Tt][Oo][Rr][Ee]*) h="$CLAUDE_PROJECT_DIR/vendor/grado-factorio-tools/scripts/refuse-cd-into-mod-cache.ps1"; if [ -f "$h" ]; then printf '%s' "$i" | pwsh -NoProfile -File "$h" -Root "$CLAUDE_PROJECT_DIR" -CacheName .mod-cache; else m='refuse-cd-into-mod-cache: vendor/grado-factorio-tools/scripts/refuse-cd-into-mod-cache.ps1 was not found, so this command was NOT checked by the mod-cache hook. git submodule update --init fetches the script.'; printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}' "$m" "$m"; fi;; esac
 
 .EXAMPLE
     To check it, from a repository root. The first is refused with exit 2, the second passes
@@ -132,6 +151,7 @@
 param(
     [string] $Root,
     [string[]] $CacheName = @('.mod-cache'),
+    [string] $StoreDirectory,
     [switch] $SelfTest,
     [string] $Settings
 )
@@ -140,21 +160,25 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 # ConvertFrom-GitBashPath, which refuse-git-discard.ps1 and refuse-pr-body.ps1 read a path with
-# too, and Get-HookWiring and Get-UnstartedShellTool for -SelfTest. Loaded here so that a file
-# not there is said, not thrown.
+# too, and Get-HookWiring and Get-UnstartedShellTool for -SelfTest; and Get-DefaultModStore. Loaded
+# here so that a file not there is said, not thrown.
 $loadError = $null
-try { . "$PSScriptRoot/hook-matcher.ps1" } catch { $loadError = $_.Exception.Message }
+foreach ($library in 'hook-matcher.ps1', 'mod-store-lib.ps1') {
+    try { . "$PSScriptRoot/$library" } catch { $loadError ??= "$library, beside this script, could not be loaded ($($_.Exception.Message))" }
+}
 
 # Under pwsh -File, -CacheName a,b arrives as one string.
 $CacheName = @($CacheName | ForEach-Object { $_ -split ',' } | ForEach-Object Trim | Where-Object { $_ })
 
 function Test-EntersCache {
-    <#  Whether $Command, run by a shell standing in $Cwd, would stand in $Root/$CacheName.  #>
+    <#  Whether $Command, run by a shell standing in $Cwd, would stand in $Root/$CacheName, or,
+        given -Store, a full path, in that folder instead.  #>
     param(
         [Parameter(Mandatory)] [AllowEmptyString()] [string] $Command,
         [Parameter(Mandatory)] [string] $Cwd,
         [Parameter(Mandatory)] [string] $Root,
         [string] $CacheName = '.mod-cache',
+        [string] $Store,
         [switch] $GitBash
     )
 
@@ -173,17 +197,32 @@ function Test-EntersCache {
         if ($IsWindows -and $p -cmatch '\A/mnt(/[a-zA-Z](?:/.*)?)\z') { $p = $Matches[1] }
         ConvertFrom-GitBashPath $p
     }
-    $cache = [IO.Path]::GetFullPath((Join-Path $Root $CacheName))
-    $inside = { param($p) $p -eq $cache -or $p.StartsWith($cache + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) }
+    $guarded = if ($Store) { $Store } else { [IO.Path]::GetFullPath((Join-Path $Root $CacheName)) }
+    # What a target that cannot be resolved is refused for holding: the cache's name, or the store's
+    # last two folders, as either shell separates them. One folder's name alone, as mods, is no sign
+    # of the store, so a store right under a root is found by its path only.
+    $named = if (-not $Store) { [regex]::Escape($CacheName) }
+    else {
+        $folders = $Store.Substring([IO.Path]::GetPathRoot($Store).Length) -split '[\\/]+' | Where-Object { $_ } | Select-Object -Last 2 | ForEach-Object { [regex]::Escape($_) }
+        if (@($folders).Count -eq 2) { $folders -join '[\\/]+' } else { '(?!)' }
+    }
+    $inside = { param($p) $p -eq $guarded -or $p.StartsWith([IO.Path]::TrimEndingDirectorySeparator($guarded).TrimEnd('/') + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) }
 
     $start = $here = [IO.Path]::GetFullPath((& $native $Cwd), $Root)
+    # A target is each part joined to the one before it: a quoted one, ${BASE}, $(...) or plain
+    # text, up to a space, a redirection or what ends a command. A quote after the first part opens
+    # a quoted one only where a path could go on behind it: else it closes a string the whole
+    # command stands in, as in bash -c "ls; cd docs" && echo "done". A digit between a quote and a
+    # > is the redirection's, as pwsh reads "a"2>$null.
+    $part = '\$\{[^}]*\}|\$\([^()]*\)|(?!(?<=["''])[\d*]>)[^\s;&|)}<>"'']'
+    $ends = '(?![\s;&|)}<>])'
     $moves = [regex]::Matches($Command,
-        '(?:^|[;&|({\n]|\b(?:then|do|else|if|elif|while|until)\s)\s*(?:cd|chdir|pushd|sl|Set-Location|Push-Location)\s+(?:--?\w*\s+)*("[^"]*"|''[^'']*''|[^\s;&|)}]+)', 'IgnoreCase')
+        "(?:^|[;&|({\n]|\b(?:then|do|else|if|elif|while|until)\s)\s*(?:cd|chdir|pushd|sl|Set-Location|Push-Location)\s+(?:--?\w*\s+)*((?:`"[^`"]*`"|'[^']*'|$part|[`"'])(?:`"$ends[^`"]*`"|'$ends[^']*'|$part|[`"'])*)", 'IgnoreCase')
     if ((& $inside $here) -and -not ($moves.Count -and $moves[0].Index -eq 0)) { return $true }
     foreach ($m in $moves) {
-        $target = $m.Groups[1].Value.Trim('"', "'")
+        $target = ($m.Groups[1].Value -replace '"([^"]*)"|''([^'']*)''', '$1$2').Trim('"', "'")
         if ($target -match '[$`%*?]') {
-            if ($target -match [regex]::Escape($CacheName)) { return $true }
+            if ($target -match $named) { return $true }
             continue
         }
         $here = [IO.Path]::GetFullPath((& $native $target), $here)
@@ -193,7 +232,7 @@ function Test-EntersCache {
 }
 
 if ($SelfTest) {
-    if ($loadError) { Write-Host "FAILED - self-test: hook-matcher.ps1, beside this script, could not be loaded ($loadError)."; exit 1 }
+    if ($loadError) { Write-Host "FAILED - self-test: $loadError."; exit 1 }
     $fixture = Join-Path ([IO.Path]::GetTempPath()) 'refuse-cd-selftest/repo'
     # The fixture as Git Bash writes it. Off Windows there is no drive to name, and the cases
     # that use this are not run: /c stands in so that their lines still show the form.
@@ -236,6 +275,25 @@ if ($SelfTest) {
         @('cd ../.mod-cache/Grado_ABC', 'docs', $true),
         @('cd docs && cd ../.mod-cache', '.', $true),
         @('cd "$CACHE/.mod-cache/Grado_ABC"', '.', $true),
+        @('cd "$CACHE"/.mod-cache/Grado_ABC', '.', $true),
+        @('cd ${CACHE}/.mod-cache', '.', $true),
+        @('cd "docs"/../.mod-cache', '.', $true),
+        @('cd ".mod-cache"/a', '.', $true),
+        # A target of several parts, each quoted or not.
+        @("cd `".mod-cache`"'/a'", '.', $true),
+        @('cd "$A"/${B}/.mod-cache', '.', $true),
+        @('cd "$A"/"b c"/.mod-cache', '.', $true),
+        @('cd $(dirname x)/.mod-cache', '.', $true),
+        # A redirection is no part of the target.
+        @('cd ".mod-cache">/dev/null && ls', '.', $true),
+        @('cd .mod-cache>/dev/null && ls', '.', $true),
+        @("cd 'docs'>/dev/null; cd '../.mod-cache'", '.', $true),
+        @('cd ".mod-cache"2>$null', '.', $true, 'both', 'PowerShell'),
+        @('cd "../..">/dev/null && ls', '.mod-cache/Grado_ABC', $false),
+        @('cd "$X">.mod-cache/log', '.', $false),
+        # The quote behind the target closes the string the command stands in, and opens none.
+        @('bash -c "ls; cd .mod-cache" && echo "done"', '.', $true),
+        @('bash -c "ls; cd docs" && ls ".mod-cache"', '.', $false),
         @('ls', '.mod-cache/Grado_ABC', $true),
         @('cd flib', '.mod-cache/Grado_ABC', $true),
         @('git status && cd ../..', '.mod-cache/Grado_ABC', $true),
@@ -261,7 +319,7 @@ if ($SelfTest) {
     $skipped = 0
     $n = 0
     # The last case reads a settings file, and without -Settings there is none.
-    $total = $cases.Count + 10 + [bool] $Settings
+    $total = $cases.Count + 17 + [bool] $Settings
     foreach ($c in $cases) {
         $n++
         $tool = if ($c.Count -gt 4) { $c[4] } else { 'Bash' }
@@ -317,32 +375,72 @@ if ($SelfTest) {
         $skipped++
         Write-Host ("self-test {0}/{1}: a /mnt/c/... path with a line feed or a carriage return in it, and /mnt/cd/... -- skipped: a Windows way of writing a path, not run off Windows" -f $n, $total)
     }
-    # hook-matcher.ps1, which holds ConvertFrom-GitBashPath, not beside the script: a call is let
-    # through and said to be NOT checked, on stderr with exit 1 as for a call it cannot read, and
-    # the copy's -SelfTest fails at once, naming the file. The copy never reaches this case: its
-    # load check stops it first, and with that check reverted its first case does, as
-    # Test-EntersCache calls ConvertFrom-GitBashPath under $ErrorActionPreference Stop.
+    # A library not beside the script: a call is let through and said to be NOT checked, on stderr
+    # with exit 1 as for a call it cannot read, and the copy's -SelfTest fails at once, naming the
+    # file. The copy never reaches this case, as its load check stops it first.
+    foreach ($missing in 'hook-matcher.ps1', 'mod-store-lib.ps1') {
+        $n++
+        $alone = Join-Path ([IO.Path]::GetTempPath()) "refuse-cd-alone-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+        try {
+            New-Item -ItemType Directory $alone | Out-Null
+            foreach ($file in (Split-Path $PSCommandPath -Leaf), 'hook-matcher.ps1', 'mod-store-lib.ps1') {
+                if ($file -cne $missing) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $alone }
+            }
+            $copy = Join-Path $alone (Split-Path $PSCommandPath -Leaf)
+            # Its streams apart: the header says NOT checked goes to stderr, and stdout stays empty.
+            $call = @{ tool_name = 'Bash'; cwd = $fixture; tool_input = @{ command = 'cd .mod-cache' } } | ConvertTo-Json -Compress
+            $loneErr = Join-Path $alone 'stderr.txt'
+            $both = 'call', 'self-test' | ForEach-Object -ThrottleLimit 2 -Parallel {
+                $out = if ($_ -ceq 'call') { $using:call | pwsh -NoProfile -File $using:copy -Root $using:fixture 2> $using:loneErr | Out-String }
+                else { pwsh -NoProfile -File $using:copy -SelfTest 2>&1 | Out-String }
+                @{ Run = $_; Out = $out; Code = $LASTEXITCODE }
+            }
+            $lone = $both | Where-Object { $_.Run -ceq 'call' }
+            $lone.Text = Get-Content -Raw -LiteralPath $loneErr
+            $loneTest = $both | Where-Object { $_.Run -ceq 'self-test' }
+            $loneTest.Text = $loneTest.Out
+        }
+        finally {
+            Remove-Item -LiteralPath $alone -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        $file = [regex]::Escape($missing)
+        $ok = $lone.Code -eq 1 -and "$($lone.Text)" -match 'NOT checked' -and "$($lone.Text)" -match $file -and -not $lone.Out.Trim() -and
+            $loneTest.Code -eq 1 -and $loneTest.Text -match "FAILED - self-test: $file, beside this script, could not be loaded" -and $loneTest.Text -notmatch 'self-test 1/'
+        Write-Host ("self-test {0}/{1}: with {2} not beside it, a call is NOT checked, exit 1 naming the file, and -SelfTest fails at once naming it -- {3}" -f $n, $total, $missing, $(if ($ok) { 'ok' } else { 'FAILED' }))
+        if (-not $ok) { $failures++; Write-Host "    call: $($lone.Code), stdout: $($lone.Out) stderr: $($lone.Text)"; Write-Host "    self-test: $($loneTest.Code) $($loneTest.Text)" }
+    }
+    # A store at a path like the default one's, read in this process: each way of writing it, and a
+    # folder below it, which would take the wiring's own cases below a PowerShell each.
     $n++
-    $alone = Join-Path ([IO.Path]::GetTempPath()) "refuse-cd-alone-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
-    try {
-        New-Item -ItemType Directory $alone | Out-Null
-        Copy-Item -LiteralPath $PSCommandPath -Destination $alone
-        $copy = Join-Path $alone (Split-Path $PSCommandPath -Leaf)
-        # Its streams apart: the header says NOT checked goes to stderr, and stdout stays empty.
-        $loneErr = Join-Path $alone 'stderr.txt'
-        $lone = @{ Out = (@{ tool_name = 'Bash'; cwd = $fixture; tool_input = @{ command = 'cd .mod-cache' } } | ConvertTo-Json -Compress) | pwsh -NoProfile -File $copy -Root $fixture 2> $loneErr | Out-String }
-        $lone.Code = $LASTEXITCODE
-        $lone.Text = Get-Content -Raw -LiteralPath $loneErr
-        $loneTest = @{ Text = pwsh -NoProfile -File $copy -SelfTest 2>&1 | Out-String }
-        $loneTest.Code = $LASTEXITCODE
-    }
-    finally {
-        Remove-Item -LiteralPath $alone -Recurse -Force -ErrorAction SilentlyContinue
-    }
-    $ok = $lone.Code -eq 1 -and "$($lone.Text)" -match 'NOT checked' -and "$($lone.Text)" -match 'hook-matcher\.ps1' -and -not $lone.Out.Trim() -and
-        $loneTest.Code -eq 1 -and $loneTest.Text -match 'FAILED - self-test: hook-matcher\.ps1, beside this script, could not be loaded' -and $loneTest.Text -notmatch 'self-test 1/'
-    Write-Host ("self-test {0}/{1}: with hook-matcher.ps1 not beside it, a call is NOT checked, exit 1 naming the file, and -SelfTest fails at once naming it -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
-    if (-not $ok) { $failures++; Write-Host "    call: $($lone.Code), stdout: $($lone.Out) stderr: $($lone.Text)"; Write-Host "    self-test: $($loneTest.Code) $($loneTest.Text)" }
+    $shelf = Join-Path ([IO.Path]::GetTempPath()) 'refuse-cd-selftest/home/grado-factorio-tools/mod-store'
+    $shelf = [IO.Path]::GetFullPath($shelf)
+    $inStore = { param($c, $from = $fixture) Test-EntersCache -Command $c -Cwd $from -Root $fixture -Store $shelf -GitBash }
+    $slashed = $shelf -replace '\\', '/'
+    $wrong = @(
+        foreach ($c in "cd '$slashed@'", 'cd ../home/grado-factorio-tools/mod-store@', 'cd "$BASE/grado-factorio-tools/mod-store@"',
+            'cd "${BASE}/grado-factorio-tools/mod-store@"', 'cd ${BASE}/grado-factorio-tools/mod-store@', 'cd "$BASE"/grado-factorio-tools/mod-store@',
+            'cd "$BASE"/"grado-factorio-tools"/"mod-store@"', 'cd "$BASE\grado-factorio-tools\mod-store@"', 'cd $env:BASE\grado-factorio-tools\mod-store@',
+            'cd "${env:BASE}\grado-factorio-tools\mod-store@"', 'cd ${env:BASE}\grado-factorio-tools\mod-store@') {
+            foreach ($below in '', '/flib_0.16.2-git-x/mod') {
+                if (-not (& $inStore $c.Replace('@', $below))) { "let through: $($c.Replace('@', $below))" }
+            }
+        }
+        # A store right under a root is guarded by its path, and its one folder's name behind a
+        # variable is not taken for it.
+        $top = [IO.Path]::GetFullPath('/mods')
+        $atTop = { param($c, $store) Test-EntersCache -Command $c -Cwd $fixture -Root $fixture -Store $store }
+        if (-not (& $atTop "cd '$top/flib'" $top)) { "let through, with the store at $top`: a cd below it" }
+        if (& $atTop 'cd "$BASE/Factorio/mods"' $top) { "refused, with the store at $top`: cd `"`$BASE/Factorio/mods`"" }
+        if (& $atTop 'cd "$BASE/docs"' ([IO.Path]::GetPathRoot($top))) { 'refused, with the store at a root: cd "$BASE/docs"' }
+        foreach ($c in "cd '$(Split-Path $slashed)'", "cd '$slashed-notes'", 'cd "$BASE/mod-store"', 'cd "$BASE/grado-factorio-tools"', "ls '$slashed'", 'cd .mod-cache') {
+            if (& $inStore $c) { "refused: $c" }
+        }
+        if (-not (& $inStore 'ls' "$shelf/a/mod")) { 'let through: ls from inside it' }
+        if (-not (& $inStore 'cd ..' "$shelf/a/mod")) { 'let through: cd .. from a mod in it' }
+        if (& $inStore "cd '$fixture' && ls" $shelf) { 'refused: a cd out of it' }
+    )
+    Write-Host ("self-test {0}/{1}: a cd into the store is refused, and into a folder below it, by its path, a relative one and each form of a variable before its last two folders, and so is a command from inside it; its parent, a folder beside it, a read by path and a cd out are let through -- {2}" -f $n, $total, $(if ($wrong) { 'FAILED' } else { 'ok' }))
+    if ($wrong) { $failures++; $wrong | ForEach-Object { Write-Host "    $_" } }
     $n++
     $named = { param($c) Test-EntersCache -Command $c -Cwd $fixture -Root $fixture -CacheName 'kept-mods' }
     $ok = (& $named 'cd kept-mods/a-set') -and (& $named 'cd "$HERE/kept-mods"') -and -not (& $named 'cd .mod-cache')
@@ -454,6 +552,113 @@ if ($SelfTest) {
         $byPath.Code -eq 0 -and -not $byPath.Text.Trim() -and $plain.Code -eq 0 -and -not $plain.Text.Trim()
     Write-Host ("self-test {0}/{1}: the wired hook refuses a cd into the cache with exit 2 and a reason, its name in capitals too, as the first example's does (#657), and passes a read by path and a plain command -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
     if (-not $ok) { $failures++; Write-Host "    refused: $($refused.Code) $($refused.Text)"; Write-Host "    read: $($byPath.Code) $($byPath.Text)"; Write-Host "    plain: $($plain.Code) $($plain.Text)"; Write-Host "    in capitals: $($upper.Code) $($upper.Text)"; Write-Host "    the first example's, in capitals: $($upperForm.Code) $($upperForm.Text)" }
+    # The store through the wired command and, where -Settings wires its own, the first example's.
+    # The variable the default is built from names a folder made for this, so that no case is about
+    # the real store, and `cwd` is `.` unless the case is on it, so that a folder's name in the
+    # checkout's own path does not start the script. Four at a time, as each starts PowerShell.
+    $variable = if ($IsWindows) { 'LOCALAPPDATA' } else { 'HOME' }
+    $place = Join-Path ([IO.Path]::GetTempPath()) "refuse-cd-home-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    $was = [Environment]::GetEnvironmentVariable($variable)
+    $tail = if ($IsWindows) { 'grado-factorio-tools/mod-store' } else { '.local/share/grado-factorio-tools/mod-store' }
+    $shelf = "$($place -replace '\\', '/')/$tail"
+    $drive = if ($IsWindows) { "/$($shelf.Substring(0, 1).ToLower())$($shelf.Substring(2))" } else { $shelf }
+    $back = $tail -replace '/', [IO.Path]::DirectorySeparatorChar
+    # Each: the tool, the command, the exit it should end with, and where the shell stands.
+    $calls = @(
+        @('Bash', "cd '$shelf'", 2, '.'),
+        @('Bash', "cd '$drive/flib_0.16.2-git-x/mod' && ls", 2, '.'),
+        @('Bash', "cd `"`$$variable/$tail`"", 2, '.'),
+        @('Bash', "cd `"`${$variable}/$tail/flib_0.16.2-git-x`"", 2, '.'),
+        @('Bash', "cd `${$variable}/$tail", 2, '.'),
+        @('PowerShell', "cd `$env:$variable\$back", 2, '.'),
+        @('PowerShell', "Set-Location `"`${env:$variable}\$back`"", 2, '.'),
+        @('PowerShell', "cd `${env:$variable}\$back", 2, '.'),
+        @('Bash', 'ls', 2, "$shelf/flib_0.16.2-git-x/mod"),
+        @('Bash', "cd '$($fixture -replace '\\', '/')' && ls", 0, "$shelf/flib_0.16.2-git-x/mod"),
+        @('Bash', "ls `"`$$variable/$tail`"; cat '$shelf/flib_0.16.2-git-x/mod/info.json'", 0, '.'),
+        @('Bash', "cd '$(Split-Path $shelf)' && ls mod-store", 0, '.')
+    )
+    if ($IsWindows) { $calls += , @('Bash', "cd `"`$$variable/$($tail.ToUpper())`"", 2, '.') }
+    # The calls a wired command does not answer as it should, each with what it did.
+    $unheld = {
+        param([string] $line, [object[]] $these)
+        $these | ForEach-Object {
+            @{ Json = @{ tool_name = $_[0]; tool_input = @{ command = $_[1] }; cwd = $_[3] } | ConvertTo-Json -Compress; Asked = "$($_[0]): $($_[1])"; Code = $_[2] }
+        } | ForEach-Object -ThrottleLimit 4 -Parallel {
+            $text = $_.Json | & $using:sh -c $using:line 2>&1 | Out-String
+            $code = $LASTEXITCODE
+            $said = if ($_.Code -eq 2) { $text -match 'Refused: .* shared mod store' } else { -not $text.Trim() }
+            if ($code -ne $_.Code -or -not $said) { "$($_.Asked) -- exit $code $text" }
+        }
+    }
+    $formHere = $form.Replace('/vendor/grado-factorio-tools/scripts/', '/scripts/')
+    $here = Split-Path $PSScriptRoot -Parent
+    # Each wired command, with the project it is run for.
+    $lines = @(@{ Line = $wired; Project = $project })
+    if ($Settings) { $lines += @{ Line = $formHere; Project = $here } }
+    try {
+        [Environment]::SetEnvironmentVariable($variable, $place)
+        $n++
+        $wrong = @(foreach ($l in $lines) { $env:CLAUDE_PROJECT_DIR = $l.Project; & $unheld $l.Line $calls })
+        Write-Host ("self-test {0}/{1}: the wired hook$(if ($Settings) { ", and the first example's," }) refuses a cd into the default store, by its path$(if ($IsWindows) { ", by Git Bash's" }) and by each form of {2}, and a command from inside it, naming the store; it passes a read by path, a cd out and one to the parent folder -- {3}" -f $n, $total, $variable, $(if ($wrong) { 'FAILED' } else { 'ok' }))
+        if ($wrong) { $failures++; $wrong | ForEach-Object { Write-Host "    $_" } }
+        # The case above, on a wiring that names the caches alone: it has to see the store missed.
+        $n++
+        $env:CLAUDE_PROJECT_DIR = $here
+        $lacking = $formHere.Replace('|*[Mm][Oo][Dd]-[Ss][Tt][Oo][Rr][Ee]*', '')
+        $ok = $lacking -cne $formHere -and @(& $unheld $lacking @(, $calls[2])).Count -eq 1
+        Write-Host ("self-test {0}/{1}: that case fails for a wiring whose pattern lacks the store's name -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
+        if (-not $ok) { $failures++ }
+        # What starts the script, by a stand-in for pwsh that says so and does nothing else.
+        $n++
+        $stub = Join-Path $place 'stub'
+        New-Item -ItemType Directory -Path $stub -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $stub 'pwsh'), "#!/bin/sh`necho started`n")
+        if (-not $IsWindows) { chmod +x (Join-Path $stub 'pwsh') }
+        $path = $env:PATH
+        try {
+            $env:PATH = "$stub$([IO.Path]::PathSeparator)$path"
+            $wrong = @(foreach ($l in $lines) {
+                    $env:CLAUDE_PROJECT_DIR = $l.Project
+                    if ((& $through 'git status' $l.Line '.').Text.Trim()) { 'git status started it' }
+                    if ((& $through $calls[2][1] $l.Line '.').Text.Trim() -cne 'started') { "$($calls[2][1]) did not start it" }
+                })
+        }
+        finally { $env:PATH = $path }
+        Write-Host ("self-test {0}/{1}: the wired command starts the script for the store's name, and not for git status -- {2}" -f $n, $total, $(if ($wrong) { 'FAILED' } else { 'ok' }))
+        if ($wrong) { $failures++; $wrong | ForEach-Object { Write-Host "    $_" } }
+        # -StoreDirectory, read from -Root where it is relative, beside the default store.
+        $n++
+        # The script itself on each command, two at a time: its exit code and what it said.
+        $alone = {
+            param([string[]] $commands, [string[]] $more = @())
+            $script = $PSCommandPath
+            $answers = $commands | ForEach-Object -ThrottleLimit 2 -Parallel {
+                $json = @{ tool_name = 'Bash'; cwd = $using:fixture; tool_input = @{ command = $_ } } | ConvertTo-Json -Compress
+                $extra = $using:more
+                $text = $json | pwsh -NoProfile -File $using:script -Root $using:fixture @extra 2>&1 | Out-String
+                @{ Command = $_; Said = "$LASTEXITCODE $text" }
+            }
+            foreach ($c in $commands) { ($answers | Where-Object { $_.Command -ceq $c }).Said }
+        }
+        $asked = "cd '$(Split-Path ($fixture -replace '\\', '/'))/shared-mods/kept/a/mod'", 'cd "$BASE/shared-mods/kept"', "cd '$shelf'"
+        $stores = '[\\/]shared-mods[\\/]kept\.', '[\\/]shared-mods[\\/]kept\.', '[\\/]grado-factorio-tools[\\/]mod-store\.'
+        $said = @(& $alone $asked @('-StoreDirectory', '../shared-mods/kept/'))
+        $wrong = @(foreach ($i in 0..2) { if ($said[$i] -notmatch "^2 Refused: .* shared mod store, .*$($stores[$i])") { "$($asked[$i]) -- $($said[$i])" } })
+        Write-Host ("self-test {0}/{1}: a store named with -StoreDirectory is refused, and the default one beside it, each named -- {2}" -f $n, $total, $(if ($wrong) { 'FAILED' } else { 'ok' }))
+        if ($wrong) { $failures++; $wrong | ForEach-Object { Write-Host "    $_" } }
+        $n++
+        [Environment]::SetEnvironmentVariable($variable, $null)
+        $cache, $other = & $alone 'cd .mod-cache/a-set', 'cd docs'
+        $ok = $cache -match '^2 Refused: .* mod cache' -and $other.Trim() -ceq '0'
+        Write-Host ("self-test {0}/{1}: with {2} not set there is no default store: a cd into the cache is refused, and one elsewhere passes in silence -- {3}" -f $n, $total, $variable, $(if ($ok) { 'ok' } else { 'FAILED' }))
+        if (-not $ok) { $failures++; Write-Host "    $cache"; Write-Host "    $other" }
+    }
+    finally {
+        [Environment]::SetEnvironmentVariable($variable, $was)
+        # PowerShell keeps caches of its own under that folder.
+        Remove-Item -LiteralPath $place -Recurse -Force -ErrorAction SilentlyContinue
+    }
     # The same command for a project with no hook script, as a clone without the submodule is:
     # the command runs, and what is printed tells the agent it was not checked.
     $n++
@@ -489,7 +694,7 @@ if ($SelfTest) {
 }
 
 try {
-    if ($loadError) { throw "hook-matcher.ps1, beside this script, could not be loaded ($loadError)" }
+    if ($loadError) { throw $loadError }
     if (-not $Root) { throw 'no -Root was given, and the cache is found under it' }
     if (-not $CacheName) { throw 'no -CacheName was given, and each cache is named by it' }
     $Root = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root)
@@ -497,12 +702,15 @@ try {
     # Only the Bash tool runs Git Bash; a call naming no tool is read as pwsh reads it, as
     # refuse-git-discard.ps1 reads one (PR #564's review, finding A).
     $gitBash = $call -and $call.PSObject.Properties['tool_name'] -and [string] $call.tool_name -ceq 'Bash'
-    # The first cache the command would stand in, which the refusal names.
-    $refuse = $CacheName | Where-Object { Test-EntersCache -Command ([string] $call.tool_input.command) -Cwd ([string] $call.cwd) -Root $Root -CacheName $_ -GitBash:$gitBash } | Select-Object -First 1
+    $asked = @{ Command = [string] $call.tool_input.command; Cwd = [string] $call.cwd; Root = $Root; GitBash = $gitBash }
+    # The first cache the command would stand in, or else the first store, which the refusal names.
+    $refuse = $CacheName | Where-Object { Test-EntersCache @asked -CacheName $_ } | Select-Object -First 1
+    $stores = @(Get-DefaultModStore; $StoreDirectory) | Where-Object { $_ } | ForEach-Object { [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($_, $Root)) }
+    $refuseStore = $stores | Where-Object { Test-EntersCache @asked -Store $_ } | Select-Object -First 1
 }
 catch {
     # Loud, and not a refusal: a hook that cannot read its input must not stop every command.
-    $what = if ($loadError) { 'could not load what it reads a path with' } else { 'could not read the tool call' }
+    $what = if ($loadError) { 'could not load a library it needs' } else { 'could not read the tool call' }
     [Console]::Error.WriteLine("refuse-cd-into-mod-cache: $what, so the command was NOT checked: $($_.Exception.Message)")
     exit 1
 }
@@ -512,6 +720,16 @@ Refused: this command would stand in the mod cache, $(Join-Path $Root $refuse).
 A session's tooling writes state files into the directory its shell stands in, and a file inside a
 mod there is part of what the game loads. Run it from the repository root and name the cache by
 path instead: ls $refuse/<set>, Get-ChildItem -LiteralPath $refuse/<set>, git -C <path>, or
+a script given the path. If the shell already stands there, cd out first.
+"@)
+    exit 2
+}
+if ($refuseStore) {
+    [Console]::Error.WriteLine(@"
+Refused: this command would stand in the shared mod store, $refuseStore.
+A session's tooling writes state files into the directory its shell stands in, and a file inside a
+mod there is loaded by every project whose set links to that copy. Run it from the repository root
+and read the store by path instead: ls <path>, Get-ChildItem -LiteralPath <path>, git -C <path>, or
 a script given the path. If the shell already stands there, cd out first.
 "@)
     exit 2
