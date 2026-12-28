@@ -253,9 +253,9 @@ function Format-Age {
 }
 
 function Remove-UnusedCopy {
-    <#  Delete $Copy unless a set links to it by now. Returns Done, whether it is gone or held, and
-        Say, what became of it.  #>
-    param([Parameter(Mandatory)] [object] $Copy, [Parameter(Mandatory)] [string] $StoreDirectory)
+    <#  Delete $Copy unless a set links to it by now. $Known is what the sets held at the first
+        reading. Returns Done, whether it is gone or held, and Say, what became of it.  #>
+    param([Parameter(Mandatory)] [object] $Copy, [Parameter(Mandatory)] [string] $StoreDirectory, [string[]] $Known)
 
     $answer = { param([bool] $done, [string] $say) [pscustomobject]@{ Done = $done; Say = $say } }
     $name = $Copy.Name
@@ -271,7 +271,10 @@ function Remove-UnusedCopy {
     try {
         $sets = @(Get-RecordedSet -StoreDirectory $StoreDirectory)
         $unread = $sets | Where-Object State -EQ 'unreadable' | Select-Object -First 1 | ForEach-Object Folder
-        $held = Test-Held -Name $name -Sets $sets
+        # A Windows short name is not read back once the folder is moved. One that was not there at
+        # the first reading and leads nowhere now can be this copy's: the next run sees whose it is.
+        $short = @($sets | ForEach-Object { $_.Holds } | Where-Object { $_ -match '~' -and $_ -notin $Known -and -not (Test-Path -LiteralPath (Join-Path $StoreDirectory $_)) })
+        $held = $short -or (Test-Held -Name $name -Sets $sets)
     }
     catch { $unread = $_.Exception.GetBaseException().Message }
     if ($unread -or $held) {
@@ -349,7 +352,7 @@ function Invoke-Prune {
     }
     $left = 0
     foreach ($copy in $unused) {
-        $answer = Remove-UnusedCopy -Copy $copy -StoreDirectory $StoreDirectory
+        $answer = Remove-UnusedCopy -Copy $copy -StoreDirectory $StoreDirectory -Known @($sets | ForEach-Object { $_.Holds })
         if (-not $answer.Done) { $left++ }
         Write-Host "  $($answer.Say)"
     }
@@ -703,6 +706,28 @@ function Invoke-SelfTest {
             }
             $r.Code -eq 0 -and $r.Text -match 'kept: m_3\.0\.0' -and (& $has $s) -ceq '1.0.0 2.0.0 3.0.0' -and
                 (& $listing (Join-Path $s['3.0.0'] 'mod')) -ceq $before -and -not @(Get-ChildItem -LiteralPath $s.Store -Force -Filter '.staging-*')
+        }
+        'a link made late by the short name of a version keeps it, and one that led nowhere before keeps none (Windows)' = {
+            if (-not $IsWindows) { Write-Host '    not run: off Windows a folder has no short name'; return $true }
+            $s = & $newStore 'late-short'
+            # mklink, as New-Item writes the long name.
+            cmd /c mklink /J "$(Join-Path $s.B 'dead')" "$(Join-Path $s.Store 'NOTHER~1' 'mod')" | Out-Null
+            $short = @(cmd /c dir /x /ad $s.Store | ForEach-Object { if ($_ -match '\s(\S+~\S+)\s+m_3\.0\.0') { $Matches[1] } })
+            if (-not $short) { Write-Host '    not run: this volume gives no short names'; return $true }
+            $move = ${function:Move-Folder}
+            $late = Join-Path $s.A 'late'
+            $r = & {
+                function Move-Folder {
+                    param($Path, $Destination)
+                    if (-not (Test-Path -LiteralPath $late)) { cmd /c mklink /J $late "$(Join-Path $s.Store $short[0] 'mod')" | Out-Null }
+                    & $move -Path $Path -Destination $Destination
+                }
+                & $prune $s.Store @{ Remove = $true }
+            }
+            $kept = & $has $s
+            [IO.Directory]::Delete($late)
+            $next = & $prune $s.Store @{ Remove = $true }
+            $r.Code -eq 0 -and $r.Text -match 'kept: m_3\.0\.0' -and $kept -ceq '1.0.0 2.0.0 3.0.0' -and $next.Code -eq 0 -and (& $has $s) -ceq '1.0.0 2.0.0'
         }
         'a set that cannot be read at the second reading keeps the version, put back whole' = {
             $s = & $newStore 'late-loss'
