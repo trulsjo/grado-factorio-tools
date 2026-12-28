@@ -1063,7 +1063,7 @@ function Invoke-SelfTest {
     # waiting on a child of its own, or passes leaving a child running that holds its output open;
     # each child's process id and its start time, in UTC, go to -PidFile.
     $stub = @(
-        'param([switch] $SelfTest, [string] $Mode, [string] $PidFile, [int] $Wait, [string] $Started, [string] $Await, [string] $Ended, [string] $Name)'
+        'param([switch] $SelfTest, [string] $Mode, [string] $PidFile, [int] $Wait, [string] $Started, [string] $Await, [string] $AwaitToo, [string] $Ended, [string] $Name)'
         "`$a = 'alpha'"
         "`$b = 'beta'"
         "`$c = 'gamma'"
@@ -1074,11 +1074,11 @@ function Invoke-SelfTest {
         # another revert had edited too.
         'if ($Wait) { Start-Sleep -Seconds $Wait }'
         # -Started writes a file as the self-test starts, -Ended one as its last step before the
-        # verdict, after its line in the order file, and -Await waits up to 60 s for one, or for
-        # each of several with | between: a revert goes on only once another has started (#601) or
-        # ended (#656).
+        # verdict, after its line in the order file, and -Await waits up to 60 s for one, and for
+        # -AwaitToo's with it: a revert goes on only once another has started (#601) or ended
+        # (#656).
         "if (`$Started) { Set-Content -LiteralPath `$Started -Value x }"
-        "function Test-Await { foreach (`$f in `$Await.Split('|')) { if (-not (Test-Path -LiteralPath `$f)) { return `$false } }; `$true }"
+        "function Test-Await { foreach (`$f in `$Await, `$AwaitToo) { if (`$f -and -not (Test-Path -LiteralPath `$f)) { return `$false } }; `$true }"
         "if (`$Await) { `$until = (Get-Date).AddSeconds(60); while (-not (Test-Await) -and (Get-Date) -lt `$until) { Start-Sleep -Milliseconds 100 } }"
         "if (`$Mode -eq 'order') { if (Test-Await) { Add-Content -LiteralPath `$PidFile -Value `$Name } else { Set-Content -LiteralPath (`$PidFile + '.' + `$Name + '-gave-up') -Value x } }"
         "if (`$Mode -eq 'one') { `$t = [IO.File]::ReadAllText(`$PSCommandPath); `$q = [char] 39; if (-not (`$t.Contains('`$b = ' + `$q + 'beta' + `$q) -or `$t.Contains('`$c = ' + `$q + 'gamma' + `$q))) { Write-Host 'FAILED - self-test: another revert''s edit is in this copy.'; exit 1 } }"
@@ -1937,7 +1937,7 @@ function Invoke-SelfTest {
             # runner starts first. A start later than 60 s, or a stall as long, reads as two at once
             # do: a stub gave up.
             $entry = { param([string] $name, [string[]] $await, [string] $find, [string] $replace)
-                $more = "; Args = @('-Mode', 'order', '-Name', '$name', '-PidFile', '$order', '-Started', '$order.$name-started', '-Ended', '$order.$name-ended', '-Await', '$(@($await | ForEach-Object { "$order.$_" }) -join '|')')"
+                $more = "; Args = @('-Mode', 'order', '-Name', '$name', '-PidFile', '$order', '-Started', '$order.$name-started', '-Ended', '$order.$name-ended', '-Await', '$order.$($await[0])'$(if ($await.Count -gt 1) { ", '-AwaitToo', '$order.$($await[1])'" }))"
                 (& $one $find $replace $more) -replace "Name = 'R'", "Name = '$name'" }
             $p = & $list 'parallel-order' ("@{ Reverts = @( $(& $entry 'P1' 'P3-ended' "`$a = ''alpha''" "`$a = ''other''"), " +
                 "$(& $entry 'P2' 'P1-started', 'P3-started' "`$b = ''beta''" "`$b = ''other''"), $(& $entry 'P3' 'P2-ended' "`$c = ''gamma''" "`$c = ''other''") ) }")
