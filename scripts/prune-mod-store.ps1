@@ -82,13 +82,13 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'git-environment-lib.ps1')
 
 function Test-SameFolder {
-    <#  Whether two paths are one folder: spelled alike once their links are followed, or made at
-        the same instant, as one folder is by its Windows short name or a mapped drive. Two folders
-        that keep one time, as after a restore, are taken for one: that keeps a version too many,
-        and deletes none.  #>
+    <#  Whether two paths, the links in them followed, are one folder: spelled alike, or made at the
+        same instant, as one folder is by its Windows short name or a mapped drive. Two folders that
+        keep one time, as after a restore, are taken for one: that keeps a version too many, and
+        deletes none.  #>
     param([Parameter(Mandatory)] [string] $One, [Parameter(Mandatory)] [string] $Other)
 
-    $first, $second = (Get-RealPath $One), (Get-RealPath $Other)
+    $first, $second = $One, $Other
     if (Test-SamePath $first $second) { return $true }
     [IO.Directory]::Exists($first) -and [IO.Directory]::Exists($second) -and
         [IO.Directory]::GetCreationTimeUtc($first) -eq [IO.Directory]::GetCreationTimeUtc($second)
@@ -131,8 +131,9 @@ function Get-StoreEntry {
 function Get-PathStop {
     <#  Each place $Path, a full path, passes, by its own path: every folder on the way, and every
         link, which is then followed. Past a place that is not there, as a copy moved aside, it goes
-        on by the names alone.  #>
-    param([Parameter(Mandatory)] [string] $Path)
+        on by the names alone. $Targets keeps what each place links to, for one reading of the sets:
+        most of their paths are the same.  #>
+    param([Parameter(Mandatory)] [string] $Path, [Parameter(Mandatory)] [AllowEmptyCollection()] [Collections.Generic.Dictionary[string, string]] $Targets)
 
     # The names still to come, the next one on top.
     $names = [Collections.Generic.Stack[string]]::new()
@@ -150,7 +151,8 @@ function Get-PathStop {
         $in = $at
         $at = [IO.Path]::Combine($in, $names.Pop())
         $at
-        $target = [IO.DirectoryInfo]::new($at).LinkTarget
+        if (-not $Targets.ContainsKey($at)) { $Targets[$at] = [IO.DirectoryInfo]::new($at).LinkTarget }
+        $target = $Targets[$at]
         if ($target) {
             if (++$links -gt 40) { throw "$Path leads through more than 40 links" }
             $from = [IO.Path]::GetFullPath($target, $in)
@@ -166,6 +168,8 @@ function Get-RecordedSet {
 
     $records = Join-Path $StoreDirectory '.sets'
     if (-not (Test-Path -LiteralPath $records)) { return }
+    $store = Get-RealPath $StoreDirectory
+    $targets = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
     # Whether a folder is the store, asked once for each: the links of all sets lead to few.
     $isStore = @{}
     foreach ($file in [IO.Directory]::GetFiles($records)) {
@@ -191,10 +195,10 @@ function Get-RecordedSet {
                     # Each stop just in the store is a copy the link needs, the last or one that
                     # leads on. None ends the walk, as a copy made at the store's own instant is
                     # taken for the store.
-                    foreach ($at in Get-PathStop $entry.FullName) {
+                    foreach ($at in Get-PathStop $entry.FullName $targets) {
                         $above = [IO.Path]::GetDirectoryName($at)
                         if (-not $above) { continue }
-                        if (-not $isStore.ContainsKey($above)) { $isStore[$above] = Test-SameFolder $above $StoreDirectory }
+                        if (-not $isStore.ContainsKey($above)) { $isStore[$above] = Test-SameFolder $above $store }
                         if ($isStore[$above]) { [IO.Path]::GetFileName($at) }
                     }
                 })
@@ -472,6 +476,20 @@ function Invoke-SelfTest {
             & $newLink (Join-Path $s.A 'm3') $between
             $r = & $prune $s.Store @{ Remove = $true }
             $r.Code -eq 0 -and $r.Text -match ' 0 unused' -and $r.Text -notmatch 'kept: ' -and (& $has $s) -ceq '1.0.0 2.0.0 3.0.0'
+        }
+        'the links of all sets are read once for each place in a reading, and anew for the next' = {
+            $s = & $newStore 'once'
+            foreach ($i in 1..5) { & $newLink (Join-Path $s.A "again$i") (Join-Path $s['1.0.0'] 'mod') }
+            $follow = ${function:Get-PathStop}
+            $seen = [Collections.Generic.List[object]]::new()
+            $r = & {
+                function Get-PathStop { param($Path, $Targets) $seen.Add($Targets); & $follow $Path $Targets }
+                & $prune $s.Store @{ Remove = $true }
+            }
+            # One reading for the listing, one for 3.0.0 once it is moved aside, and the last.
+            $readings = [Collections.Generic.HashSet[object]]::new($seen, [Collections.Generic.ReferenceEqualityComparer]::Instance)
+            Write-Host "    $($seen.Count) links, $($readings.Count) readings"
+            $r.Code -eq 0 -and $seen.Count -eq 21 -and $readings.Count -eq 3 -and $seen[0].ContainsKey($s.Store)
         }
         'a version made at the same instant as the store is held by the set that links to it' = {
             $s = & $newStore 'one-instant'
