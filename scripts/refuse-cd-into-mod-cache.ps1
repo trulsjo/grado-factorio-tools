@@ -246,8 +246,9 @@ if ($SelfTest) {
     # that use this are not run: /c stands in so that their lines still show the form.
     $posix = if ($IsWindows) { "/$($fixture.Substring(0, 1).ToLower())" + ($fixture.Substring(2) -replace '\\', '/') } else { "/c$fixture" }
     # Each: the command, where the shell stands (relative to the root), whether it is refused,
-    # and, on one that is a Windows way of writing a path, a mark that it is. A case is the Bash
-    # tool's unless its fifth item names the tool: PowerShell, or '' for a call naming none.
+    # and a mark, 'windows' on one that is a Windows way of writing a path, which is not run
+    # elsewhere, and 'both' on one that is run everywhere. A case is the Bash tool's unless its
+    # fifth item names the tool: PowerShell, or '' for a call naming none.
     $cases = @(
         @('cd .mod-cache', '.', $true),
         @('cd .mod-cache/Grado_ABC/flib/prototypes && ls', '.', $true),
@@ -340,7 +341,7 @@ if ($SelfTest) {
         $n++
         $tool = if ($c.Count -gt 4) { $c[4] } else { 'Bash' }
         $case = '{0} from {1}, {2}: {3}' -f $(if ($c[2]) { 'refused' } else { 'allowed' }), $c[1], $(if ($tool) { "the $tool tool" } else { 'no tool named' }), $c[0]
-        if ($c.Count -gt 3 -and -not $IsWindows) {
+        if ($c.Count -gt 3 -and $c[3] -ceq 'windows' -and -not $IsWindows) {
             $skipped++
             Write-Host ("self-test {0}/{1}: {2} -- skipped: a Windows way of writing a path, not run off Windows" -f $n, $total, $case)
             continue
