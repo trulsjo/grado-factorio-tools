@@ -50,7 +50,10 @@
       .sets/<id>.txt                                  the full path of a set folder that a fetch
                                                       began to fill with links; it may hold none
       .staging-<id>/                                  a fetch at work, or one that was killed; its
-                                                      `old`, if there, is a copy being replaced
+                                                      `old`, if there, is a copy being replaced.
+                                                      One with an `unused` is
+                                                      prune-mod-store.ps1's, a version it was
+                                                      removing
 
     A copy is built in a .staging- folder and renamed into place once its sha1 and version are
     checked, so one cut short is never taken for whole, and of two fetches of one version at once
@@ -85,7 +88,8 @@
     manifest omits is not fetched, and nothing here reports it -- that is the load's job, and
     resolve-modpack.ps1's before it. Exit 0 says the mods are on disk at their pins, never that they
     load together. Nor that a copy in the store is as it was fetched, as above: it reads the version
-    in the copy's info.json and no more. It removes no copy no set links to any more.
+    in the copy's info.json and no more. It removes no copy no set links to any more:
+    prune-mod-store.ps1 lists those, and removes them when asked.
 
     ITS INFO.JSON READ IS ITS OWN. The packer, the load harness and the resolver read a mod's
     info.json through mod-info.ps1 (grado-factorio-tools#59). This one wants only the version, to
@@ -518,31 +522,6 @@ function Save-GitMod {
     finally { $env:GIT_TERMINAL_PROMPT, $env:GIT_ATTR_NOSYSTEM = $previous; Restore-GitEnvironment $cleared }
 }
 
-function Move-Folder {
-    <#  Rename a folder on its own volume, all of it or nothing. Throws where the destination is
-        there, or the folder is not. A folder just written can be held open for a moment by a virus
-        scanner, so any other failure is tried again for a second.  #>
-    param([Parameter(Mandatory)] [string] $Path, [Parameter(Mandatory)] [string] $Destination)
-
-    foreach ($try in 1..5) {
-        try { [IO.Directory]::Move($Path, $Destination); return }
-        catch [IO.DirectoryNotFoundException] { throw }
-        catch {
-            if ($try -eq 5 -or (Test-Path -LiteralPath $Destination)) { throw }
-            Start-Sleep -Milliseconds 250
-        }
-    }
-}
-
-function New-WorkDirectory {
-    <#  A new folder in $Parent to build a copy in. Its name begins with a dot, and what is built
-        stands a level below it, so nothing takes a half-built mod left there for a mod.  #>
-    param([Parameter(Mandatory)] [string] $Parent)
-
-    $path = Join-Path $Parent ('.staging-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
-    (New-Item -ItemType Directory -Path $path -Force).FullName
-}
-
 function Remove-WorkDirectory {
     <#  Remove the work folder at $Path, unless it holds the last of what stood at $Place: its
         `old`, with nothing at $Place.  #>
@@ -576,11 +555,7 @@ function Get-StoreCopy {
         $record.Url = if (Test-Path -LiteralPath $Mod.Git) { [IO.Path]::TrimEndingDirectorySeparator((Resolve-Path -LiteralPath $Mod.Git).ProviderPath) } else { $Mod.Git }
         $record.Tag = if ($Mod.ContainsKey('Tag')) { $Mod.Tag } else { 'v' + $Mod.Version }
     }
-    # The id is of the whole record, so it also keeps apart two names that differ in case alone,
-    # which are one folder name on Windows.
-    $bytes = [Text.Encoding]::UTF8.GetBytes(@($record.Values) -join "`n")
-    $id = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).Substring(0, 12).ToLowerInvariant()
-    $folder = Join-Path $StoreDirectory "$($Mod.Name)_$($Mod.Version)-$($record.Source)-$id"
+    $folder = Join-Path $StoreDirectory (Get-StoreCopyName -Record $record)
     [pscustomobject]@{ Folder = $folder; Path = Join-Path $folder 'mod'; Record = $record }
 }
 
@@ -706,22 +681,6 @@ function Add-SetRecord {
     Set-Content -LiteralPath $file -Value $path -Encoding utf8
 }
 
-function Get-RealPath {
-    <#  The full path $Path with each link on the way followed, whether or not it is there. A
-        Windows 8.3 short name in it stays as it is.  #>
-    param([Parameter(Mandatory)] [string] $Path)
-
-    # Not Split-Path, which fails on the root off Windows.
-    $Path = [IO.Path]::TrimEndingDirectorySeparator($Path)
-    $parent = [IO.Path]::GetDirectoryName($Path)
-    if (-not $parent) { return $Path }
-    $at = Join-Path (Get-RealPath $parent) ([IO.Path]::GetFileName($Path))
-    $item = Get-Item -LiteralPath $at -Force -ErrorAction SilentlyContinue
-    if (-not $item -or $item.LinkType -notin 'Junction', 'SymbolicLink') { return $at }
-    # What it leads to can itself stand below a link.
-    Get-RealPath $item.ResolveLinkTarget($true).FullName
-}
-
 function Test-InFolder {
     <#  Whether $Path is $Folder or in it, by the paths Get-RealPath gives.  #>
     param([Parameter(Mandatory)] [string] $Path, [Parameter(Mandatory)] [string] $Folder)
@@ -730,14 +689,6 @@ function Test-InFolder {
     $end = [IO.Path]::DirectorySeparatorChar
     $real, $around = $Path, $Folder | ForEach-Object { "$((Get-RealPath $_).TrimEnd($end))$end" }
     $real.StartsWith($around, ($IsWindows ? [StringComparison]::OrdinalIgnoreCase : [StringComparison]::Ordinal))
-}
-
-function Test-SamePath {
-    <#  Whether two full paths are spelled alike, as the system reads names: letter case tells two
-        folders apart off Windows.  #>
-    param([Parameter(Mandatory)] [string] $One, [Parameter(Mandatory)] [string] $Other)
-
-    [string]::Equals($One, $Other, $IsWindows ? [StringComparison]::OrdinalIgnoreCase : [StringComparison]::Ordinal)
 }
 
 function Get-LinkTarget {

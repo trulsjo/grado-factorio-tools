@@ -128,7 +128,17 @@ is a name, a version and a source: the portal, or one Git URL and tag.
   in use.
 - A fetch deletes the zip it downloaded, and no other: an old `.zips` folder in a set stays.
 - A copy in the store that someone edited is not noticed. `-Force` fetches it again.
-- Nothing here removes a version no set links to any more.
+- A fetch removes no version that no set links to any more. `prune-mod-store.ps1` does:
+
+      pwsh -File scripts/prune-mod-store.ps1
+      pwsh -File scripts/prune-mod-store.ps1 -Remove
+
+`scripts/prune-mod-store.ps1` lists each version in the store that no set on record links to, with
+its source and size, and changes nothing. `-Remove` deletes them. While a set on record cannot be
+read, as on a drive that is not there, `-Remove` deletes nothing and names the set; `-Forget` with
+that set's folder takes it off the record. A set whose folder is gone holds nothing, and a project
+folder that was moved holds nothing until its next fetch. `-StoreDirectory` names another store than
+the default. What it leaves alone and what it cannot see are in its header.
 
 `load-harness.ps1` takes mod directories, zips, or directories of them, and never touches the
 player's mods, saves or `player-data.json`. A link in such a directory whose folder is gone stops
@@ -1114,7 +1124,8 @@ prototype name is that mod's business. If a script needs to know `rf-`, it stays
 scripts/     PowerShell entry points, one job each, and the libraries they
              dot-source: load-harness-lib.ps1, dump-lib.ps1, game-mods.ps1,
              mod-info.ps1, which reads a mod's info.json for four of them,
-             mod-store-lib.ps1, where the shared mod store is by default,
+             mod-store-lib.ps1, where the shared mod store is by default, and
+             what fetch-mods.ps1 and prune-mod-store.ps1 both do with its folders,
              markdown-lib.ps1, the reading markdown-check.ps1 and markdown-rewrap.ps1 share,
              and what pr-body-check.ps1 reads a body's Markdown by,
              comment-line-lib.ps1, the comment-line rule check.ps1 and
@@ -1125,7 +1136,7 @@ scripts/     PowerShell entry points, one job each, and the libraries they
              its own -SelfTest,
              git-environment-lib.ps1, which clears the variables that point git at another
              repository, as GIT_DIR, for pr-body-check.ps1, cited-commit-check.ps1,
-             reword-commit.ps1, blast-radius.ps1, revert-run.ps1 and
+             reword-commit.ps1, blast-radius.ps1, revert-run.ps1, prune-mod-store.ps1 and
              fetch-mods.ps1, with its own -SelfTest,
              breaking-lib.ps1, the rule for a pin move's breaking commits pin-measure.ps1 loads,
              closing-keyword-lib.ps1, the reading of a closing keyword commit-check.ps1
