@@ -66,8 +66,9 @@
     where it started, since one in a subshell does not last. A target it cannot resolve - one
     holding a variable, a substitution or a wildcard - is refused if it holds the cache's name, or
     the store's last two folders one after the other, as grado-factorio-tools/mod-store, with either
-    separator. And any command at all while the shell already stands in a cache or a store, unless
-    it begins by changing directory out.
+    separator. The name counts whole, so $X/.mod-cache-notes is let through, and $X/.mod-cache/.. is
+    refused, though it leads out. And any command at all while the shell already stands in a cache
+    or a store, unless it begins by changing directory out.
 
     WHAT IT LETS THROUGH. Everything else, and so a command that reads, lists or searches a cache or
     a store by path, and a script that is given a path and never stands there, as fetch-mods.ps1,
@@ -208,6 +209,8 @@ function Test-EntersCache {
         $folders = $Store.Substring([IO.Path]::GetPathRoot($Store).Length) -split '[\\/]+' | Where-Object { $_ } | Select-Object -Last 2 | ForEach-Object { [regex]::Escape($_) }
         if (@($folders).Count -eq 2) { $folders -join '[\\/]+' } else { '(?!)' }
     }
+    # The name whole: with more of a name behind it, as .mod-cache-notes, it is another folder's.
+    $named += '(?!\.*[\w-])'
     # A drive's root, or /, ends in its separator already.
     $below = if ([IO.Path]::EndsInDirectorySeparator($guarded)) { $guarded } else { $guarded + [IO.Path]::DirectorySeparatorChar }
     $inside = { param($p) $p -eq $guarded -or $p.StartsWith($below, [StringComparison]::OrdinalIgnoreCase) }
@@ -282,6 +285,14 @@ if ($SelfTest) {
         @('cd "$CACHE"/.mod-cache/Grado_ABC', '.', $true),
         @('cd ${CACHE}/.mod-cache', '.', $true),
         @('cd "docs"/../.mod-cache', '.', $true),
+        # Behind a variable the name counts whole, whatever stands behind it but more of a name.
+        @('cd "$CACHE/.mod-cache-notes"', '.', $false),
+        @('cd ${CACHE}/.mod-cache-notes', '.', $false),
+        @('cd "$CACHE/.mod-cache.bak"', '.', $false),
+        @('cd "$CACHE/.mod-cache$SUB"', '.', $true),
+        @('cd "$CACHE/.mod-cache*"', '.', $true),
+        @('cd $(echo .mod-cache)', '.', $true),
+        @('cd "$CACHE/.mod-cache/.."', '.', $true),
         @('cd ".mod-cache"/a', '.', $true),
         # A target of several parts, each quoted or not.
         @("cd `".mod-cache`"'/a'", '.', $true),
@@ -442,7 +453,7 @@ if ($SelfTest) {
             $drive = if ($fixture -like 'q:*') { 'R:\' } else { 'Q:\' }
             if (& $atTop 'cd docs' $drive) { "refused, with the store at $drive`: cd docs, on another drive" }
         }
-        foreach ($c in "cd '$(Split-Path $slashed)'", "cd '$slashed-notes'", 'cd "$BASE/mod-store"', 'cd "$BASE/grado-factorio-tools"', "ls '$slashed'", 'cd .mod-cache') {
+        foreach ($c in "cd '$(Split-Path $slashed)'", "cd '$slashed-notes'", 'cd "$BASE/grado-factorio-tools/mod-store-notes"', 'cd "$BASE/mod-store"', 'cd "$BASE/grado-factorio-tools"', "ls '$slashed'", 'cd .mod-cache') {
             if (& $inStore $c) { "refused: $c" }
         }
         if (-not (& $inStore 'ls' "$shelf/a/mod")) { 'let through: ls from inside it' }
