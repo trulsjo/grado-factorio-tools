@@ -208,7 +208,9 @@ function Test-EntersCache {
         $folders = $Store.Substring([IO.Path]::GetPathRoot($Store).Length) -split '[\\/]+' | Where-Object { $_ } | Select-Object -Last 2 | ForEach-Object { [regex]::Escape($_) }
         if (@($folders).Count -eq 2) { $folders -join '[\\/]+' } else { '(?!)' }
     }
-    $inside = { param($p) $p -eq $guarded -or $p.StartsWith([IO.Path]::TrimEndingDirectorySeparator($guarded).TrimEnd('/') + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) }
+    # A drive's root, or /, ends in its separator already.
+    $below = if ([IO.Path]::EndsInDirectorySeparator($guarded)) { $guarded } else { $guarded + [IO.Path]::DirectorySeparatorChar }
+    $inside = { param($p) $p -eq $guarded -or $p.StartsWith($below, [StringComparison]::OrdinalIgnoreCase) }
 
     $start = $here = [IO.Path]::GetFullPath((& $native $Cwd), $Root)
     # A target is each part joined to the one before it: a quoted one, ${BASE}, $(...) or plain
@@ -433,7 +435,13 @@ if ($SelfTest) {
         $atTop = { param($c, $store) Test-EntersCache -Command $c -Cwd $fixture -Root $fixture -Store $store }
         if (-not (& $atTop "cd '$top/flib'" $top)) { "let through, with the store at $top`: a cd below it" }
         if (& $atTop 'cd "$BASE/Factorio/mods"' $top) { "refused, with the store at $top`: cd `"`$BASE/Factorio/mods`"" }
-        if (& $atTop 'cd "$BASE/docs"' ([IO.Path]::GetPathRoot($top))) { 'refused, with the store at a root: cd "$BASE/docs"' }
+        $root = [IO.Path]::GetPathRoot($top)
+        if (& $atTop 'cd "$BASE/docs"' $root) { 'refused, with the store at a root: cd "$BASE/docs"' }
+        foreach ($c in "cd '$root'", "cd '$($root)flib/mod'") { if (-not (& $atTop $c $root)) { "let through, with the store at a root: $c" } }
+        if ($IsWindows) {
+            $drive = if ($fixture -like 'q:*') { 'R:\' } else { 'Q:\' }
+            if (& $atTop 'cd docs' $drive) { "refused, with the store at $drive`: cd docs, on another drive" }
+        }
         foreach ($c in "cd '$(Split-Path $slashed)'", "cd '$slashed-notes'", 'cd "$BASE/mod-store"', 'cd "$BASE/grado-factorio-tools"', "ls '$slashed'", 'cd .mod-cache') {
             if (& $inStore $c) { "refused: $c" }
         }
