@@ -1944,8 +1944,9 @@ function Invoke-SelfTest {
             try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true; ThrottleLimit = 3 } } finally { Pop-Location }
             Write-Host ($got.Text.TrimEnd() -replace '(?m)^', '    ')
             # The order they ended in, and whether the repository is as it was: printed on every
-            # run, as check.ps1 shows this output only where the self-test fails.
-            $ended = @(Get-Content -LiteralPath $order) -join ','
+            # run, as check.ps1 shows this output only where the self-test fails. A run refused
+            # before any stub ran leaves no file.
+            $ended = if (Test-Path -LiteralPath $order) { @(Get-Content -LiteralPath $order) -join ',' } else { 'none, no stub ended' }
             $unchanged = & $same
             Write-Host "    ended in the order: $ended; the repository is $(if ($unchanged) { 'as it was' } else { 'CHANGED' })"
             $lines = @([regex]::Matches($got.Text, '(?m)^revert-run: (P\d) -- ') | ForEach-Object { $_.Groups[1].Value }) -join ','
