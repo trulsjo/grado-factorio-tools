@@ -1934,7 +1934,8 @@ function Invoke-SelfTest {
             # Each waits up to 60 s for another's file, so a start slower than the others by less
             # changes nothing: P2 goes on once P1 and P3 have started, P3 once P2 has ended, and P1
             # once P3 has ended (#656). So none ends before all three have started, whichever the
-            # runner starts first. A start later than 60 s reads as two at once do: a stub gave up.
+            # runner starts first. A start later than 60 s, or a stall as long, reads as two at once
+            # do: a stub gave up.
             $entry = { param([string] $name, [string[]] $await, [string] $find, [string] $replace)
                 $more = "; Args = @('-Mode', 'order', '-Name', '$name', '-PidFile', '$order', '-Started', '$order.$name-started', '-Ended', '$order.$name-ended', '-Await', '$(@($await | ForEach-Object { "$order.$_" }) -join '|')')"
                 (& $one $find $replace $more) -replace "Name = 'R'", "Name = '$name'" }
@@ -1950,7 +1951,7 @@ function Invoke-SelfTest {
             $ended = if (Test-Path -LiteralPath $order) { @(Get-Content -LiteralPath $order) -join ',' } else { 'none' }
             $gaveUp = @('P1', 'P2', 'P3' | Where-Object { Test-Path -LiteralPath "$order.$_-gave-up" }) -join ','
             $unchanged = & $same
-            Write-Host "    ended in the order: $ended; gave up: $(if ($gaveUp) { "$gaveUp (fewer than three ran at once, or one started over 60 s after another)" } else { 'none' }); the repository is $(if ($unchanged) { 'as it was' } else { 'CHANGED' })"
+            Write-Host "    ended in the order: $ended; gave up: $(if ($gaveUp) { "$gaveUp (no file came in 60 s, as where fewer than three ran at once or one started late)" } else { 'none' }); the repository is $(if ($unchanged) { 'as it was' } else { 'CHANGED' })"
             $lines = @([regex]::Matches($got.Text, '(?m)^revert-run: (P\d) -- ') | ForEach-Object { $_.Groups[1].Value }) -join ','
             $table = @([regex]::Matches($got.Text, '(?m)^\| (P\d) \| ') | ForEach-Object { $_.Groups[1].Value }) -join ','
             $got.Code -eq 0 -and $ended -ceq 'P2,P3,P1' -and -not $gaveUp -and $lines -ceq 'P1,P2,P3' -and $table -ceq 'P1,P2,P3' -and
