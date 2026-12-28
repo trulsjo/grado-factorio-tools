@@ -182,8 +182,9 @@ function Get-RecordedSet {
     if (-not (Test-Path -LiteralPath $records)) { return }
     $store = Get-RealPath $StoreDirectory
     $targets = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
-    # Whether a folder is the store, asked once for each: the links of all sets lead to few.
-    $isStore = @{}
+    # Whether a folder is the store, asked once for each: the links of all sets lead to few. By its
+    # exact spelling, as @{} would take store and Store for one.
+    $isStore = [Collections.Generic.Dictionary[string, bool]]::new([StringComparer]::Ordinal)
     foreach ($file in [IO.Directory]::GetFiles($records)) {
         $set = [pscustomobject]@{ Folder = $file; State = 'unreadable'; Why = ''; Holds = @(); File = $file }
         try {
@@ -590,6 +591,26 @@ function Invoke-SelfTest {
                 & $prune $s.Store @{ Remove = $true }
             }
             $r.Code -eq 0 -and (Test-Path -LiteralPath $s.B) -and (Test-Path -LiteralPath $s.RecordB)
+        }
+        'a store is told from one whose name differs in letter case alone, whichever is read first (off Windows)' = {
+            if ($IsWindows) { Write-Host '    not run: on Windows the two are one folder'; return $true }
+            if (Test-Path -LiteralPath (Join-Path (& $newStore 'case').Root 'Store')) { Write-Host '    not run: this folder takes the two for one'; return $true }
+            $held = foreach ($first in 'store', 'Store') {
+                $s = & $newStore "case-first-$($first.Length)-$($first[0])"
+                $other = Join-Path $s.Root 'Store'
+                # These two links alone: one into store read before them would give the right answer
+                # first.
+                [IO.File]::Delete($s.RecordB)
+                Remove-Item -LiteralPath (Join-Path $s.A 'm') -Force
+                $links = @{ store = Join-Path $s['3.0.0'] 'mod'; Store2 = Join-Path (& $newCopy $other '4.0.0') 'mod' }
+                & $apart $other
+                # A folder is read in an order of the system's own, so each of the two is read first
+                # in one of these sets.
+                foreach ($name in ($first -ceq 'store' ? ('store', 'Store2') : ('Store2', 'store'))) { & $newLink (Join-Path $s.A "to-$name") $links[$name] }
+                $r = & $prune $s.Store @{ Remove = $true }
+                $r.Code -eq 0 -and (& $has $s) -ceq '3.0.0'
+            }
+            @($held).Count -eq 2 -and $held -notcontains $false
         }
         'a set linked to a copy of the same name in another store does not hold this one' = {
             $s = & $newStore 'two-stores'
