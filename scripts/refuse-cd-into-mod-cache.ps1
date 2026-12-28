@@ -443,10 +443,11 @@ if ($SelfTest) {
     $byPath = & $through 'ls .mod-cache/Grado_ABC'
     $plain = & $through 'git status'
     # In capitals, which Windows opens the cache by too, through that command and, for a -Settings
-    # that wires its own, through the first example's as well (#657).
-    $upper = & $through 'cd .MOD-CACHE/a'
-    $env:CLAUDE_PROJECT_DIR = $tools = Split-Path $PSScriptRoot -Parent
-    $upperForm = & $through 'cd .MOD-CACHE/a' $form.Replace('/vendor/grado-factorio-tools/scripts/', '/scripts/') $tools
+    # that wires its own, through the first example's as well (#657). `cwd` is `.`, which the script
+    # reads from its -Root, so that the cache's name in the checkout's own path does not start it.
+    $upper = & $through 'cd .MOD-CACHE/a' $wired '.'
+    $env:CLAUDE_PROJECT_DIR = Split-Path $PSScriptRoot -Parent
+    $upperForm = & $through 'cd .MOD-CACHE/a' $form.Replace('/vendor/grado-factorio-tools/scripts/', '/scripts/') '.'
     $env:CLAUDE_PROJECT_DIR = $project
     $inCapitals = -not @($upper, $upperForm | Where-Object { $_.Code -ne 2 -or $_.Text -notmatch 'Refused' })
     $ok = $inCapitals -and $refused.Code -eq 2 -and $refused.Text -match 'Refused' -and $refused.Text -match 'repository root' -and

@@ -233,7 +233,8 @@ if ($SelfTest) {
     if (-not $ok) { $failures++ }
     # Each refused case again in capitals, through the wiring and through the first example's form,
     # but for gh's release download: Windows finds a program, and a server may give a file, by
-    # either case (#657). The script alone reads each in any case.
+    # either case (#657). The script alone reads each in any case. `cwd` is `.`, so that no word in
+    # the checkout's own path starts the script.
     $n++
     $form = [regex]::Match((Get-Content -LiteralPath $PSCommandPath -Raw), 'i=\$\(cat\).*?esac').Value
     $lines = @(@{ At = $project; Line = $wired }, @{ At = (Split-Path $PSScriptRoot -Parent); Line = $form.Replace('/vendor/grado-factorio-tools/scripts/', '/scripts/') })
@@ -243,7 +244,7 @@ if ($SelfTest) {
             foreach ($line in $lines) {
                 $env:CLAUDE_PROJECT_DIR = $line.At
                 $capitals | ForEach-Object -ThrottleLimit 6 -Parallel {
-                    $text = (@{ cwd = ($using:line).At; tool_input = @{ command = $_ } } | ConvertTo-Json -Compress) | & $using:sh -c ($using:line).Line 2>&1 | Out-String
+                    $text = (@{ cwd = '.'; tool_input = @{ command = $_ } } | ConvertTo-Json -Compress) | & $using:sh -c ($using:line).Line 2>&1 | Out-String
                     if ($LASTEXITCODE -ne 2 -or $text -notmatch 'Ask Truls') { "${_}: exit $LASTEXITCODE" }
                 }
             }
