@@ -686,9 +686,11 @@ if ($SelfTest) {
         # From that folder: with no HOME, pwsh writes its .cache where it is started.
         Push-Location -LiteralPath $place
         try { $cache, $other = & $alone 'cd .mod-cache/a-set', 'cd docs' } finally { Pop-Location }
-        $ok = $cache -match '^2 Refused: .* mod cache' -and $other.Trim() -ceq '0'
+        # Asked itself too: neither command shows a default store made up from nothing.
+        $made = Get-DefaultModStore
+        $ok = $cache -match '^2 Refused: .* mod cache' -and $other.Trim() -ceq '0' -and $null -eq $made
         Write-Host ("self-test {0}/{1}: with {2} not set there is no default store: a cd into the cache is refused, and one elsewhere passes in silence -- {3}" -f $n, $total, $variable, $(if ($ok) { 'ok' } else { 'FAILED' }))
-        if (-not $ok) { $failures++; Write-Host "    $cache"; Write-Host "    $other" }
+        if (-not $ok) { $failures++; Write-Host "    $cache"; Write-Host "    $other"; Write-Host "    default store: $made" }
         # On a drive that is not there: what names no default store still refuses.
         $n++
         if ($IsWindows) {
