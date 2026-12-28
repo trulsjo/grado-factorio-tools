@@ -80,18 +80,20 @@
     first through a variable, as `cd "$LOCALAPPDATA" && cd grado-factorio-tools/mod-store`; or
     behind a substitution that holds quotes or parentheses of its own, as
     `cd "$(dirname "$X")/.mod-cache"`. A name with a quote inside it, as `cd "$X/.mod-"cache`: this
-    script reads it whole, but the wiring's `case` does not, and never starts it. A store right
-    under a root, as D:/mods, is not known behind a variable. A store a fetch was given with its own
-    -StoreDirectory and this was not. `git -C`, and a tool's own working-directory option. Off
-    Windows, a target written with a backslash, which pwsh takes as a separator there and this does
-    not, but for the store's behind a variable (ruled for grado-factorio-tools#113); and /c/... or
-    /mnt/c/... is read there as the path it says, not as a drive. Anything under WSL, where it has
-    not been run. It reads the command as text and does not parse the shell, so `cd .mod-cache`
-    where a command could stand is refused inside a quoted string too: after a `;`, `&`, `|`, `(` or
-    `{`, or at the start of a line. And whether a consumer's settings still reach it, unless
-    -SelfTest is given them. That reads the wired command and the matchers of the entries that run
-    it, and nothing else of the settings: not a handler's `if`, which narrows further, and not
-    whether a session reads a matcher as hook-matcher.ps1 does.
+    script reads it whole, but the wiring's `case` does not, and never starts it. A command from
+    inside a cache or a store that begins with a cd to a variable, as `cd "$PWD"; ls`, which is
+    taken for one that leaves, as `cd "$HOME"; ls` does. A store right under a root, as D:/mods, is
+    not known behind a variable. A store a fetch was given with its own -StoreDirectory and this was
+    not. `git -C`, and a tool's own working-directory option. Off Windows, a target written with a
+    backslash, which pwsh takes as a separator there and this does not, but for the store's behind a
+    variable (ruled for grado-factorio-tools#113); and /c/... or /mnt/c/... is read there as the
+    path it says, not as a drive. Anything under WSL, where it has not been run. It reads the
+    command as text and does not parse the shell, so `cd .mod-cache` where a command could stand is
+    refused inside a quoted string too: after a `;`, `&`, `|`, `(` or `{`, or at the start of a
+    line. And whether a consumer's settings still reach it, unless -SelfTest is given them. That
+    reads the wired command and the matchers of the entries that run it, and nothing else of the
+    settings: not a handler's `if`, which narrows further, and not whether a session reads a matcher
+    as hook-matcher.ps1 does.
 
     TO CHECK IT, run the second example below.
 
