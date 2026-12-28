@@ -1077,10 +1077,12 @@ function Invoke-SelfTest {
         # verdict, after its line in the order file, and -Await waits up to 60 s for one, and for
         # -AwaitToo's with it: a revert goes on only once another has started (#601) or ended
         # (#656).
+        # One that gave up writes no -Ended file, so no two go on at once and write the order file.
         "if (`$Started) { Set-Content -LiteralPath `$Started -Value x }"
         "function Test-Await { foreach (`$f in `$Await, `$AwaitToo) { if (`$f -and -not (Test-Path -LiteralPath `$f)) { return `$false } }; `$true }"
         "if (`$Await) { `$until = (Get-Date).AddSeconds(60); while (-not (Test-Await) -and (Get-Date) -lt `$until) { Start-Sleep -Milliseconds 100 } }"
-        "if (`$Mode -eq 'order') { if (Test-Await) { Add-Content -LiteralPath `$PidFile -Value `$Name } else { Set-Content -LiteralPath (`$PidFile + '.' + `$Name + '-gave-up') -Value x } }"
+        "`$came = -not `$Await -or (Test-Await)"
+        "if (`$Mode -eq 'order') { if (`$came) { Add-Content -LiteralPath `$PidFile -Value `$Name } else { Set-Content -LiteralPath (`$PidFile + '.' + `$Name + '-gave-up') -Value x } }"
         "if (`$Mode -eq 'one') { `$t = [IO.File]::ReadAllText(`$PSCommandPath); `$q = [char] 39; if (-not (`$t.Contains('`$b = ' + `$q + 'beta' + `$q) -or `$t.Contains('`$c = ' + `$q + 'gamma' + `$q))) { Write-Host 'FAILED - self-test: another revert''s edit is in this copy.'; exit 1 } }"
         # Fails where a GIT_DIR of the caller's reached it (#655).
         "if (`$Mode -eq 'env' -and `$env:GIT_DIR) { Write-Host 'FAILED - self-test: handed a GIT_DIR.'; exit 1 }"
@@ -1096,7 +1098,7 @@ function Invoke-SelfTest {
         "if (`$Mode -in 'sleep', 'linger') { `$s = Start-Process ([Environment]::ProcessPath) -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 300' -NoNewWindow -PassThru; Set-Content -LiteralPath `$PidFile -Value ('{0} {1:o}' -f `$s.Id, `$s.StartTime.ToUniversalTime()) }"
         "if (`$Mode -eq 'sleep') { `$s.WaitForExit() }"
         "if (`$Mode -eq 'root' -and (Get-Location).Path -ne `$PSScriptRoot) { Write-Host 'FAILED - self-test: not run from the copy''s root.'; exit 1 }"
-        "if (`$Ended) { Set-Content -LiteralPath `$Ended -Value x }"
+        "if (`$Ended -and `$came) { Set-Content -LiteralPath `$Ended -Value x }"
         "if (`$a -eq 'alpha') { Write-Host 'OK - self-test passed: all 1 cases.'; exit 0 }"
         "Write-Host 'FAILED - self-test: 1 of 1 case(s) did not hold.'"
         'exit 1'
