@@ -132,8 +132,10 @@ function Get-PathStop {
     <#  Each place $Path, a full path, passes, by its own path: every folder on the way, and every
         link, which is then followed. Off Windows a .. behind a link is taken from where the link
         leads, as the system takes it; Windows takes it off the text first. Past a place that is not
-        there, as a copy moved aside, it goes on by the names alone. $Targets keeps what each place
-        links to, for one reading of the sets: most of their paths are the same.  #>
+        there, as a copy moved aside, it goes on by the names alone. Throws at a link this user may
+        not read, or one to a drive that is not there, as either can lead to anything. $Targets
+        keeps what each place links to, for one reading of the sets: most of their paths are the
+        same.  #>
     param([Parameter(Mandatory)] [string] $Path, [Parameter(Mandatory)] [AllowEmptyCollection()] [Collections.Generic.Dictionary[string, string]] $Targets)
 
     # The names still to come, the next one on top.
@@ -144,6 +146,7 @@ function Get-PathStop {
         if ($from) {
             # A path starts at its root, its names before what was left of the one that led here.
             $at = [IO.Path]::GetPathRoot($from)
+            if (-not [IO.Directory]::Exists($at)) { throw "$at is not there" }
             $split = $from.Substring($at.Length).Split([char[]] ([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar), [StringSplitOptions]::RemoveEmptyEntries)
             for ($i = $split.Count - 1; $i -ge 0; $i--) { $names.Push($split[$i]) }
             $from = $null
@@ -155,7 +158,12 @@ function Get-PathStop {
         if ($name -ceq '..') { $at = [IO.Path]::GetDirectoryName($in) ?? $in; continue }
         $at = [IO.Path]::Combine($in, $name)
         $at
-        if (-not $Targets.ContainsKey($at)) { $Targets[$at] = [IO.DirectoryInfo]::new($at).LinkTarget }
+        if (-not $Targets.ContainsKey($at)) {
+            $place = [IO.DirectoryInfo]::new($at)
+            $Targets[$at] = $place.LinkTarget
+            # A link this user may not read says so only when it is opened. -1 is of no place.
+            if (-not $place.LinkTarget -and [int] $place.Attributes -ne -1 -and $place.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { $null = $place.GetFileSystemInfos() }
+        }
         $target = $Targets[$at]
         if ($target) {
             if (++$links -gt 40) { throw "$Path leads through more than 40 links" }
@@ -191,11 +199,7 @@ function Get-RecordedSet {
                 continue
             }
             $set.Holds = @(foreach ($entry in $entries) {
-                    if (-not $entry.LinkTarget) {
-                        # A link this user may not read says so only when it is opened.
-                        if ($entry -is [IO.DirectoryInfo] -and $entry.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { $null = $entry.GetFileSystemInfos() }
-                        continue
-                    }
+                    if (-not $entry.LinkTarget -and -not ($entry -is [IO.DirectoryInfo] -and $entry.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint))) { continue }
                     # Each stop just in the store is a copy the link needs, the last or one that
                     # leads on. None ends the walk, as a copy made at the store's own instant is
                     # taken for the store.
@@ -542,6 +546,29 @@ function Invoke-SelfTest {
             }
             finally { icacls $link /L /remove:d '*S-1-1-0' | Out-Null }
             $r.Code -eq 1 -and $r.Text -match "set cannot be read: $([regex]::Escape($s.B))" -and (& $has $s) -ceq '1.0.0 2.0.0 3.0.0'
+        }
+        'a set whose link leads on through a second one this user may not read stops -Remove, named (Windows)' = {
+            if (-not $IsWindows) { Write-Host '    not run: off Windows a link is read by who can list its folder'; return $true }
+            $s = & $newStore 'no-second-link'
+            $between = Join-Path $s.Root 'between'
+            & $newLink $between (Join-Path $s['3.0.0'] 'mod')
+            & $newLink (Join-Path $s.B 'm3') $between
+            icacls $between /L /deny '*S-1-1-0:(F)' | Out-Null
+            try {
+                if ([IO.DirectoryInfo]::new($between).LinkTarget) { Write-Host '    not run: this user reads a link no one may'; return $true }
+                $r = & $prune $s.Store @{ Remove = $true }
+            }
+            finally { icacls $between /L /remove:d '*S-1-1-0' | Out-Null }
+            $r.Code -eq 1 -and $r.Text -match "set cannot be read: $([regex]::Escape($s.B))" -and (& $has $s) -ceq '1.0.0 2.0.0 3.0.0'
+        }
+        'a path to a drive that is not there cannot be followed (Windows)' = {
+            if (-not $IsWindows) { Write-Host '    not run: off Windows there is no drive to be missing'; return $true }
+            # Asked of the function: Windows makes no junction to such a drive, one is left when the
+            # drive goes.
+            $free = 'QXYZWVUT'.ToCharArray() | Where-Object { -not [IO.Directory]::Exists("$($_):\") } | Select-Object -First 1
+            $said = try { $null = Get-PathStop "$($free):\between" ([Collections.Generic.Dictionary[string, string]]::new()); 'followed' } catch { $_.Exception.Message }
+            Write-Host "    $said"
+            $said -ceq "$($free):\ is not there"
         }
         'one folder spelled two ways is one, and two folders are two (Windows)' = {
             if (-not $IsWindows) { Write-Host '    not run: off Windows a path without links has one spelling'; return $true }
