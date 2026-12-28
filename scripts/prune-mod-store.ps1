@@ -128,6 +128,36 @@ function Get-StoreEntry {
     }
 }
 
+function Get-PathStop {
+    <#  Each place $Path, a full path, passes, by its own path: every folder on the way, and every
+        link, which is then followed. Past a place that is not there, as a copy moved aside, it goes
+        on by the names alone.  #>
+    param([Parameter(Mandatory)] [string] $Path)
+
+    # The names still to come, the next one on top.
+    $names = [Collections.Generic.Stack[string]]::new()
+    $links = 0
+    $from = [IO.Path]::GetFullPath($Path)
+    while ($from -or $names.Count) {
+        if ($from) {
+            # A path starts at its root, its names before what was left of the one that led here.
+            $at = [IO.Path]::GetPathRoot($from)
+            $split = $from.Substring($at.Length).Split([char[]] ([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar), [StringSplitOptions]::RemoveEmptyEntries)
+            for ($i = $split.Count - 1; $i -ge 0; $i--) { $names.Push($split[$i]) }
+            $from = $null
+            continue
+        }
+        $in = $at
+        $at = [IO.Path]::Combine($in, $names.Pop())
+        $at
+        $target = [IO.DirectoryInfo]::new($at).LinkTarget
+        if ($target) {
+            if (++$links -gt 40) { throw "$Path leads through more than 40 links" }
+            $from = [IO.Path]::GetFullPath($target, $in)
+        }
+    }
+}
+
 function Get-RecordedSet {
     <#  Each set the store has on record: Folder, as the record names it, or the record's own path
         where it names none; State, 'here', 'gone' or 'unreadable'; Why, for the last; Holds, the
@@ -152,25 +182,20 @@ function Get-RecordedSet {
                 $set
                 continue
             }
-            # A relative link is read from where the folder is, whatever link the record's path has.
-            $real = Get-RealPath $folder
             $set.Holds = @(foreach ($entry in $entries) {
                     if (-not $entry.LinkTarget) {
                         # A link this user may not read says so only when it is opened.
                         if ($entry -is [IO.DirectoryInfo] -and $entry.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { $null = $entry.GetFileSystemInfos() }
                         continue
                     }
-                    $to = [IO.Path]::GetFullPath($entry.LinkTarget, $real)
-                    # As it is written, which still names a copy that is moved aside, and with each
-                    # link on the way followed. Of either, the name is of the part just in the
-                    # store. The walk goes on past the first, as a copy made at the store's own
-                    # instant is taken for the store.
-                    foreach ($at in $to, (Get-RealPath $to)) {
-                        while ($above = [IO.Path]::GetDirectoryName($at)) {
-                            if (-not $isStore.ContainsKey($above)) { $isStore[$above] = Test-SameFolder $above $StoreDirectory }
-                            if ($isStore[$above]) { [IO.Path]::GetFileName($at) }
-                            $at = $above
-                        }
+                    # Each stop just in the store is a copy the link needs, the last or one that
+                    # leads on. None ends the walk, as a copy made at the store's own instant is
+                    # taken for the store.
+                    foreach ($at in Get-PathStop $entry.FullName) {
+                        $above = [IO.Path]::GetDirectoryName($at)
+                        if (-not $above) { continue }
+                        if (-not $isStore.ContainsKey($above)) { $isStore[$above] = Test-SameFolder $above $StoreDirectory }
+                        if ($isStore[$above]) { [IO.Path]::GetFileName($at) }
                     }
                 })
             $set.State = 'here'
@@ -436,6 +461,17 @@ function Invoke-SelfTest {
             & $newLink (Join-Path $s.A 'm3') $mod
             $r = & $prune $s.Store @{ Remove = $true }
             $r.Code -eq 0 -and $r.Text -match ' 0 unused' -and (& $has $s) -ceq '1.0.0 2.0.0 3.0.0'
+        }
+        'a version a chain of links goes through on its way out of the store is held, and not moved' = {
+            $s = & $newStore 'through'
+            $mod = Join-Path $s['3.0.0'] 'mod'
+            Move-Item -LiteralPath $mod -Destination (Join-Path $s.Root 'kept-elsewhere')
+            & $newLink $mod (Join-Path $s.Root 'kept-elsewhere')
+            $between = Join-Path $s.Root 'between'
+            & $newLink $between $mod
+            & $newLink (Join-Path $s.A 'm3') $between
+            $r = & $prune $s.Store @{ Remove = $true }
+            $r.Code -eq 0 -and $r.Text -match ' 0 unused' -and $r.Text -notmatch 'kept: ' -and (& $has $s) -ceq '1.0.0 2.0.0 3.0.0'
         }
         'a version made at the same instant as the store is held by the set that links to it' = {
             $s = & $newStore 'one-instant'
