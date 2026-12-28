@@ -130,15 +130,16 @@ function Get-StoreEntry {
 
 function Get-PathStop {
     <#  Each place $Path, a full path, passes, by its own path: every folder on the way, and every
-        link, which is then followed. Past a place that is not there, as a copy moved aside, it goes
-        on by the names alone. $Targets keeps what each place links to, for one reading of the sets:
-        most of their paths are the same.  #>
+        link, which is then followed. Off Windows a .. behind a link is taken from where the link
+        leads, as the system takes it; Windows takes it off the text first. Past a place that is not
+        there, as a copy moved aside, it goes on by the names alone. $Targets keeps what each place
+        links to, for one reading of the sets: most of their paths are the same.  #>
     param([Parameter(Mandatory)] [string] $Path, [Parameter(Mandatory)] [AllowEmptyCollection()] [Collections.Generic.Dictionary[string, string]] $Targets)
 
     # The names still to come, the next one on top.
     $names = [Collections.Generic.Stack[string]]::new()
     $links = 0
-    $from = [IO.Path]::GetFullPath($Path)
+    $from = $IsWindows ? [IO.Path]::GetFullPath($Path) : $Path
     while ($from -or $names.Count) {
         if ($from) {
             # A path starts at its root, its names before what was left of the one that led here.
@@ -149,13 +150,16 @@ function Get-PathStop {
             continue
         }
         $in = $at
-        $at = [IO.Path]::Combine($in, $names.Pop())
+        $name = $names.Pop()
+        if ($name -ceq '.') { continue }
+        if ($name -ceq '..') { $at = [IO.Path]::GetDirectoryName($in) ?? $in; continue }
+        $at = [IO.Path]::Combine($in, $name)
         $at
         if (-not $Targets.ContainsKey($at)) { $Targets[$at] = [IO.DirectoryInfo]::new($at).LinkTarget }
         $target = $Targets[$at]
         if ($target) {
             if (++$links -gt 40) { throw "$Path leads through more than 40 links" }
-            $from = [IO.Path]::GetFullPath($target, $in)
+            $from = $IsWindows ? [IO.Path]::GetFullPath($target, $in) : [IO.Path]::Combine($in, $target)
         }
     }
 }
@@ -517,6 +521,15 @@ function Invoke-SelfTest {
             $null = & $newRecord $s.Store (Join-Path $s.Root 'p' 'set')
             $r = & $prune $s.Store @{ Remove = $true }
             $r.Code -eq 0 -and $r.Text -match ' 0 unused' -and (& $has $s) -ceq '1.0.0 2.0.0 3.0.0'
+        }
+        'a link written with .. behind another link holds the version it leads to (off Windows)' = {
+            if ($IsWindows) { Write-Host '    not run: Windows takes a .. off the text, before any link'; return $true }
+            $s = & $newStore 'dots'
+            New-Item -ItemType Directory -Path (Join-Path $s['3.0.0'] 'deep') | Out-Null
+            & $newLink (Join-Path $s.Root 'jump') (Join-Path $s['3.0.0'] 'deep')
+            New-Item -ItemType SymbolicLink -Path (Join-Path $s.A 'm3') -Target "$($s.Root)/./jump/../mod" | Out-Null
+            $r = & $prune $s.Store @{ Remove = $true }
+            $r.Code -eq 0 -and $r.Text -match ' 0 unused' -and (& $has $s) -ceq '1.0.0 2.0.0 3.0.0' -and (Test-Path -LiteralPath (Join-Path $s.A 'm3' 'data.bin'))
         }
         'a set with a link this user may not read stops -Remove, named (Windows)' = {
             if (-not $IsWindows) { Write-Host '    not run: off Windows a link is read by who can list its folder'; return $true }
