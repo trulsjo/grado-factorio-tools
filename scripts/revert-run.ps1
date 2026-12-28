@@ -1068,9 +1068,10 @@ function Invoke-SelfTest {
         "`$b = 'beta'"
         "`$c = 'gamma'"
         # For -Parallel (#599): -Wait sleeps first; -Mode order writes -Name to -PidFile, in the
-        # order the runs end, and that it gave up where its -Await file did not come (#656); -Mode
-        # one fails where its copy holds neither the b line nor the c line as committed, as one
-        # would that another revert had edited too.
+        # order the runs end, or, where its -Await file did not come, a file of its own beside it:
+        # two that gave up at once and wrote to one file could lose a line (#656). -Mode one fails
+        # where its copy holds neither the b line nor the c line as committed, as one would that
+        # another revert had edited too.
         'if ($Wait) { Start-Sleep -Seconds $Wait }'
         # -Started writes a file as the self-test starts, -Ended one as its last step before the
         # verdict, after its line in the order file, and -Await waits up to 60 s for one, or for
@@ -1079,7 +1080,7 @@ function Invoke-SelfTest {
         "if (`$Started) { Set-Content -LiteralPath `$Started -Value x }"
         "function Test-Await { foreach (`$f in `$Await.Split('|')) { if (-not (Test-Path -LiteralPath `$f)) { return `$false } }; `$true }"
         "if (`$Await) { `$until = (Get-Date).AddSeconds(60); while (-not (Test-Await) -and (Get-Date) -lt `$until) { Start-Sleep -Milliseconds 100 } }"
-        "if (`$Mode -eq 'order') { Add-Content -LiteralPath `$PidFile -Value `$(if (Test-Await) { `$Name } else { `$Name + ' gave up' }) }"
+        "if (`$Mode -eq 'order') { if (Test-Await) { Add-Content -LiteralPath `$PidFile -Value `$Name } else { Set-Content -LiteralPath (`$PidFile + '.' + `$Name + '-gave-up') -Value x } }"
         "if (`$Mode -eq 'one') { `$t = [IO.File]::ReadAllText(`$PSCommandPath); `$q = [char] 39; if (-not (`$t.Contains('`$b = ' + `$q + 'beta' + `$q) -or `$t.Contains('`$c = ' + `$q + 'gamma' + `$q))) { Write-Host 'FAILED - self-test: another revert''s edit is in this copy.'; exit 1 } }"
         # Fails where a GIT_DIR of the caller's reached it (#655).
         "if (`$Mode -eq 'env' -and `$env:GIT_DIR) { Write-Host 'FAILED - self-test: handed a GIT_DIR.'; exit 1 }"
@@ -1946,12 +1947,13 @@ function Invoke-SelfTest {
             # The order they ended in, and whether the repository is as it was: printed on every
             # run, as check.ps1 shows this output only where the self-test fails. A run refused
             # before any stub ran leaves no file.
-            $ended = if (Test-Path -LiteralPath $order) { @(Get-Content -LiteralPath $order) -join ',' } else { 'none, no stub ended' }
+            $ended = if (Test-Path -LiteralPath $order) { @(Get-Content -LiteralPath $order) -join ',' } else { 'none' }
+            $gaveUp = @('P1', 'P2', 'P3' | Where-Object { Test-Path -LiteralPath "$order.$_-gave-up" }) -join ','
             $unchanged = & $same
-            Write-Host "    ended in the order: $ended; the repository is $(if ($unchanged) { 'as it was' } else { 'CHANGED' })"
+            Write-Host "    ended in the order: $ended; gave up: $(if ($gaveUp) { $gaveUp } else { 'none' }); the repository is $(if ($unchanged) { 'as it was' } else { 'CHANGED' })"
             $lines = @([regex]::Matches($got.Text, '(?m)^revert-run: (P\d) -- ') | ForEach-Object { $_.Groups[1].Value }) -join ','
             $table = @([regex]::Matches($got.Text, '(?m)^\| (P\d) \| ') | ForEach-Object { $_.Groups[1].Value }) -join ','
-            $got.Code -eq 0 -and $ended -ceq 'P2,P3,P1' -and $lines -ceq 'P1,P2,P3' -and $table -ceq 'P1,P2,P3' -and
+            $got.Code -eq 0 -and $ended -ceq 'P2,P3,P1' -and -not $gaveUp -and $lines -ceq 'P1,P2,P3' -and $table -ceq 'P1,P2,P3' -and
                 $got.Text -match '(?m)^revert-run: each self-test run is limited to 600 s, by -TimeoutSeconds; -Parallel runs up to 3 at once, on 3 clone\(s\), no two on one at once\.' -and
                 $got.Text -match "(?m)^revert-run: no -Copy given: cloned HEAD of .+, $head, into " -and
                 @([regex]::Matches($got.Text, "(?m)^revert-run: -Parallel: cloned $head again, from .+, into ")).Count -eq 2 -and
