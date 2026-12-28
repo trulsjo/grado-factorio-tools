@@ -220,12 +220,12 @@ function Test-EntersCache {
     # A target is each part joined to the one before it: a quoted one, ${BASE}, $(...) or plain
     # text, up to a space, a redirection or what ends a command. A quote after the first part opens
     # a quoted one only where a path could go on behind it: else it closes a string the whole
-    # command stands in, as in bash -c "ls; cd docs" && echo "done". A digit between a quote and a
-    # > is the redirection's, as pwsh reads "a"2>$null.
+    # command stands in, as in bash -c "ls; cd docs" && echo "done", and the target ends there. A
+    # digit between a quote and a > is the redirection's, as pwsh reads "a"2>$null.
     $part = '\$\{[^}]*\}|\$\([^()]*\)|(?!(?<=["''])[\d*]>)[^\s;&|)}<>"'']'
     $ends = '(?![\s;&|)}<>])'
     $moves = [regex]::Matches($Command,
-        "(?:^|[;&|({\n]|\b(?:then|do|else|if|elif|while|until)\s)\s*(?:cd|chdir|pushd|sl|Set-Location|Push-Location)\s+(?:--?\w*\s+)*((?:`"[^`"]*`"|'[^']*'|$part|[`"'])(?:`"$ends[^`"]*`"|'$ends[^']*'|$part|[`"'])*)", 'IgnoreCase')
+        "(?:^|[;&|({\n]|\b(?:then|do|else|if|elif|while|until)\s)\s*(?:cd|chdir|pushd|sl|Set-Location|Push-Location)\s+(?:--?\w*\s+)*((?:`"[^`"]*`"|'[^']*'|$part|[`"'])(?:`"$ends[^`"]*`"|'$ends[^']*'|$part)*)", 'IgnoreCase')
     if ((& $inside $here) -and -not ($moves.Count -and $moves[0].Index -eq 0)) { return $true }
     foreach ($m in $moves) {
         $target = ($m.Groups[1].Value -replace '"([^"]*)"|''([^'']*)''', '$1$2').Trim('"', "'")
@@ -311,6 +311,9 @@ if ($SelfTest) {
         # The quote behind the target closes the string the command stands in, and opens none.
         @('bash -c "ls; cd .mod-cache" && echo "done"', '.', $true),
         @('bash -c "ls; cd docs" && ls ".mod-cache"', '.', $false),
+        @('echo "a; cd b"$(cat .mod-cache/x)', '.', $false),
+        @("bash -c `"ls; cd .mod-cache`"'/x'", '.', $true),
+        @('bash -c "ls; cd \"$X\"/.mod-cache"', '.', $true),
         @('ls', '.mod-cache/Grado_ABC', $true),
         @('cd flib', '.mod-cache/Grado_ABC', $true),
         @('git status && cd ../..', '.mod-cache/Grado_ABC', $true),
