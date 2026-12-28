@@ -17,7 +17,9 @@
     project whose set links to that copy. It is guarded where Get-DefaultModStore in
     mod-store-lib.ps1 puts it, and one a consumer keeps elsewhere is named with -StoreDirectory, and
     guarded beside it. Where the variable the default is built from, LOCALAPPDATA or HOME, is not
-    set there is no default store, and the caches are guarded as ever.
+    set there is no default store, and the caches are guarded as ever. Where it names a drive that
+    is not there, a cd into a cache or a store named with -StoreDirectory is refused all the same,
+    and any other command runs and is said to be NOT checked for the default store, exit 1.
 
     HOW A CONSUMER WIRES IT. This repository cannot, and keeps no mod cache to guard (#323 ruling
     7): a session reads its hooks from the consumer's own tracked settings. In
@@ -319,7 +321,7 @@ if ($SelfTest) {
     $skipped = 0
     $n = 0
     # The last case reads a settings file, and without -Settings there is none.
-    $total = $cases.Count + 17 + [bool] $Settings
+    $total = $cases.Count + 18 + [bool] $Settings
     foreach ($c in $cases) {
         $n++
         $tool = if ($c.Count -gt 4) { $c[4] } else { 'Bash' }
@@ -655,6 +657,20 @@ if ($SelfTest) {
         $ok = $cache -match '^2 Refused: .* mod cache' -and $other.Trim() -ceq '0'
         Write-Host ("self-test {0}/{1}: with {2} not set there is no default store: a cd into the cache is refused, and one elsewhere passes in silence -- {3}" -f $n, $total, $variable, $(if ($ok) { 'ok' } else { 'FAILED' }))
         if (-not $ok) { $failures++; Write-Host "    $cache"; Write-Host "    $other" }
+        # On a drive that is not there: what names no default store still refuses.
+        $n++
+        if ($IsWindows) {
+            $letter = [char[]] (68..90) | Where-Object { -not [IO.Directory]::Exists("$($_):\") } | Select-Object -First 1
+            [Environment]::SetEnvironmentVariable($variable, "$($letter):\none")
+            $cache, $moved, $other = & $alone @('cd .mod-cache/a-set', 'cd ../shared-mods/kept', 'cd docs') @('-StoreDirectory', '../shared-mods/kept')
+            $ok = $cache -match '^2 Refused: .* mod cache' -and $moved -match '^2 Refused: .* shared mod store' -and $other -match '^1 .*NOT checked for it: '
+            Write-Host ("self-test {0}/{1}: with {2} on a drive that is not there, a cd into the cache is refused, and into a store named with -StoreDirectory, and one elsewhere is NOT checked for the default store, exit 1 -- {3}" -f $n, $total, $variable, $(if ($ok) { 'ok' } else { 'FAILED' }))
+            if (-not $ok) { $failures++; $cache, $moved, $other | ForEach-Object { Write-Host "    $_" } }
+        }
+        else {
+            $skipped++
+            Write-Host ("self-test {0}/{1}: with {2} on a drive that is not there -- skipped: off Windows there is no drive to be missing" -f $n, $total, $variable)
+        }
     }
     finally {
         [Environment]::SetEnvironmentVariable($variable, $was)
@@ -707,8 +723,13 @@ try {
     $asked = @{ Command = [string] $call.tool_input.command; Cwd = [string] $call.cwd; Root = $Root; GitBash = $gitBash }
     # The first cache the command would stand in, or else the first store, which the refusal names.
     $refuse = $CacheName | Where-Object { Test-EntersCache @asked -CacheName $_ } | Select-Object -First 1
-    $stores = @(Get-DefaultModStore; $StoreDirectory) | Where-Object { $_ } | ForEach-Object { [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($_, $Root)) }
-    $refuseStore = $stores | Where-Object { Test-EntersCache @asked -Store $_ } | Select-Object -First 1
+    $refuseStore = $storeError = $null
+    if (-not $refuse) {
+        # Apart from the rest, as it asks for a drive that may not be there.
+        $default = try { Get-DefaultModStore } catch { $storeError = $_.Exception.Message }
+        $stores = @($default; $StoreDirectory) | Where-Object { $_ } | ForEach-Object { [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($_, $Root)) }
+        $refuseStore = $stores | Where-Object { Test-EntersCache @asked -Store $_ } | Select-Object -First 1
+    }
 }
 catch {
     # Loud, and not a refusal: a hook that cannot read its input must not stop every command.
@@ -735,5 +756,9 @@ and read the store by path instead: ls <path>, Get-ChildItem -LiteralPath <path>
 a script given the path. If the shell already stands there, cd out first.
 "@)
     exit 2
+}
+if ($storeError) {
+    [Console]::Error.WriteLine("refuse-cd-into-mod-cache: could not work out where the default mod store is, so the command was NOT checked for it: $storeError")
+    exit 1
 }
 exit 0
