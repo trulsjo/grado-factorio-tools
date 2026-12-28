@@ -1073,11 +1073,13 @@ function Invoke-SelfTest {
         # would that another revert had edited too.
         'if ($Wait) { Start-Sleep -Seconds $Wait }'
         # -Started writes a file as the self-test starts, -Ended one as its last step before the
-        # verdict, after its line in the order file, and -Await waits up to 60 s for one: a revert
-        # goes on only once another has started (#601) or ended (#656).
+        # verdict, after its line in the order file, and -Await waits up to 60 s for one, or for
+        # each of several with | between: a revert goes on only once another has started (#601) or
+        # ended (#656).
         "if (`$Started) { Set-Content -LiteralPath `$Started -Value x }"
-        "if (`$Await) { `$until = (Get-Date).AddSeconds(60); while (-not (Test-Path -LiteralPath `$Await) -and (Get-Date) -lt `$until) { Start-Sleep -Milliseconds 100 } }"
-        "if (`$Mode -eq 'order') { Add-Content -LiteralPath `$PidFile -Value `$(if (Test-Path -LiteralPath `$Await) { `$Name } else { `$Name + ' gave up' }) }"
+        "function Test-Await { foreach (`$f in `$Await.Split('|')) { if (-not (Test-Path -LiteralPath `$f)) { return `$false } }; `$true }"
+        "if (`$Await) { `$until = (Get-Date).AddSeconds(60); while (-not (Test-Await) -and (Get-Date) -lt `$until) { Start-Sleep -Milliseconds 100 } }"
+        "if (`$Mode -eq 'order') { Add-Content -LiteralPath `$PidFile -Value `$(if (Test-Await) { `$Name } else { `$Name + ' gave up' }) }"
         "if (`$Mode -eq 'one') { `$t = [IO.File]::ReadAllText(`$PSCommandPath); `$q = [char] 39; if (-not (`$t.Contains('`$b = ' + `$q + 'beta' + `$q) -or `$t.Contains('`$c = ' + `$q + 'gamma' + `$q))) { Write-Host 'FAILED - self-test: another revert''s edit is in this copy.'; exit 1 } }"
         # Fails where a GIT_DIR of the caller's reached it (#655).
         "if (`$Mode -eq 'env' -and `$env:GIT_DIR) { Write-Host 'FAILED - self-test: handed a GIT_DIR.'; exit 1 }"
@@ -1929,14 +1931,14 @@ function Invoke-SelfTest {
         @{ Name = 'with -Parallel, reverts that end out of order run at once, each on a clone of the same commit, and their lines and table are in the list''s order (#599)'; Test = {
             $order = Join-Path $temp 'order.txt'
             # Each waits up to 60 s for another's file, so a start slower than the others by less
-            # changes nothing: P2 goes on once P3 has started, P3 once P2 has ended, and P1 once P3
-            # has ended (#656). With P1 first, two at once leave P1 and P2 both waiting for P3, so
-            # it takes three. A start later than 60 s reads as two at once do: a stub gave up.
-            $entry = { param([string] $name, [string] $await, [string] $find, [string] $replace)
-                $more = "; Args = @('-Mode', 'order', '-Name', '$name', '-PidFile', '$order', '-Started', '$order.$name-started', '-Ended', '$order.$name-ended', '-Await', '$order.$await')"
+            # changes nothing: P2 goes on once P1 and P3 have started, P3 once P2 has ended, and P1
+            # once P3 has ended (#656). So none ends before all three have started, whichever the
+            # runner starts first. A start later than 60 s reads as two at once do: a stub gave up.
+            $entry = { param([string] $name, [string[]] $await, [string] $find, [string] $replace)
+                $more = "; Args = @('-Mode', 'order', '-Name', '$name', '-PidFile', '$order', '-Started', '$order.$name-started', '-Ended', '$order.$name-ended', '-Await', '$(@($await | ForEach-Object { "$order.$_" }) -join '|')')"
                 (& $one $find $replace $more) -replace "Name = 'R'", "Name = '$name'" }
             $p = & $list 'parallel-order' ("@{ Reverts = @( $(& $entry 'P1' 'P3-ended' "`$a = ''alpha''" "`$a = ''other''"), " +
-                "$(& $entry 'P2' 'P3-started' "`$b = ''beta''" "`$b = ''other''"), $(& $entry 'P3' 'P2-ended' "`$c = ''gamma''" "`$c = ''other''") ) }")
+                "$(& $entry 'P2' 'P1-started', 'P3-started' "`$b = ''beta''" "`$b = ''other''"), $(& $entry 'P3' 'P2-ended' "`$c = ''gamma''" "`$c = ''other''") ) }")
             $head = "$(& $git rev-parse HEAD)".Trim()
             Push-Location -LiteralPath $repo
             try { $got = & $main @{ List = $p; CloneParent = $temp; Parallel = $true; ThrottleLimit = 3 } } finally { Pop-Location }
