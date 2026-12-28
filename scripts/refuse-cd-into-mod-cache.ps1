@@ -105,7 +105,8 @@
 
 .PARAMETER StoreDirectory
     A mod store kept elsewhere than the default, guarded beside it. A relative path is read from
-    -Root. The wiring's `case` then holds its folder's name too, each letter in both cases.
+    -Root, and a blank one names none. The wiring's `case` then holds its folder's name too, each
+    letter in both cases.
 
 .PARAMETER SelfTest
     Prove it refuses what it should and lets the rest through, that a wired command reaches it, and
@@ -666,7 +667,10 @@ if ($SelfTest) {
         $stores = '[\\/]shared-mods[\\/]kept\.', '[\\/]shared-mods[\\/]kept\.', '[\\/]grado-factorio-tools[\\/]mod-store\.'
         $said = @(& $alone $asked @('-StoreDirectory', '../shared-mods/kept/'))
         $wrong = @(foreach ($i in 0..2) { if ($said[$i] -notmatch "^2 Refused: .* shared mod store, .*$($stores[$i])") { "$($asked[$i]) -- $($said[$i])" } })
-        Write-Host ("self-test {0}/{1}: a store named with -StoreDirectory is refused, and the default one beside it, each named -- {2}" -f $n, $total, $(if ($wrong) { 'FAILED' } else { 'ok' }))
+        # A blank one, which Windows would read as the root itself.
+        $blank = & $alone 'cd docs' @('-StoreDirectory', '   ')
+        if ($blank.Trim() -cne '0') { $wrong += "-StoreDirectory '   ', cd docs -- $blank" }
+        Write-Host ("self-test {0}/{1}: a store named with -StoreDirectory is refused, and the default one beside it, each named; a blank one names none -- {2}" -f $n, $total, $(if ($wrong) { 'FAILED' } else { 'ok' }))
         if ($wrong) { $failures++; $wrong | ForEach-Object { Write-Host "    $_" } }
         $n++
         [Environment]::SetEnvironmentVariable($variable, $null)
@@ -746,7 +750,7 @@ try {
     if (-not $refuse) {
         # Apart from the rest, as it asks for a drive that may not be there.
         $default = try { Get-DefaultModStore } catch { $storeError = $_.Exception.Message }
-        $stores = @($default; $StoreDirectory) | Where-Object { $_ } | ForEach-Object { [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($_, $Root)) }
+        $stores = @($default; $StoreDirectory) | Where-Object { $_ -and $_.Trim() } | ForEach-Object { [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($_, $Root)) }
         $refuseStore = $stores | Where-Object { Test-EntersCache @asked -Store $_ } | Select-Object -First 1
     }
 }
