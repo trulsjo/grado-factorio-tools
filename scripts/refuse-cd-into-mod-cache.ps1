@@ -637,9 +637,11 @@ if ($SelfTest) {
         $n++
         $env:CLAUDE_PROJECT_DIR = $here
         $lacking = $formHere.Replace('|*[Mm][Oo][Dd]-[Ss][Tt][Oo][Rr][Ee]*', '')
-        $ok = $lacking -cne $formHere -and @(& $unheld $lacking @(, $calls[2])).Count -eq 1
-        Write-Host ("self-test {0}/{1}: that case fails for a wiring whose pattern lacks the store's name -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
-        if (-not $ok) { $failures++ }
+        $missed = @(& $unheld $lacking @(, $calls[2]))
+        # Missed by the command running in silence, and not by a wiring that fails.
+        $ok = $lacking -cne $formHere -and $missed.Count -eq 1 -and $missed[0].TrimEnd() -ceq "$($calls[2][0]): $($calls[2][1]) -- exit 0"
+        Write-Host ("self-test {0}/{1}: that case fails for a wiring whose pattern lacks the store's name, which lets the cd through in silence -- {2}" -f $n, $total, $(if ($ok) { 'ok' } else { 'FAILED' }))
+        if (-not $ok) { $failures++; $missed | ForEach-Object { Write-Host "    $_" } }
         # What starts the script, by a stand-in for pwsh that says so and does nothing else.
         $n++
         $stub = Join-Path $place 'stub'
