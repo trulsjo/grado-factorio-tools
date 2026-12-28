@@ -649,7 +649,9 @@ if ($SelfTest) {
         if ($wrong) { $failures++; $wrong | ForEach-Object { Write-Host "    $_" } }
         $n++
         [Environment]::SetEnvironmentVariable($variable, $null)
-        $cache, $other = & $alone 'cd .mod-cache/a-set', 'cd docs'
+        # From that folder: with no HOME, pwsh writes its .cache where it is started.
+        Push-Location -LiteralPath $place
+        try { $cache, $other = & $alone 'cd .mod-cache/a-set', 'cd docs' } finally { Pop-Location }
         $ok = $cache -match '^2 Refused: .* mod cache' -and $other.Trim() -ceq '0'
         Write-Host ("self-test {0}/{1}: with {2} not set there is no default store: a cd into the cache is refused, and one elsewhere passes in silence -- {3}" -f $n, $total, $variable, $(if ($ok) { 'ok' } else { 'FAILED' }))
         if (-not $ok) { $failures++; Write-Host "    $cache"; Write-Host "    $other" }
