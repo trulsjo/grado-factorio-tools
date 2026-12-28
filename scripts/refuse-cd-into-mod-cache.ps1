@@ -296,6 +296,7 @@ if ($SelfTest) {
         @('cd $(echo .mod-cache)', '.', $true),
         @('cd "$CACHE/.mod-cache/.."', '.', $true),
         @('cd ".mod-cache"/a', '.', $true),
+        @('cd ".mod-cache"/..', '.', $false),
         # A target of several parts, each quoted or not.
         @("cd `".mod-cache`"'/a'", '.', $true),
         @('cd "$A"/${B}/.mod-cache', '.', $true),
