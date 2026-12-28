@@ -1950,7 +1950,7 @@ function Invoke-SelfTest {
             $ended = if (Test-Path -LiteralPath $order) { @(Get-Content -LiteralPath $order) -join ',' } else { 'none' }
             $gaveUp = @('P1', 'P2', 'P3' | Where-Object { Test-Path -LiteralPath "$order.$_-gave-up" }) -join ','
             $unchanged = & $same
-            Write-Host "    ended in the order: $ended; gave up: $(if ($gaveUp) { $gaveUp } else { 'none' }); the repository is $(if ($unchanged) { 'as it was' } else { 'CHANGED' })"
+            Write-Host "    ended in the order: $ended; gave up: $(if ($gaveUp) { "$gaveUp (fewer than three ran at once, or one started over 60 s after another)" } else { 'none' }); the repository is $(if ($unchanged) { 'as it was' } else { 'CHANGED' })"
             $lines = @([regex]::Matches($got.Text, '(?m)^revert-run: (P\d) -- ') | ForEach-Object { $_.Groups[1].Value }) -join ','
             $table = @([regex]::Matches($got.Text, '(?m)^\| (P\d) \| ') | ForEach-Object { $_.Groups[1].Value }) -join ','
             $got.Code -eq 0 -and $ended -ceq 'P2,P3,P1' -and -not $gaveUp -and $lines -ceq 'P1,P2,P3' -and $table -ceq 'P1,P2,P3' -and
