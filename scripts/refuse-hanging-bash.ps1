@@ -124,6 +124,11 @@
     with its `-s` and `-k` values only. A command that hangs for any reason other than its stdin. A
     person's own terminal: this is a session's hook.
 
+    A word that is no command, refused as one. The text is cut at each line break, `;`, `&`, bracket
+    and brace, and `cat` or a name of Python's alone in a piece, in any case, is taken for a
+    command: a `case` label, `CAT)`, an array's word, `x=(PY)`, a function's name, `CAT() {`, and a
+    variable in braces, `${PY}`. As `$PY` or `"${PY}"` it passes.
+
     TO CHECK IT, run the second example below.
 
 .PARAMETER SelfTest
@@ -421,6 +426,11 @@ if ($SelfTest) {
         @('env.exe cat', $true),
         @('TIMEOUT 9 cat', $true),
         @('timeout.exe 9 cat', $true),
+        # Known false refusals: a word that is no command, alone in its piece.
+        @("case `$1 in`n  CAT) echo a;;`nesac", $true),
+        @('x=(PY)', $true),
+        @('CAT() { cat "$@"; }', $true),
+        @('PY=python3; ${PY} x.py', $true),
         # Fed, or given a file or a script, as in lower case.
         @('CAT file.txt; cat.exe file.txt; CAT < f', $false),
         @('git log | CAT', $false),
