@@ -961,12 +961,17 @@ function Invoke-SelfTest {
         'the script itself, on a store fetch-mods.ps1 filled: the version a set moved off goes, and the new one stays' = {
             $root = Join-Path $temp 'fetched'
             $repo = Join-Path $root 'repo'
-            git -c init.defaultBranch=main init -q $repo
+            # Each step's exit is read, so that a setting of git's that breaks one is named by it.
+            $git = {
+                $told = git @args 2>&1 | Out-String
+                if ($LASTEXITCODE) { throw "git $args exited $LASTEXITCODE`: $($told.Trim())" }
+            }
+            & $git -c init.defaultBranch=main init -q $repo
             foreach ($version in '1.0.0', '1.1.0') {
                 [IO.File]::WriteAllText((Join-Path $repo 'info.json'), "{`"name`":`"m`",`"version`":`"$version`"}")
-                git -C $repo add info.json
-                git -C $repo -c user.name=t -c user.email=t@example.invalid -c core.hooksPath=none -c commit.gpgSign=false commit -q -m $version
-                git -C $repo -c tag.gpgSign=false tag "v$version"
+                & $git -C $repo add info.json
+                & $git -C $repo -c user.name=t -c user.email=t@example.invalid -c core.hooksPath=none -c commit.gpgSign=false commit -q -m $version
+                & $git -C $repo -c tag.gpgSign=false tag "v$version"
                 [IO.File]::WriteAllText((Join-Path $root "$version.psd1"), "@{ Default = 's'; Sets = @{ s = @( @{ Name = 'm'; Version = '$version'; Git = '$($repo -replace "'", "''")' } ) } }")
                 $said = pwsh -NoProfile -File (Join-Path $PSScriptRoot 'fetch-mods.ps1') -PinFile (Join-Path $root "$version.psd1") -CacheDirectory (Join-Path $root 'set') -Link `
                     -StoreDirectory (Join-Path $root 'store') -PlayerDataPath (Join-Path $root 'none.json') 2>&1 | Out-String
