@@ -517,7 +517,15 @@ function Invoke-SelfTest {
             # One reading for the listing, one for 3.0.0 once it is moved aside, and the last.
             $readings = [Collections.Generic.HashSet[object]]::new($seen, [Collections.Generic.ReferenceEqualityComparer]::Instance)
             Write-Host "    $($seen.Count) links, $($readings.Count) readings"
-            $r.Code -eq 0 -and $seen.Count -eq 21 -and $readings.Count -eq 3 -and $seen[0].ContainsKey($s.Store)
+            # What is kept is used, and the place not asked again: given another answer than the one
+            # on disk, which leads to 1.0.0, the walk follows it.
+            $at = [IO.Path]::GetFullPath((Join-Path $s.A 'm'))
+            $kept = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
+            $kept[$at] = $s['2.0.0']
+            $end = @(Get-PathStop $at $kept)[-1]
+            Write-Host "    kept as leading to 2.0.0, it ends at $end"
+            $r.Code -eq 0 -and $seen.Count -eq 21 -and $readings.Count -eq 3 -and $seen[0].ContainsKey($s.Store) -and
+                (Split-Path $end -Leaf) -ceq (Split-Path $s['2.0.0'] -Leaf)
         }
         'a version made at the same instant as the store is held by the set that links to it' = {
             $s = & $newStore 'one-instant'
