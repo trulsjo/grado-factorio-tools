@@ -219,7 +219,7 @@ function Test-EntersCache {
     }
     # The name whole: with more of a name behind it, as .mod-cache-notes, it is another folder's. A
     # space or a comma can end the name, and a $, a bracket or a wildcard can stand for nothing, as
-    # +(x) and @(x) can in Bash.
+    # +(|x) and @(x|) can in Bash.
     $named += '(?!\.*(?:[\w=~#^-]|[+@](?!\()))'
     # A drive's root, or /, ends in its separator already.
     $below = if ([IO.Path]::EndsInDirectorySeparator($guarded)) { $guarded } else { $guarded + [IO.Path]::DirectorySeparatorChar }
