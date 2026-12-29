@@ -43,7 +43,8 @@
 
 .PARAMETER StoreDirectory
     The store. Defaults to the one fetch-mods.ps1 uses, by Get-DefaultModStore in mod-store-lib.ps1.
-    A folder that holds neither a .sets folder nor a copy with a source.json is refused.
+    A folder that holds neither a .sets folder nor a copy with a source.json is refused, and so is a
+    store whose .sets is a link.
 
 .PARAMETER Remove
     Delete each version no set links to, and the record of each set that is gone.
@@ -308,6 +309,9 @@ function Invoke-Prune {
     }
     $entries = @(if ($there) { Get-StoreEntry -StoreDirectory $StoreDirectory })
     $copies = @($entries | Where-Object Kind -EQ 'copy')
+    # Its records would be deleted where the link leads.
+    $led = [IO.DirectoryInfo]::new((Join-Path $StoreDirectory '.sets')).LinkTarget
+    if ($led) { throw "the store at $StoreDirectory is refused: its .sets is a link, to $led, and nothing outside the store is to be deleted." }
     if ($there -and -not $copies -and -not (Test-Path -LiteralPath (Join-Path $StoreDirectory '.sets') -PathType Container)) {
         throw "$StoreDirectory is no mod store: it holds neither a .sets folder nor a copy with a source.json."
     }
@@ -853,6 +857,17 @@ function Invoke-SelfTest {
             $before = & $listing $folder
             $runs = @((& $prune $folder), (& $prune $folder @{ Remove = $true }))
             -not @($runs | Where-Object { $_.Code -cne 'threw' -or $_.Text -notmatch 'is no mod store' }) -and (& $listing $folder) -ceq $before
+        }
+        'a store whose .sets is a link is refused, by a listing, -Remove and -Forget, and nothing changes' = {
+            $s = & $newStore 'sets-link'
+            Remove-Item -LiteralPath (Join-Path $s.Root 'b') -Recurse -Force
+            $elsewhere = Join-Path $s.Root 'elsewhere'
+            Move-Item -LiteralPath (Join-Path $s.Store '.sets') -Destination $elsewhere
+            & $newLink (Join-Path $s.Store '.sets') $elsewhere
+            $before = & $listing $s.Root
+            $runs = @((& $prune $s.Store), (& $prune $s.Store @{ Remove = $true }), (& $prune $s.Store @{ Forget = $s.B }))
+            -not @($runs | Where-Object { $_.Code -cne 'threw' -or $_.Text -notmatch 'its \.sets is a link, to ' }) -and (& $listing $s.Root) -ceq $before -and
+                @(Get-ChildItem -LiteralPath $elsewhere).Count -eq 2
         }
         'a store with copies and no .sets is read, one that is not there is empty, and one on a missing drive is not read' = {
             $store = Join-Path $temp 'no-sets' 'store'
