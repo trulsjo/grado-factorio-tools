@@ -40,7 +40,8 @@
     before the rename here can make its link just after the delete. That link leads nowhere, which
     the load harness stops on and names, and the next fetch repairs. One that fills a set folder
     anew just as its record is deleted leaves that set off the record until its next fetch. So run
-    no fetch beside -Remove.
+    no fetch beside -Remove. And a .sets swapped for a link just after the last reading: a record is
+    then deleted where that link leads.
 
 .PARAMETER StoreDirectory
     The store. Defaults to the one fetch-mods.ps1 uses, by Get-DefaultModStore in mod-store-lib.ps1.
@@ -179,10 +180,14 @@ function Get-PathStop {
 function Get-RecordedSet {
     <#  Each set the store has on record: Folder, as the record names it, or the record's own path
         where it names none; State, 'here', 'gone' or 'unreadable'; Why, for the last; Holds, the
-        names of the copies its links lead to; and File, the record.  #>
+        names of the copies its links lead to; and File, the record. Throws where .sets is a link,
+        at each reading, as it can be swapped for one during a run.  #>
     param([Parameter(Mandatory)] [string] $StoreDirectory)
 
     $records = Join-Path $StoreDirectory '.sets'
+    # Its records would be deleted where the link leads.
+    $led = [IO.DirectoryInfo]::new($records).LinkTarget
+    if ($led) { throw "the store at $StoreDirectory is refused: its .sets is a link, to $led, and nothing outside the store is to be deleted." }
     if (-not (Test-Path -LiteralPath $records)) { return }
     $store = Get-RealPath $StoreDirectory
     $targets = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
@@ -312,13 +317,10 @@ function Invoke-Prune {
     if ($there -and -not (Test-Path -LiteralPath $StoreDirectory -PathType Container)) { throw "$StoreDirectory is no mod store: it is a file." }
     $entries = @(if ($there) { Get-StoreEntry -StoreDirectory $StoreDirectory })
     $copies = @($entries | Where-Object Kind -EQ 'copy')
-    # Its records would be deleted where the link leads.
-    $led = [IO.DirectoryInfo]::new((Join-Path $StoreDirectory '.sets')).LinkTarget
-    if ($led) { throw "the store at $StoreDirectory is refused: its .sets is a link, to $led, and nothing outside the store is to be deleted." }
+    $sets = @(if ($there) { Get-RecordedSet -StoreDirectory $StoreDirectory })
     if ($there -and -not $copies -and -not (Test-Path -LiteralPath (Join-Path $StoreDirectory '.sets') -PathType Container)) {
         throw "$StoreDirectory is no mod store: it holds neither a .sets folder nor a copy with a source.json."
     }
-    $sets = @(if ($there) { Get-RecordedSet -StoreDirectory $StoreDirectory })
 
     if ($Forget) {
         $folder = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Forget, $PWD.ProviderPath))
@@ -938,6 +940,26 @@ function Invoke-SelfTest {
             $runs = @((& $prune $s.Store), (& $prune $s.Store @{ Remove = $true }), (& $prune $s.Store @{ Forget = $s.B }))
             -not @($runs | Where-Object { $_.Code -cne 'threw' -or $_.Text -notmatch 'its \.sets is a link, to ' }) -and (& $listing $s.Root) -ceq $before -and
                 @(Get-ChildItem -LiteralPath $elsewhere).Count -eq 2
+        }
+        'a .sets swapped for a link after the first reading is refused, the version put back, and nothing where it leads goes' = {
+            $s = & $newStore 'sets-swapped'
+            $elsewhere = Join-Path $s.Root 'elsewhere'
+            New-Item -ItemType Directory -Path $elsewhere | Out-Null
+            $theirs = Join-Path $elsewhere 'theirs.txt'
+            Set-Content -LiteralPath $theirs -Value (Join-Path $s.Root 'gone') -Encoding utf8
+            $move = ${function:Move-Folder}
+            $r = & {
+                function Move-Folder {
+                    param($Path, $Destination)
+                    & $move -Path $Path -Destination $Destination
+                    if ($Destination -like '*unused') {
+                        [IO.Directory]::Move((Join-Path $s.Store '.sets'), (Join-Path $s.Root 'old-sets'))
+                        & $newLink (Join-Path $s.Store '.sets') $elsewhere
+                    }
+                }
+                & $prune $s.Store @{ Remove = $true }
+            }
+            $r.Code -ceq 'threw' -and $r.Text -match 'its \.sets is a link, to ' -and (& $has $s) -ceq '1.0.0 2.0.0 3.0.0' -and (Test-Path -LiteralPath $theirs)
         }
         'a store with copies and no .sets is read, one that is not there is empty, and one on a missing drive is not read' = {
             $store = Join-Path $temp 'no-sets' 'store'
