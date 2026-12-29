@@ -89,13 +89,13 @@
     -StoreDirectory and this was not. `git -C`, and a tool's own working-directory option. Off
     Windows, a target written with a backslash, which pwsh takes as a separator there and this does
     not, but for the store's behind a variable (ruled for grado-factorio-tools#113); and /c/... or
-    /mnt/c/... is read there as the path it says, not as a drive. Anything under WSL, where it has
-    not been run. It reads the command as text and does not parse the shell, so `cd .mod-cache`
-    where a command could stand is refused inside a quoted string too: after a `;`, `&`, `|`, `(` or
-    `{`, or at the start of a line. And whether a consumer's settings still reach it, unless
-    -SelfTest is given them. That reads the wired command and the matchers of the entries that run
-    it, and nothing else of the settings: not a handler's `if`, which narrows further, and not
-    whether a session reads a matcher as hook-matcher.ps1 does.
+    /mnt/c/... is read there as the path it says, not as a drive. A session under WSL: -SelfTest has
+    been run there, and the hook in a session has not. It reads the command as text and does not
+    parse the shell, so `cd .mod-cache` where a command could stand is refused inside a quoted
+    string too: after a `;`, `&`, `|`, `(` or `{`, or at the start of a line. And whether a
+    consumer's settings still reach it, unless -SelfTest is given them. That reads the wired command
+    and the matchers of the entries that run it, and nothing else of the settings: not a handler's
+    `if`, which narrows further, and not whether a session reads a matcher as hook-matcher.ps1 does.
 
     TO CHECK IT, run the second example below.
 
