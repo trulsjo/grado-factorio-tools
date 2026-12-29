@@ -436,6 +436,10 @@ if ($SelfTest) {
         # Known false refusals: they print and exit.
         @('cat --help', $true),
         @('CAT --version', $true),
+        # Options are read as written: `-S` and `-K` take no value, `-x` and `-w` neither, and `-v`
+        # does not end Python as `-V` does.
+        @('timeout -S KILL 9 cat; timeout -K 5 9 cat; python -x x.py; python -w x.py', $false),
+        @('PYTHON -v', $true),
         # Fed, or given a file or a script, as in lower case.
         @('CAT file.txt; cat.exe file.txt; CAT < f', $false),
         @('git log | CAT', $false),
