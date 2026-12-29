@@ -840,6 +840,40 @@ function Invoke-SelfTest {
             $r.Code -eq 0 -and $r.Text -match 'kept: m_3\.0\.0' -and $r.Text -notmatch 'removed: m_3' -and
                 (Test-Path -LiteralPath (Join-Path $s['3.0.0'] 'mod' 'new.txt')) -and -not @(Get-ChildItem -LiteralPath $s.Store -Force -Filter '.staging-*')
         }
+        'a version that is gone before it is moved is said to be gone already' = {
+            $s = & $newStore 'gone-already'
+            $move = ${function:Move-Folder}
+            $r = & {
+                function Move-Folder {
+                    param($Path, $Destination)
+                    Remove-Item -LiteralPath $Path -Recurse -Force
+                    & $move -Path $Path -Destination $Destination
+                }
+                & $prune $s.Store @{ Remove = $true }
+            }
+            $r.Code -eq 0 -and $r.Text -match 'gone already: m_3\.0\.0' -and (& $has $s) -ceq '1.0.0 2.0.0' -and -not @(Get-ChildItem -LiteralPath $s.Store -Force -Filter '.staging-*')
+        }
+        'a version that cannot all be deleted is said to be left, where it is, and the exit is 1' = {
+            $s = & $newStore 'part-deleted'
+            $move = ${function:Move-Folder}
+            $stuck = @{}
+            try {
+                $r = & {
+                    function Move-Folder {
+                        param($Path, $Destination)
+                        & $move -Path $Path -Destination $Destination
+                        $mod = Join-Path $Destination 'mod'
+                        if ($IsWindows) { $stuck.File = [IO.File]::Open((Join-Path $mod 'data.bin'), 'Open', 'Read', 'Read') } else { chmod 555 $mod; $stuck.Folder = $mod }
+                    }
+                    & $prune $s.Store @{ Remove = $true }
+                }
+            }
+            finally { if ($IsWindows) { $stuck.File?.Dispose() } elseif ($stuck.Folder -and (Test-Path -LiteralPath $stuck.Folder)) { chmod 755 $stuck.Folder } }
+            $aside = @(Get-ChildItem -LiteralPath $s.Store -Force -Filter '.staging-*')
+            if (-not $IsWindows -and -not $aside) { Write-Host '    not run: this user deletes from a folder no one may write in'; return $true }
+            $r.Code -eq 1 -and $aside.Count -eq 1 -and $r.Text.Contains("what is left is no mod, at $($aside[0].FullName)") -and $r.Text -notmatch 'removed: m_3\.0\.0\S*(\r?\n|$)' -and
+                (& $has $s) -ceq '1.0.0 2.0.0'
+        }
         'a .staging- folder is listed with its age and the copy moved aside in it, and stays whole' = {
             $s = & $newStore 'staging'
             foreach ($name in 'old', 'new', 'unused') {
