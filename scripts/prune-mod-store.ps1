@@ -23,9 +23,10 @@
 
     WHAT -Remove DOES. Each unused version is renamed into a .staging- folder of the store, the sets
     are read again, and it is deleted if there is still no link to it, or put back if there is one.
-    One that cannot be renamed, as on Windows with a file held open, is named and left whole, the
-    others are still removed, and the exit is 1. A run that is killed can leave the version it was
-    at in that folder, as `unused`, whole or in part: move it back if a set needs it.
+    One whose place is taken by then, as by a fetch, is left in that folder and named, and the exit
+    is 1. One that cannot be renamed, as on Windows with a file held open, is named and left whole,
+    the others are still removed, and the exit is 1. A run that is killed can leave the version it
+    was at in that folder, as `unused`, whole or in part: move it back if a set needs it.
 
     WHAT IT LEAVES ALONE. A .staging- folder, which is a fetch or a -Remove at work or one that was
     killed: its `old` or `unused` can be the only copy of a mod. An entry that is a link, whose
@@ -283,10 +284,9 @@ function Remove-UnusedCopy {
     if ($unread -or $held) {
         try { Move-Folder -Path $aside -Destination $Copy.Path }
         catch {
-            # A fetch that found the place empty has put a copy of its own there, which will do.
-            # Anything else there, as an empty folder, will not.
-            $anew = try { Get-StoreEntry -StoreDirectory $StoreDirectory | Where-Object { $_.Kind -ceq 'copy' -and $_.Path -ceq $Copy.Path -and (Test-Path -LiteralPath (Join-Path $_.Path 'mod') -PathType Container) } } catch { $null }
-            if (-not $anew) { return & $answer $false "not removed: $name -- it could not be put back; it is whole at $aside, move it to $($Copy.Path)$(if (Test-Path -LiteralPath $Copy.Path) { ', in place of what stands there and is no copy' })" }
+            # What stands there can be a copy a fetch made anew, or a part of one, and the one moved
+            # aside can be the only whole one. So it is never deleted here.
+            return & $answer $false "not removed: $name -- it could not be put back; it is whole at $aside, move it to $($Copy.Path)$(if (Test-Path -LiteralPath $Copy.Path) { ', in place of what stands there, or delete this one if a fetch has made a whole copy there' })"
         }
         Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
         if ($unread) { return & $answer $false "not removed: $name -- it is in its place, as a set cannot be read by now: $unread" }
@@ -798,7 +798,7 @@ function Invoke-SelfTest {
             $r.Code -eq 1 -and $aside.Count -eq 1 -and $r.Text.Contains("it is whole at $($aside[0])") -and (Test-Path -LiteralPath (Join-Path $aside[0] 'mod' 'data.bin'))
         }
         'a copy whose place is taken by a folder that is no whole copy is said to be whole where it is, and the exit is 1' = {
-            $right = foreach ($taken in 'empty', 'no-mod') {
+            $right = foreach ($taken in 'empty', 'no-mod', 'empty-mod') {
                 $s = & $newStore "taken-$taken"
                 $sourceJson = [IO.File]::ReadAllText((Join-Path $s['3.0.0'] 'source.json'))
                 $move = ${function:Move-Folder}
@@ -812,8 +812,8 @@ function Invoke-SelfTest {
                             $gone = Join-Path $s['3.0.0'] 'mod'
                             New-Item -ItemType Directory -Path $gone | Out-Null
                             & $newLink (Join-Path $s.A 'late') $gone
-                            [IO.Directory]::Delete($gone)
-                            if ($taken -ceq 'no-mod') { [IO.File]::WriteAllText((Join-Path $s['3.0.0'] 'source.json'), $sourceJson) }
+                            if ($taken -cne 'empty-mod') { [IO.Directory]::Delete($gone) }
+                            if ($taken -cne 'empty') { [IO.File]::WriteAllText((Join-Path $s['3.0.0'] 'source.json'), $sourceJson) }
                         }
                     }
                     & $prune $s.Store @{ Remove = $true }
@@ -822,9 +822,9 @@ function Invoke-SelfTest {
                 $r.Code -eq 1 -and $r.Text -notmatch 'kept: ' -and $aside.Count -eq 1 -and $r.Text.Contains("it is whole at $($aside[0])") -and
                     $r.Text -match 'in place of what stands there' -and (Test-Path -LiteralPath (Join-Path $aside[0] 'mod' 'data.bin'))
             }
-            @($right).Count -eq 2 -and $right -notcontains $false
+            @($right).Count -eq 3 -and $right -notcontains $false
         }
-        'a copy a fetch made anew in the place of the one moved aside stays, and the other goes' = {
+        'a copy a fetch made anew in the place of the one moved aside stays, and the other is named and left' = {
             $s = & $newStore 'made-anew'
             $move = ${function:Move-Folder}
             $r = & {
@@ -838,8 +838,9 @@ function Invoke-SelfTest {
                 }
                 & $prune $s.Store @{ Remove = $true }
             }
-            $r.Code -eq 0 -and $r.Text -match 'kept: m_3\.0\.0' -and $r.Text -notmatch 'removed: m_3' -and
-                (Test-Path -LiteralPath (Join-Path $s['3.0.0'] 'mod' 'new.txt')) -and -not @(Get-ChildItem -LiteralPath $s.Store -Force -Filter '.staging-*')
+            $aside = @(Get-ChildItem -LiteralPath $s.Store -Force -Filter '.staging-*' | ForEach-Object { Join-Path $_.FullName 'unused' })
+            $r.Code -eq 1 -and $r.Text -notmatch 'kept: ' -and $aside.Count -eq 1 -and $r.Text.Contains("it is whole at $($aside[0])") -and
+                (Test-Path -LiteralPath (Join-Path $s['3.0.0'] 'mod' 'new.txt')) -and (Test-Path -LiteralPath (Join-Path $aside[0] 'mod' 'data.bin'))
         }
         'a version that is gone before it is moved is said to be gone already' = {
             $s = & $newStore 'gone-already'
