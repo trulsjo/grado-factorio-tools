@@ -428,6 +428,8 @@ if ($SelfTest) {
         @('env.exe cat', $true),
         @('TIMEOUT 9 cat', $true),
         @('timeout.exe 9 cat', $true),
+        @('ENV.EXE cat', $true),
+        @('TIMEOUT.EXE 9 cat', $true),
         # Known false refusals: a word that is no command, alone in its piece.
         @("case `$1 in`n  CAT) echo a;;`nesac", $true),
         @('x=(PY)', $true),
@@ -445,7 +447,8 @@ if ($SelfTest) {
         @('git log | CAT', $false),
         @("PYTHON x.py; PY -c 'print(1)'; python.exe --version", $false),
         # Another program's name, just outside.
-        @('catalog; CATALOG; cat.exec; cat.exe.exe; PYTHONW -; envy cat', $false)
+        @('catalog; CATALOG; cat.exec; cat.exe.exe; PYTHONW -; envy cat', $false),
+        @('TIMEOUTX 9 cat', $false)
     )
     $failures = 0
     $n = 0
