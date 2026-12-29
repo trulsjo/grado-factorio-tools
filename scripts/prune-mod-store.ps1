@@ -921,6 +921,26 @@ function Invoke-SelfTest {
             $names = @(Get-ChildItem -LiteralPath (Join-Path $root 'store') -Force | ForEach-Object Name | Sort-Object)
             $code -eq 0 -and $names.Count -eq 2 -and $names[0] -ceq '.sets' -and $names[1] -like 'm_1.1.0-git-*' -and (Test-Path -LiteralPath (Join-Path $root 'set' 'm' 'info.json'))
         }
+        'the script refuses a blank or an empty -StoreDirectory, inside a store too, and removes nothing' = {
+            $s = & $newStore 'blank'
+            $call = Join-Path $temp 'blank-store.ps1'
+            $variable = $IsWindows ? 'LOCALAPPDATA' : 'HOME'
+            $was = [Environment]::GetEnvironmentVariable($variable)
+            $codes = @()
+            try {
+                # So that the empty one, were it taken for the default, is not the real store.
+                [Environment]::SetEnvironmentVariable($variable, (Join-Path $temp 'no-home'))
+                foreach ($given in '   ', '') {
+                    [IO.File]::WriteAllText($call, "Set-Location -LiteralPath '$($s.Store -replace "'", "''")'; & '$($ScriptPath -replace "'", "''")' -Remove -StoreDirectory '$given'; exit `$LASTEXITCODE")
+                    $said = pwsh -NoProfile -File $call 2>&1 | Out-String
+                    $codes += $LASTEXITCODE
+                    Write-Host "    '$given': exit $($codes[-1]) $($said.Trim())"
+                    if ($said -notmatch '-StoreDirectory was given no folder') { return $false }
+                }
+            }
+            finally { [Environment]::SetEnvironmentVariable($variable, $was) }
+            ($codes -join ',') -ceq '1,1' -and (& $has $s) -ceq '1.0.0 2.0.0 3.0.0'
+        }
         'the script reads the default store with none named, and refuses -Forget beside -Remove or with no folder, each with its exit' = {
             $variable = $IsWindows ? 'LOCALAPPDATA' : 'HOME'
             $home2 = Join-Path $temp 'home'
@@ -981,6 +1001,8 @@ try {
     $forgets = $PSBoundParameters.ContainsKey('Forget')
     if ($forgets -and -not $Forget.Trim()) { throw '-Forget was given no folder.' }
     if ($Remove -and $forgets) { throw 'give -Remove or -Forget, one at a time.' }
+    # Blank, Windows would read it as the folder the shell is in; empty, it would be the default.
+    if ($PSBoundParameters.ContainsKey('StoreDirectory') -and -not $StoreDirectory.Trim()) { throw '-StoreDirectory was given no folder.' }
     if (-not $StoreDirectory) { $StoreDirectory = Get-DefaultModStore }
     if (-not $StoreDirectory) { throw "$($IsWindows ? 'LOCALAPPDATA' : 'HOME') is not set, so there is no default place for the mod store. Give -StoreDirectory." }
     # Not by PowerShell's own reading, which fails on a drive that is not there.
