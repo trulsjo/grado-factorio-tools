@@ -66,9 +66,10 @@
     where it started, since one in a subshell does not last. A target it cannot resolve - one
     holding a variable, a substitution or a wildcard - is refused if it holds the cache's name, or
     the store's last two folders one after the other, as grado-factorio-tools/mod-store, with either
-    separator. The name counts whole, so $X/.mod-cache-notes is let through, and $X/.mod-cache/.. is
-    refused, though it leads out. And any command at all while the shell already stands in a cache
-    or a store, unless it begins by changing directory out.
+    separator. The name counts whole, so $X/.mod-cache-notes and $X/.mod-cache+notes are let
+    through, but a space or a comma ends it, and $X/.mod-cache/.. is refused, though it leads out.
+    And any command at all while the shell already stands in a cache or a store, unless it begins by
+    changing directory out.
 
     WHAT IT LETS THROUGH. Everything else, and so a command that reads, lists or searches a cache or
     a store by path, and a script that is given a path and never stands there, as fetch-mods.ps1,
@@ -215,8 +216,10 @@ function Test-EntersCache {
         $folders = $Store.Substring([IO.Path]::GetPathRoot($Store).Length) -split '[\\/]+' | Where-Object { $_ } | Select-Object -Last 2 | ForEach-Object { [regex]::Escape($_) }
         if (@($folders).Count -eq 2) { $folders -join '[\\/]+' } else { '(?!)' }
     }
-    # The name whole: with more of a name behind it, as .mod-cache-notes, it is another folder's.
-    $named += '(?!\.*[\w-])'
+    # The name whole: with more of a name behind it, as .mod-cache-notes, it is another folder's. A
+    # space or a comma can end the name, and a $, a bracket or a wildcard can stand for nothing, as
+    # +(x) and @(x) can in Bash.
+    $named += '(?!\.*(?:[\w=~#^-]|[+@](?!\()))'
     # A drive's root, or /, ends in its separator already.
     $below = if ([IO.Path]::EndsInDirectorySeparator($guarded)) { $guarded } else { $guarded + [IO.Path]::DirectorySeparatorChar }
     $inside = { param($p) $p -eq $guarded -or $p.StartsWith($below, [StringComparison]::OrdinalIgnoreCase) }
@@ -305,6 +308,11 @@ if ($SelfTest) {
         @('cd "$CACHE/.mod-cache-notes"', '.', $false),
         @('cd ${CACHE}/.mod-cache-notes', '.', $false),
         @('cd "$CACHE/.mod-cache.bak"', '.', $false),
+        @('cd ${CACHE}/.mod-cache+notes', '.', $false),
+        @('cd "$CACHE/.mod-cache@2"', '.', $false),
+        @('cd "$CACHE/.mod-cache~"', '.', $false),
+        @('cd "$CACHE"/.mod-cache+(x)', '.', $true),
+        @('cd "$CACHE/.mod-cache notes"', '.', $true),
         @('cd "$CACHE/.mod-cache$SUB"', '.', $true),
         @('cd "$CACHE/.mod-cache*"', '.', $true),
         @('cd $(echo .mod-cache)', '.', $true),
