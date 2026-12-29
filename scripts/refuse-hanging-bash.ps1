@@ -438,6 +438,8 @@ if ($SelfTest) {
         # Known false refusals: they print and exit.
         @('cat --help', $true),
         @('CAT --version', $true),
+        @('CAT --help', $true),
+        @('CAT.EXE --version', $true),
         # Options are read as written: `-S` and `-K` take no value, `-x` and `-w` neither, and `-v`
         # does not end Python as `-V` does.
         @('timeout -S KILL 9 cat; timeout -K 5 9 cat; python -x x.py; python -w x.py', $false),
