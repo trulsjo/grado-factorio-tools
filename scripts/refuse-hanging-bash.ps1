@@ -33,7 +33,9 @@
     any option of two hyphens and a name, the launcher's `-0`) counts as a script. A pipe feeds the
     command after it, on the same line or on the next. A pipe into a group, `| {` or `| (`, is taken
     to feed every command after it, to the end of the whole command, the group's end not being
-    tracked.
+    tracked. A command's name is read in any case and with or without `.exe`, on every platform:
+    `cat`, Python's, and those skipped in front of one, as `env` and `timeout`. Windows runs `CAT`
+    and `cat.exe` as `cat`, and they wait as it does. Options are read as written.
 
     WHAT IS LET THROUGH ON PURPOSE. `<<` inside a quoted argument: quoted text is blanked before
     anything is looked for, so `echo "a << b"` holds no heredoc and no command of its own. A
@@ -87,7 +89,7 @@
 
     HOW A CONSUMER WIRES IT. In its tracked .claude/settings.json, a PreToolUse hook on the two
     shell tools, matcher `Bash|PowerShell`, whose command is the first example below: a `case` on
-    `cat`, `py`, `<<` and a backslash, since whatever is refused holds one of them. The tool call
+    `cat` and `py` in any case, `<<` and a backslash, since whatever is refused holds one. The call
     reaches sh as JSON, which writes a backslash of the command as `\\` but a quote as `\"` and a
     line break as `\n`, so the arm is eight backslashes in quotes: halved, as the shell halves it on
     Windows, four, a pair of the command's; not halved, eight, which a pair is not, and off Windows
@@ -125,21 +127,22 @@
     TO CHECK IT, run the second example below.
 
 .PARAMETER SelfTest
-    Prove it judges each of rf's cases as wanted; that a case whose reading throws, by a stand-in
-    for Get-HangReason, is failed with its threw: line and the cases after it run, and that the
-    stand-in is gone after them (#431); that a pass of ConvertTo-Blanked's walk that leaves its
-    index where it was throws, naming the index, on a copy made to stall, run in a pwsh of its own
-    and given 30 s before it is killed (#421); that a refusal is logged once, a pass not at all, and
-    a log that cannot be written refuses all the same; that a pair is the reason on Windows only,
-    after a hang and before a long heredoc; that the wired command refuses for the Bash tool, passes
-    the PowerShell tool's call and an unreadable one with exit 1, refuses a lone pair on Windows,
-    and is started by a pair but not by quotes, line breaks, the paths of a call's `cwd`, one
-    backslash or a PowerShell call; that the first example's cases are the wired one's; that the
-    first example's form, where the project has no hook script, exits 0 and prints JSON telling the
-    agent; that the matcher of the wired entry starts it for both shell tools; and that git ignores
-    the settings' repository's .claude/refused-bash.log. The run fails where the cases it reported
-    are not the total it names (#431). The wired cases need git and sh: the one on the path, or the
-    one Git for Windows ships.
+    Prove it judges each of rf's cases as wanted, and names in capitals and with `.exe`; that a case
+    whose reading throws, by a stand-in for Get-HangReason, is failed with its threw: line and the
+    cases after it run, and that the stand-in is gone after them (#431); that a pass of
+    ConvertTo-Blanked's walk that leaves its index where it was throws, naming the index, on a copy
+    made to stall, run in a pwsh of its own and given 30 s before it is killed (#421); that a
+    refusal is logged once, a pass not at all, and a log that cannot be written refuses all the
+    same; that a pair is the reason on Windows only, after a hang and before a long heredoc; that
+    the wired command refuses for the Bash tool, `CAT` and `PYTHON -` too, passes the PowerShell
+    tool's call and an unreadable one with exit 1, refuses a lone pair on Windows, and is started by
+    a pair but not by quotes, line breaks, the paths of a call's `cwd`, one backslash or a
+    PowerShell call; that the first example's cases are the wired one's; that the first example's
+    form, where the project has no hook script, exits 0 and prints JSON telling the agent; that the
+    matcher of the wired entry starts it for both shell tools; and that git ignores the settings'
+    repository's .claude/refused-bash.log. The run fails where the cases it reported are not the
+    total it names (#431). The wired cases need git and sh: the one on the path, or the one Git for
+    Windows ships.
 
 .PARAMETER Settings
     With -SelfTest: the .claude/settings.json whose PreToolUse command naming this script the wired
@@ -151,7 +154,7 @@
     The wired command: the PreToolUse hook a consumer puts in its .claude/settings.json, as HOW A
     CONSUMER WIRES IT says. Its .gitignore gains the line `/.claude/refused-bash.log`.
 
-        i=$(cat); case ${i%%'"tool_input"'*} in *'"tool_name"'*'"PowerShell"'*) exit 0;; esac; c=${i#*'"tool_input"'}; case $c in *cat*|*py*|*'<<'*|*'\\\\\\\\'*) h="$CLAUDE_PROJECT_DIR/vendor/grado-factorio-tools/scripts/refuse-hanging-bash.ps1"; if [ -f "$h" ]; then printf '%s' "$i" | pwsh -NoProfile -File "$h"; else m='refuse-hanging-bash: vendor/grado-factorio-tools/scripts/refuse-hanging-bash.ps1 was not found, so this command was NOT checked by the hanging-bash hook. git submodule update --init fetches the script.'; printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}' "$m" "$m"; fi;; esac
+        i=$(cat); case ${i%%'"tool_input"'*} in *'"tool_name"'*'"PowerShell"'*) exit 0;; esac; c=${i#*'"tool_input"'}; case $c in *[Cc][Aa][Tt]*|*[Pp][Yy]*|*'<<'*|*'\\\\\\\\'*) h="$CLAUDE_PROJECT_DIR/vendor/grado-factorio-tools/scripts/refuse-hanging-bash.ps1"; if [ -f "$h" ]; then printf '%s' "$i" | pwsh -NoProfile -File "$h"; else m='refuse-hanging-bash: vendor/grado-factorio-tools/scripts/refuse-hanging-bash.ps1 was not found, so this command was NOT checked by the hanging-bash hook. git submodule update --init fetches the script.'; printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}' "$m" "$m"; fi;; esac
 
 .EXAMPLE
     To check it. The first is refused with exit 2, the second passes with exit 0:
@@ -172,7 +175,9 @@ $ErrorActionPreference = 'Stop'
 
 # Skipped in front of a command's name. Not `do`: see WHAT IT CANNOT SEE.
 $WRAPPERS = 'time', 'nohup', 'command', 'exec', 'env', 'winpty', 'then', 'else', 'if', 'elif', '!'
-$PYTHON = '^(?:python[\d.]*|py)(?:\.exe)?$'
+$PYTHON = '^(?:python[\d.]*|py)$'
+# Taken off a name before it is compared.
+$EXE = '\.exe$'
 # A redirect's target ends at an operator, as at a space.
 $WORD = '[^\s;&|()<>]+'
 $FEED = '<<<\s*' + $WORD + '|<<H|\d*<\s*(?!<)' + $WORD
@@ -275,8 +280,8 @@ function Get-HangReason {
             $simple = $simples[$at]
             $feeds = @([regex]::Matches($simple, $FEED) | ForEach-Object Value)
             $words = [System.Collections.Generic.List[string]]@(($simple -replace $FEED, ' ') -split '\s+' | Where-Object { $_ })
-            while ($words.Count -and ($words[0] -match '^\w+=' -or $WRAPPERS -ccontains $words[0])) { $words.RemoveAt(0) }
-            if ($words.Count -and $words[0] -ceq 'timeout') {
+            while ($words.Count -and ($words[0] -match '^\w+=' -or $WRAPPERS -contains ($words[0] -replace $EXE))) { $words.RemoveAt(0) }
+            if ($words.Count -and ($words[0] -replace $EXE) -eq 'timeout') {
                 $words.RemoveAt(0)
                 while ($words.Count -and $words[0].StartsWith('-')) {
                     $drop = $words[0] -ceq '-s' -or $words[0] -ceq '-k' ? 2 : 1
@@ -286,16 +291,16 @@ function Get-HangReason {
                 if ($words.Count) { $words.RemoveAt(0) }
             }
             if (-not $words.Count) { continue }
-            $name = ($words[0] -split '/')[-1]
+            $name = ($words[0] -split '/')[-1] -replace $EXE
             $arguments = @($words | Select-Object -Skip 1)
             $last = $feeds ? $feeds[-1].TrimStart([char[]] "0123456789< `t") : $null
             $fed = [bool] $feeds -or $at -gt 0 -or $piped
             $fromNull = $null -ne $last -and $NULLS -ccontains $last
 
-            if ($name -ceq 'cat' -and -not $fed -and -not @($arguments | Where-Object { -not $_.StartsWith('-') })) {
+            if ($name -eq 'cat' -and -not $fed -and -not @($arguments | Where-Object { -not $_.StartsWith('-') })) {
                 return "``cat`` with no file and nothing fed to it reads the Bash tool's stdin, a pipe that is never closed"
             }
-            if ($name -cmatch $PYTHON) {
+            if ($name -match $PYTHON) {
                 $script = $null
                 for ($k = 0; $k -lt $arguments.Count; $k++) {
                     $a = $arguments[$k]
@@ -348,9 +353,9 @@ function Get-Refusal {
 }
 
 if ($SelfTest) {
-    # rf's cases: the command, and whether it is refused, with the pair on as on Windows. The first
-    # is no command but $THROWS, whose reading throws (#431): the loop's line must fail it with a
-    # threw: line and go on, and it is reported ok where it was so failed.
+    # rf's cases, and #663's: the command, and whether it is refused, with the pair on as on
+    # Windows. The first is no command but $THROWS, whose reading throws (#431): the loop's line
+    # must fail it with a threw: line and go on, and it is reported ok where it was so failed.
     $THROWS = 'a command whose reading throws'
     $cases = @(
         @($THROWS, $false),
@@ -404,11 +409,28 @@ if ($SelfTest) {
         @("python - <<'PY'`nprint(r`"\s+`")`nPY", $false),
         @("sed 's/a\\/b/' f.txt", $true),
         @("echo 'p\\`"q' # a\\b", $true),
-        @("echo a \`n\ b", $false)
+        @("echo a \`n\ b", $false),
+        # A name in capitals or with .exe (#663): each comparison, and .exe where each name is read.
+        @('git log | head; CAT', $true),
+        @('cat.exe', $true),
+        @('/usr/bin/CAT.EXE', $true),
+        @('PYTHON -', $true),
+        @('PY < /dev/null', $true),
+        @('python.exe -', $true),
+        @('ENV cat', $true),
+        @('env.exe cat', $true),
+        @('TIMEOUT 9 cat', $true),
+        @('timeout.exe 9 cat', $true),
+        # Fed, or given a file or a script, as in lower case.
+        @('CAT file.txt; cat.exe file.txt; CAT < f', $false),
+        @('git log | CAT', $false),
+        @("PYTHON x.py; PY -c 'print(1)'; python.exe --version", $false),
+        # Another program's name, just outside.
+        @('catalog; CATALOG; cat.exec; cat.exe.exe; PYTHONW -; envy cat', $false)
     )
     $failures = 0
     $n = 0
-    $total = $cases.Count + 1 + 1 + 3 + 5 + 13
+    $total = $cases.Count + 1 + 1 + 3 + 5 + 15
     $report = {
         param([string] $what, [bool] $ok, [string] $why)
         $script:n++
@@ -539,6 +561,17 @@ if ($SelfTest) {
             if (-not $ok) { foreach ($r in $refused, $plain) { Write-Host "    $($r.Code) $($r.Text)" }; Write-Host "    logged under the project: $logged" }
         }
         & $report 'the wired hook refuses a hanging cat with exit 2 and a reason, logs it under the project, and passes a fed one in silence' $ok
+        # In capitals the hook starts only where the wired case matches the name in either case
+        # (#663).
+        foreach ($hung in 'CAT', 'PYTHON -') {
+            $ok = $false
+            if ($wired) {
+                $refused = & $through 'Bash' $hung
+                $ok = $refused.Code -eq 2 -and $refused.Text -match 'never closed'
+                if (-not $ok) { Write-Host "    $($refused.Code) $($refused.Text)" }
+            }
+            & $report "the wired hook refuses $hung, in capitals" $ok
+        }
         # A pair alone starts the hook only through the case's backslash arm. On Windows the
         # session's shell halves each pair in the wired command before sh reads it, as it halves a
         # Bash tool command: on PR #420 `*\\*` became `*\*`, and a lone pair was let through.
