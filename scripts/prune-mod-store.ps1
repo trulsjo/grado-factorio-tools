@@ -52,8 +52,9 @@
 .PARAMETER Forget
     A set's folder, as the listing prints it, or the path of a record that names none. Deletes that
     set's record and no version, so that the next run judges without it. One that is not on record
-    is refused, and so is -Remove beside it. A set still in use is on record again at its next
-    fetch.
+    is refused, and so is one that is there and can be read, as the versions it links to would be
+    unused without its record; and -Remove beside it. A set that comes back is on record again at
+    its next fetch, and until then holds nothing.
 
 .PARAMETER SelfTest
     Prove what is listed, removed and left, on stores made in a temporary folder, never the real
@@ -322,6 +323,7 @@ function Invoke-Prune {
         # As it was printed too: a full path has a Windows short name in it written out.
         $known = @($sets | Where-Object { (Test-SamePath $_.Folder $Forget) -or (Test-SamePath ([IO.Path]::TrimEndingDirectorySeparator($_.Folder)) $folder) })
         if (-not $known) { throw "$folder is not on record in the store at $StoreDirectory." }
+        if ($known | Where-Object State -EQ 'here') { throw "$folder is there and can be read, so its record stays: without it, the versions it links to would be taken for unused." }
         foreach ($set in $known) { [IO.File]::Delete($set.File) }
         Write-Host "OK - forgot $folder. No version was removed."
         return 0
@@ -692,9 +694,18 @@ function Invoke-SelfTest {
             $before = & $listing $s.Root
             $r = & $prune $s.Store @{ Forget = Join-Path $s.Root 'c' }
             $same = (& $listing $s.Root) -ceq $before
+            Remove-Item -LiteralPath (Join-Path $s.Root 'a') -Recurse -Force
             $f = & $prune $s.Store @{ Forget = "$($s.A)$([IO.Path]::DirectorySeparatorChar)" }
             $r.Code -ceq 'threw' -and $r.Text -match 'is not on record' -and $same -and $f.Code -eq 0 -and
                 -not (Test-Path -LiteralPath $s.RecordA) -and (Test-Path -LiteralPath $s.RecordB) -and (& $has $s) -ceq '1.0.0 2.0.0 3.0.0'
+        }
+        '-Forget of a set that is there and can be read is refused, and its versions stay held' = {
+            $s = & $newStore 'forget-here'
+            $before = & $listing $s.Root
+            $f = & $prune $s.Store @{ Forget = $s.A }
+            $same = (& $listing $s.Root) -ceq $before
+            $r = & $prune $s.Store @{ Remove = $true }
+            $f.Code -ceq 'threw' -and $f.Text -match 'is there and can be read, so its record stays' -and $same -and $r.Code -eq 0 -and (& $has $s) -ceq '1.0.0 2.0.0'
         }
         'a link made after the sets were first read keeps its version, put back whole' = {
             $s = & $newStore 'late-link'
