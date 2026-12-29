@@ -308,6 +308,7 @@ function Invoke-Prune {
         Write-Host "OK - the store at $StoreDirectory is empty: no fetch has made it yet."
         return 0
     }
+    if ($there -and -not (Test-Path -LiteralPath $StoreDirectory -PathType Container)) { throw "$StoreDirectory is no mod store: it is a file." }
     $entries = @(if ($there) { Get-StoreEntry -StoreDirectory $StoreDirectory })
     $copies = @($entries | Where-Object Kind -EQ 'copy')
     # Its records would be deleted where the link leads.
@@ -861,12 +862,13 @@ function Invoke-SelfTest {
             $r.Code -eq 1 -and $r.Text -match 'not removed: m_3\.0\.0\S* -- it could not be moved' -and (& $listing $s['3.0.0']) -ceq $before -and
                 -not (Test-Path -LiteralPath $free) -and -not @(Get-ChildItem -LiteralPath $s.Store -Force -Filter '.staging-*')
         }
-        'a folder that is no store is refused, with -Remove and without, and nothing in it changes' = {
+        'a folder that is no store is refused, and so is a file, with -Remove and without, and nothing in it changes' = {
             $folder = Join-Path $temp 'no-store'
             New-Item -ItemType Directory -Path (Join-Path $folder 'm_1.0.0' 'mod') -Force | Out-Null
             [IO.File]::WriteAllText((Join-Path $folder 'm_1.0.0' 'info.json'), '{}')
             $before = & $listing $folder
-            $runs = @((& $prune $folder), (& $prune $folder @{ Remove = $true }))
+            $file = Join-Path $folder 'm_1.0.0' 'info.json'
+            $runs = @((& $prune $folder), (& $prune $folder @{ Remove = $true }), (& $prune $file), (& $prune $file @{ Remove = $true }))
             -not @($runs | Where-Object { $_.Code -cne 'threw' -or $_.Text -notmatch 'is no mod store' }) -and (& $listing $folder) -ceq $before
         }
         'a store whose .sets is a link is refused, by a listing, -Remove and -Forget, and nothing changes' = {
