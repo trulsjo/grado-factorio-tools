@@ -128,6 +128,8 @@
     and brace, and `cat` or a name of Python's alone in a piece, in any case, is taken for a
     command: a `case` label, `CAT)`, an array's word, `x=(PY)`, a function's name, `CAT() {`, and a
     variable in braces, `${PY}`. As `$PY` or `"${PY}"` it passes.
+    An option of `cat`'s is not looked into, so `cat --help` and `cat --version`, which print and
+    exit, are refused as a bare `cat` is.
 
     TO CHECK IT, run the second example below.
 
@@ -431,6 +433,9 @@ if ($SelfTest) {
         @('x=(PY)', $true),
         @('CAT() { cat "$@"; }', $true),
         @('PY=python3; ${PY} x.py', $true),
+        # Known false refusals: they print and exit.
+        @('cat --help', $true),
+        @('CAT --version', $true),
         # Fed, or given a file or a script, as in lower case.
         @('CAT file.txt; cat.exe file.txt; CAT < f', $false),
         @('git log | CAT', $false),
