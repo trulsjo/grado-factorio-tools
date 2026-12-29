@@ -366,13 +366,17 @@ function Invoke-Prune {
         Write-Host "  $($answer.Say)"
     }
     # Read again, as a fetch may have made one of them anew.
-    $gone = @(Get-RecordedSet -StoreDirectory $StoreDirectory | Where-Object State -EQ 'gone')
-    foreach ($set in $gone) {
-        if ([IO.Directory]::Exists($set.Folder)) { continue }
+    $last = @(Get-RecordedSet -StoreDirectory $StoreDirectory)
+    $lost = @($last | Where-Object State -EQ 'unreadable')
+    foreach ($set in $lost) { Write-Host "  set cannot be read by now: $($set.Folder) -- $($set.Why)" }
+    foreach ($set in $last | Where-Object State -EQ 'gone') {
+        if ($lost -or [IO.Directory]::Exists($set.Folder)) { continue }
         [IO.File]::Delete($set.File)
         Write-Host "  record removed: $($set.Folder)"
     }
-    if ($left) { Write-Host "FAILED - $left unused version(s) could not be removed, each named above."; return 1 }
+    if ($lost) { Write-Host 'FAILED - no record was removed, as a set cannot be read by now, named above.' }
+    if ($left) { Write-Host "FAILED - $left unused version(s) could not be removed, each named above." }
+    if ($lost -or $left) { return 1 }
     Write-Host 'OK - each version listed as unused is gone, or is held by now.'
     0
 }
@@ -623,6 +627,23 @@ function Invoke-SelfTest {
                 $r.Code -eq 0 -and (& $has $s) -ceq '3.0.0'
             }
             @($held).Count -eq 2 -and $held -notcontains $false
+        }
+        'a set that cannot be read at the last reading is named, no record is removed, and the exit is 1' = {
+            $s = & $newStore 'last-loss'
+            Remove-Item -LiteralPath (Join-Path $s.Root 'b') -Recurse -Force
+            $read = ${function:Get-RecordedSet}
+            $r = & {
+                function Get-RecordedSet {
+                    param($StoreDirectory)
+                    # No copy but the one in use, and none moved aside: the reading after the last
+                    # removal.
+                    if ((& $has $s) -ceq '1.0.0' -and -not @(Get-ChildItem -LiteralPath $s.Store -Force -Filter '.staging-*')) { Set-Content -LiteralPath $s.RecordA -Value '' -Encoding utf8 }
+                    & $read -StoreDirectory $StoreDirectory
+                }
+                & $prune $s.Store @{ Remove = $true }
+            }
+            $r.Code -eq 1 -and $r.Text -match "set cannot be read by now: $([regex]::Escape($s.RecordA))" -and $r.Text -match 'FAILED - no record was removed' -and
+                (Test-Path -LiteralPath $s.RecordB) -and (& $has $s) -ceq '1.0.0'
         }
         'a set linked to a copy of the same name in another store does not hold this one' = {
             $s = & $newStore 'two-stores'
