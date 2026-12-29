@@ -530,10 +530,10 @@ header: a substitution in a script the command runs, and a command inside `sh -c
 Under Git Bash on Windows, a bare `cat` or `python -` reads the Bash tool's stdin, a pipe never
 closed, and hangs; a long heredoc has been cut short on a quote; and a pair of backslashes reaches
 bash as one. `scripts/refuse-hanging-bash.ps1`, ported from realistic-fusion-refreshed's
-`tools/refuse-hanging-bash.py` (#352), is a hook that refuses a Bash tool command with any of the
-three: a `cat` or Python reading nothing fed to it (its name in any case, with or without
-`.exe`), a heredoc body over 60 lines, and on Windows a pair of backslashes anywhere. It passes
-every PowerShell tool call, and appends each refusal to the consumer's
+`tools/refuse-hanging-bash.py` at `b8b6d89`, read 2026-11-06 (#352), is a hook that refuses a Bash
+tool command with any of the three: a `cat` or Python reading nothing fed to it (its name in any
+case, with or without `.exe`), a heredoc body over 60 lines, and on Windows a pair of backslashes
+anywhere. It passes every PowerShell tool call, and appends each refusal to the consumer's
 `.claude/refused-bash.log`, which the consumer git-ignores.
 
 This repository wires it in its tracked `.claude/settings.json`. A consumer's line is the script's
