@@ -124,10 +124,10 @@
     with its `-s` and `-k` values only. A command that hangs for any reason other than its stdin. A
     person's own terminal: this is a session's hook.
 
-    A word that is no command, refused as one. The text is cut at each line break, `;`, `&`, bracket
-    and brace, and `cat` or a name of Python's alone in a piece, in any case, is taken for a
-    command: a `case` label, `CAT)`, an array's word, `x=(PY)`, a function's name, `CAT() {`, and a
-    variable in braces, `${PY}`. As `$PY` or `"${PY}"` it passes.
+    A word that is no command, refused as one. The text is cut at each line break, `;`, `&`,
+    parenthesis and brace, and `cat` or a name of Python's alone in a piece, in any case, is taken
+    for a command: a `case` label, `CAT)`, an array's word, `x=(PY)`, a function's name, `CAT() {`,
+    and a variable in braces, `${PY}`. As `$PY` or `"${PY}"` it passes.
     An option of `cat`'s is not looked into, so `cat --help` and `cat --version`, which print and
     exit, are refused as a bare `cat` is.
 
