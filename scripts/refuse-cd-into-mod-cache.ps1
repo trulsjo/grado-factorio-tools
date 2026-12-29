@@ -456,9 +456,9 @@ if ($SelfTest) {
         $atTop = { param($c, $store) Test-EntersCache -Command $c -Cwd $fixture -Root $fixture -Store $store }
         if (-not (& $atTop "cd '$top/flib'" $top)) { "let through, with the store at $top`: a cd below it" }
         if (& $atTop 'cd "$BASE/Factorio/mods"' $top) { "refused, with the store at $top`: cd `"`$BASE/Factorio/mods`"" }
-        $root = [IO.Path]::GetPathRoot($top)
-        if (& $atTop 'cd "$BASE/docs"' $root) { 'refused, with the store at a root: cd "$BASE/docs"' }
-        foreach ($c in "cd '$root'", "cd '$($root)flib/mod'") { if (-not (& $atTop $c $root)) { "let through, with the store at a root: $c" } }
+        $bareRoot = [IO.Path]::GetPathRoot($top)
+        if (& $atTop 'cd "$BASE/docs"' $bareRoot) { 'refused, with the store at a root: cd "$BASE/docs"' }
+        foreach ($c in "cd '$bareRoot'", "cd '$($bareRoot)flib/mod'") { if (-not (& $atTop $c $bareRoot)) { "let through, with the store at a root: $c" } }
         if ($IsWindows) {
             $drive = if ($fixture -like 'q:*') { 'R:\' } else { 'Q:\' }
             if (& $atTop 'cd docs' $drive) { "refused, with the store at $drive`: cd docs, on another drive" }
