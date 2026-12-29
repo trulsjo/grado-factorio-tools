@@ -136,9 +136,10 @@ is a name, a version and a source: the portal, or one Git URL and tag.
 `scripts/prune-mod-store.ps1` lists each version in the store that no set on record links to, with
 its source and size, and changes nothing. `-Remove` deletes them. While a set on record cannot be
 read, as on a drive that is not there, `-Remove` deletes nothing and names the set; `-Forget` with
-that set's folder takes it off the record. A set whose folder is gone holds nothing, and a project
-folder that was moved holds nothing until its next fetch. `-StoreDirectory` names another store than
-the default. What it leaves alone and what it cannot see are in its header.
+that set's folder takes it off the record, and refuses a set that is there and can be read. A set
+whose folder is gone holds nothing, and a project folder that was moved holds nothing until its next
+fetch. `-StoreDirectory` names another store than the default. What it leaves alone and what it
+cannot see are in its header.
 
 `load-harness.ps1` takes mod directories, zips, or directories of them, and never touches the
 player's mods, saves or `player-data.json`. A link in such a directory whose folder is gone stops
