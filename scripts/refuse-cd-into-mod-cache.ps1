@@ -79,21 +79,22 @@
     whose text does not say so, as a link into the store from another folder; or in two steps, the
     first through a variable, as `cd "$LOCALAPPDATA" && cd grado-factorio-tools/mod-store`; or
     behind a substitution that holds quotes or parentheses of its own, as
-    `cd "$(dirname "$X")/.mod-cache"`. A name with a quote inside it, as `cd "$X/.mod-"cache`: this
-    script reads it whole, but the wiring's `case` does not, and never starts it. A command from
-    inside a cache or a store that begins with a cd to a variable, as `cd "$PWD"; ls`, which is
-    taken for one that leaves, as `cd "$HOME"; ls` does. A store right under a root, as D:/mods, is
-    not known behind a variable. A store a fetch was given with its own -StoreDirectory and this was
-    not. `git -C`, and a tool's own working-directory option. Off Windows, a target written with a
-    backslash, which pwsh takes as a separator there and this does not, but for the store's behind a
-    variable (ruled for grado-factorio-tools#113); and /c/... or /mnt/c/... is read there as the
-    path it says, not as a drive. Anything under WSL, where it has not been run. It reads the
-    command as text and does not parse the shell, so `cd .mod-cache` where a command could stand is
-    refused inside a quoted string too: after a `;`, `&`, `|`, `(` or `{`, or at the start of a
-    line. And whether a consumer's settings still reach it, unless -SelfTest is given them. That
-    reads the wired command and the matchers of the entries that run it, and nothing else of the
-    settings: not a handler's `if`, which narrows further, and not whether a session reads a matcher
-    as hook-matcher.ps1 does.
+    `cd "$(dirname "$X")/.mod-cache"`; or by a substitution joined behind a string that ends in the
+    cd, as `bash -c "ls; cd docs"$(echo /../.mod-cache)`. A name with a quote inside it, as
+    `cd "$X/.mod-"cache`: this script reads it whole, but the wiring's `case` does not, and never
+    starts it. A command from inside a cache or a store that begins with a cd to a variable, as
+    `cd "$PWD"; ls`, which is taken for one that leaves, as `cd "$HOME"; ls` does. A store right
+    under a root, as D:/mods, is not known behind a variable. A store a fetch was given with its own
+    -StoreDirectory and this was not. `git -C`, and a tool's own working-directory option. Off
+    Windows, a target written with a backslash, which pwsh takes as a separator there and this does
+    not, but for the store's behind a variable (ruled for grado-factorio-tools#113); and /c/... or
+    /mnt/c/... is read there as the path it says, not as a drive. Anything under WSL, where it has
+    not been run. It reads the command as text and does not parse the shell, so `cd .mod-cache`
+    where a command could stand is refused inside a quoted string too: after a `;`, `&`, `|`, `(` or
+    `{`, or at the start of a line. And whether a consumer's settings still reach it, unless
+    -SelfTest is given them. That reads the wired command and the matchers of the entries that run
+    it, and nothing else of the settings: not a handler's `if`, which narrows further, and not
+    whether a session reads a matcher as hook-matcher.ps1 does.
 
     TO CHECK IT, run the second example below.
 
@@ -228,11 +229,20 @@ function Test-EntersCache {
     # digit between a quote and a > is the redirection's, as pwsh reads "a"2>$null.
     $part = '\$\{[^}]*\}|\$\([^()]*\)|(?!(?<=["''])[\d*]>)[^\s;&|)}<>"'']'
     $ends = '(?![\s;&|)}<>])'
+    # What stands joined behind such a closing quote, but for a substitution. Looked at and not
+    # taken, as a further cd can stand in it.
+    $behind = "(?=([`"'](?:`"[^`"]*`"|'[^']*'|(?!\`$\(|``)(?:$part))*)?)"
     $moves = [regex]::Matches($Command,
-        "(?:^|[;&|({\n]|\b(?:then|do|else|if|elif|while|until)\s)\s*(?:cd|chdir|pushd|sl|Set-Location|Push-Location)\s+(?:--?\w*\s+)*((?:`"[^`"]*`"|'[^']*'|$part|[`"'])(?:`"$ends[^`"]*`"|'$ends[^']*'|$part)*)", 'IgnoreCase')
+        "(?:^|[;&|({\n]|\b(?:then|do|else|if|elif|while|until)\s)\s*(?:cd|chdir|pushd|sl|Set-Location|Push-Location)\s+(?:--?\w*\s+)*((?:`"[^`"]*`"|'[^']*'|$part|[`"'])(?:`"$ends[^`"]*`"|'$ends[^']*'|$part)*)$behind", 'IgnoreCase')
     if ((& $inside $here) -and -not ($moves.Count -and $moves[0].Index -eq 0)) { return $true }
     foreach ($m in $moves) {
         $target = ($m.Groups[1].Value -replace '"([^"]*)"|''([^'']*)''', '$1$2').Trim('"', "'")
+        if ($m.Groups[2].Length -gt 1) {
+            # Bash joins it to the string, so the inner shell reads on to the end of the word there.
+            $joined = $target + ($m.Groups[2].Value.Substring(1) -replace '"([^"]*)"|''([^'']*)''', '$1$2' -replace '(?s)[\s;&|)<>].*')
+            if ($joined -match '[$`%*?]') { if ($joined -match $named) { return $true } }
+            elseif ((& $inside ([IO.Path]::GetFullPath((& $native $joined), $here))) -or (& $inside ([IO.Path]::GetFullPath((& $native $joined), $start)))) { return $true }
+        }
         if ($target -match '[$`%*?]') {
             if ($target -match $named) { return $true }
             continue
@@ -318,6 +328,15 @@ if ($SelfTest) {
         @('bash -c "ls; cd docs" && ls ".mod-cache"', '.', $false),
         @('echo "a; cd b"$(cat .mod-cache/x)', '.', $false),
         @("bash -c `"ls; cd .mod-cache`"'/x'", '.', $true),
+        # Bash joins what stands right behind that quote to the string.
+        @('bash -c "ls; cd docs"/../.mod-cache', '.', $true),
+        @("bash -c `"ls; cd docs`"'/../.mod-cache'", '.', $true),
+        @("bash -c `"ls; cd docs`"'/../.mod-cache; ls'", '.', $true),
+        @('bash -c "ls; cd $X"/.mod-cache', '.', $true),
+        @("bash -c `"ls; cd docs`"'; cd .mod-cache'", '.', $true),
+        @('bash -c "ls; cd docs"/agents', '.', $false),
+        @('echo "a; cd b"$(.mod-cache/x)', '.', $false),
+        @('echo "a; cd b"`.mod-cache/x`', '.', $false),
         @('bash -c "ls; cd \"$X\"/.mod-cache"', '.', $true),
         @('ls', '.mod-cache/Grado_ABC', $true),
         @('cd flib', '.mod-cache/Grado_ABC', $true),
