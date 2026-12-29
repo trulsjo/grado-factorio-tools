@@ -78,10 +78,11 @@
     WHAT IT CANNOT SEE. A script or program that changes directory itself. A target that reaches the
     cache or the store through a variable, a wildcard, a link, a junction or a Windows short name
     whose text does not say so, as a link into the store from another folder; or in two steps, the
-    first through a variable, as `cd "$LOCALAPPDATA" && cd grado-factorio-tools/mod-store`; or
-    behind a substitution that holds quotes or parentheses of its own, as
-    `cd "$(dirname "$X")/.mod-cache"`; or by a substitution joined behind a string that ends in the
-    cd, as `bash -c "ls; cd docs"$(echo /../.mod-cache)`. A name with a quote inside it, as
+    first through a variable, as `cd "$LOCALAPPDATA" && cd grado-factorio-tools/mod-store`, or both
+    behind a cd in a shell of its own, as `(cd docs); cd docs; cd ../.mod-cache`; or behind a
+    substitution that holds quotes or parentheses of its own, as `cd "$(dirname "$X")/.mod-cache"`;
+    or by a substitution joined behind a string that ends in the cd, as
+    `bash -c "ls; cd docs"$(echo /../.mod-cache)`. A name with a quote inside it, as
     `cd "$X/.mod-"cache`: this script reads it whole, but the wiring's `case` does not, and never
     starts it. A command from inside a cache or a store that begins with a cd to a variable, as
     `cd "$PWD"; ls`, which is taken for one that leaves, as `cd "$HOME"; ls` does. A store right
@@ -225,6 +226,7 @@ function Test-EntersCache {
     $inside = { param($p) $p -eq $guarded -or $p.StartsWith($below, [StringComparison]::OrdinalIgnoreCase) }
 
     $start = $here = [IO.Path]::GetFullPath((& $native $Cwd), $Root)
+    $cd = '(?:^|[;&|({\n]|\b(?:then|do|else|if|elif|while|until)\s)\s*(?:cd|chdir|pushd|sl|Set-Location|Push-Location)\s+(?:--?\w*\s+)*'
     # A target is each part joined to the one before it: a quoted one, ${BASE}, $(...) or plain
     # text, up to a space, a redirection or what ends a command. A quote after the first part opens
     # a quoted one only where a path could go on behind it: else it closes a string the whole
@@ -232,26 +234,26 @@ function Test-EntersCache {
     # digit between a quote and a > is the redirection's, as pwsh reads "a"2>$null.
     $part = '\$\{[^}]*\}|\$\([^()]*\)|(?!(?<=["''])[\d*]>)[^\s;&|)}<>"'']'
     $ends = '(?![\s;&|)}<>])'
-    # What stands joined behind such a closing quote, but for a substitution. Looked at and not
-    # taken, as a further cd can stand in it.
-    $behind = "(?=([`"'](?:`"[^`"]*`"|'[^']*'|(?!\`$\(|``)(?:$part))*)?)"
-    $moves = [regex]::Matches($Command,
-        "(?:^|[;&|({\n]|\b(?:then|do|else|if|elif|while|until)\s)\s*(?:cd|chdir|pushd|sl|Set-Location|Push-Location)\s+(?:--?\w*\s+)*((?:`"[^`"]*`"|'[^']*'|$part|[`"'])(?:`"$ends[^`"]*`"|'$ends[^']*'|$part)*)$behind", 'IgnoreCase')
+    $moves = [regex]::Matches($Command, "$cd((?:`"[^`"]*`"|'[^']*'|$part|[`"'])(?:`"$ends[^`"]*`"|'$ends[^']*'|$part)*)", 'IgnoreCase')
+    # Bash joins what stands behind the quote that closes a string to it, and which quote that is
+    # cannot be told here. So the command is read a second time, a quote standing for nothing: a
+    # target that is not one quoted part goes on to the first space or what ends a command, and a cd
+    # inside a part the first reading takes is found. A substitution behind a quote is left out.
+    $whole = '(?=[\s;&|)}<>]|\z)'
+    $words = [regex]::Matches($Command, "$cd(`"[^`"]*`"$whole|'[^']*'$whole|(?:$part)*(?:[`"'](?:[`"']|(?!\`$\(|``)(?:$part))*)?)", 'IgnoreCase')
     if ((& $inside $here) -and -not ($moves.Count -and $moves[0].Index -eq 0)) { return $true }
-    foreach ($m in $moves) {
-        $target = ($m.Groups[1].Value -replace '"([^"]*)"|''([^'']*)''', '$1$2').Trim('"', "'")
-        if ($m.Groups[2].Length -gt 1) {
-            # Bash joins it to the string, so the inner shell reads on to the end of the word there.
-            $joined = $target + ($m.Groups[2].Value.Substring(1) -replace '"([^"]*)"|''([^'']*)''', '$1$2' -replace '(?s)[\s;&|)<>].*')
-            if ($joined -match '[$`%*?]') { if ($joined -match $named) { return $true } }
-            elseif ((& $inside ([IO.Path]::GetFullPath((& $native $joined), $here))) -or (& $inside ([IO.Path]::GetFullPath((& $native $joined), $start)))) { return $true }
+    foreach ($second in $false, $true) {
+        $here = $start
+        foreach ($m in $(if ($second) { $words } else { $moves })) {
+            $target = ($m.Groups[1].Value -replace '"([^"]*)"|''([^'']*)''', '$1$2').Trim('"', "'")
+            if ($second) { $target = $target -replace '["'']' }
+            if ($target -match '[$`%*?]') {
+                if ($target -match $named) { return $true }
+                continue
+            }
+            $here = [IO.Path]::GetFullPath((& $native $target), $here)
+            if ((& $inside $here) -or (& $inside ([IO.Path]::GetFullPath((& $native $target), $start)))) { return $true }
         }
-        if ($target -match '[$`%*?]') {
-            if ($target -match $named) { return $true }
-            continue
-        }
-        $here = [IO.Path]::GetFullPath((& $native $target), $here)
-        if ((& $inside $here) -or (& $inside ([IO.Path]::GetFullPath((& $native $target), $start)))) { return $true }
     }
     $false
 }
@@ -319,11 +321,14 @@ if ($SelfTest) {
         @('cd "$CACHE/.mod-cache/.."', '.', $true),
         @('cd ".mod-cache"/a', '.', $true),
         @('cd ".mod-cache"/..', '.', $false),
+        @("cd '.'/../.mod-cache", '.', $false),
         # A target of several parts, each quoted or not.
         @("cd `".mod-cache`"'/a'", '.', $true),
         @('cd "$A"/${B}/.mod-cache', '.', $true),
         @('cd "$A"/"b c"/.mod-cache', '.', $true),
         @('cd $(dirname x)/.mod-cache', '.', $true),
+        # A quoted name with a space in it is another folder's.
+        @('cd ".mod-cache notes"', '.', $false),
         # A redirection is no part of the target.
         @('cd ".mod-cache">/dev/null && ls', '.', $true),
         @('cd .mod-cache>/dev/null && ls', '.', $true),
@@ -334,6 +339,7 @@ if ($SelfTest) {
         # The quote behind the target closes the string the command stands in, and opens none.
         @('bash -c "ls; cd .mod-cache" && echo "done"', '.', $true),
         @('bash -c "ls; cd docs" && ls ".mod-cache"', '.', $false),
+        @('bash -c "ls; cd $X">.mod-cache/log && echo "done"', '.', $false),
         @('echo "a; cd b"$(cat .mod-cache/x)', '.', $false),
         @("bash -c `"ls; cd .mod-cache`"'/x'", '.', $true),
         # Bash joins what stands right behind that quote to the string.
@@ -342,7 +348,15 @@ if ($SelfTest) {
         @("bash -c `"ls; cd docs`"'/../.mod-cache; ls'", '.', $true),
         @('bash -c "ls; cd $X"/.mod-cache', '.', $true),
         @("bash -c `"ls; cd docs`"'; cd .mod-cache'", '.', $true),
+        @("bash -c `"ls; cd docs/.`"'./.mod-cache'", '.', $true),
+        @('bash -c "ls; cd ${X}"/.mod-cache', '.', $true),
         @('bash -c "ls; cd docs"/agents', '.', $false),
+        # A quoted part further on does not hide it, nor a further cd that starts from there.
+        @('bash -c "ls; cd docs"/../.mod-cache && echo "done"', '.', $true),
+        @("bash -c 'ls; cd docs'/../.mod-cache; echo 'done'", '.', $true),
+        @("bash -c `"ls; cd docs`"'/nested; cd ../../.mod-cache'", '.', $true),
+        @("bash -c `"ls; cd docs`"'/nested; cd ../../.mod-cache' && echo `"done`"", '.', $true),
+        @('bash -c "ls; cd docs"/agents && ls .mod-cache && echo "done"', '.', $false),
         @('echo "a; cd b"$(.mod-cache/x)', '.', $false),
         @('echo "a; cd b"`.mod-cache/x`', '.', $false),
         @('bash -c "ls; cd \"$X\"/.mod-cache"', '.', $true),
