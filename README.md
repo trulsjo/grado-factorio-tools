@@ -531,15 +531,16 @@ Under Git Bash on Windows, a bare `cat` or `python -` reads the Bash tool's stdi
 closed, and hangs; a long heredoc has been cut short on a quote; and a pair of backslashes reaches
 bash as one. `scripts/refuse-hanging-bash.ps1`, ported from realistic-fusion-refreshed's
 `tools/refuse-hanging-bash.py` (#352), is a hook that refuses a Bash tool command with any of the
-three: a `cat` or Python reading nothing fed to it, a heredoc body over 60 lines, and on Windows a
-pair of backslashes anywhere. It passes every PowerShell tool call, and appends each refusal to the
-consumer's `.claude/refused-bash.log`, which the consumer git-ignores.
+three: a `cat` or Python reading nothing fed to it (its name in any case, with or without
+`.exe`), a heredoc body over 60 lines, and on Windows a pair of backslashes anywhere. It passes
+every PowerShell tool call, and appends each refusal to the consumer's
+`.claude/refused-bash.log`, which the consumer git-ignores.
 
 This repository wires it in its tracked `.claude/settings.json`. A consumer's line is the script's
-first `.EXAMPLE`. `-SelfTest` runs rf's cases, the log, when a pair is the reason, and the wired
-command; `-SelfTest -Settings .claude/settings.json` runs a consumer's and fails where git does
-not ignore its log. What it cannot see is in its header: a reader other than `cat` and Python is
-one.
+first `.EXAMPLE`. `-SelfTest` runs its command cases, the log, when a pair is the reason, and the
+wired command; `-SelfTest -Settings .claude/settings.json` runs a consumer's and fails where git
+does not ignore its log. What it cannot see is in its header: a reader other than `cat` and Python
+is one.
 
 ## Keeping an agent session from downloading a program
 
