@@ -58,7 +58,8 @@
 
 .PARAMETER SelfTest
     Prove what is listed, removed and left, on stores made in a temporary folder, never the real
-    one. It needs git, and no network. A case that cannot be run on this system says so.
+    one. It needs git, and no network. A case that cannot be run on this system says why, and is
+    counted as skipped.
 
 .EXAMPLE
     pwsh -File scripts/prune-mod-store.ps1
@@ -524,7 +525,7 @@ function Invoke-SelfTest {
             $r.Code -eq 0 -and $r.Text -match ' 1 unused' -and $r.Text -notmatch 'unused: m 1\.' -and (& $has $s) -ceq '1.0.0 2.0.0'
         }
         'a second link to a version is followed where the store is given by another spelling (Windows)' = {
-            if (-not $IsWindows) { Write-Host '    not run: off Windows a path without links has one spelling'; return $true }
+            if (-not $IsWindows) { Write-Host '    not run: off Windows a path without links has one spelling'; return 'not run' }
             $s = & $newStore 'spelled-link'
             $between = Join-Path $s.Root 'between'
             & $newLink $between (Join-Path $s['3.0.0'] 'mod')
@@ -533,7 +534,7 @@ function Invoke-SelfTest {
             $r.Code -eq 0 -and $r.Text -match ' 0 unused' -and (& $has $s) -ceq '1.0.0 2.0.0 3.0.0'
         }
         'a relative link in a set recorded through a link is read from where the set is (off Windows)' = {
-            if ($IsWindows) { Write-Host '    not run: a junction has no relative target, and a symbolic link needs a right on Windows'; return $true }
+            if ($IsWindows) { Write-Host '    not run: a junction has no relative target, and a symbolic link needs a right on Windows'; return 'not run' }
             $s = & $newStore 'relative'
             $deep = Join-Path $s.Root 'deep' 'er' 'project'
             New-Item -ItemType Directory -Path (Join-Path $deep 'set') -Force | Out-Null
@@ -544,7 +545,7 @@ function Invoke-SelfTest {
             $r.Code -eq 0 -and $r.Text -match ' 0 unused' -and (& $has $s) -ceq '1.0.0 2.0.0 3.0.0'
         }
         'a link written with .. behind another link holds the version it leads to (off Windows)' = {
-            if ($IsWindows) { Write-Host '    not run: Windows takes a .. off the text, before any link'; return $true }
+            if ($IsWindows) { Write-Host '    not run: Windows takes a .. off the text, before any link'; return 'not run' }
             $s = & $newStore 'dots'
             New-Item -ItemType Directory -Path (Join-Path $s['3.0.0'] 'deep') | Out-Null
             & $newLink (Join-Path $s.Root 'jump') (Join-Path $s['3.0.0'] 'deep')
@@ -553,33 +554,33 @@ function Invoke-SelfTest {
             $r.Code -eq 0 -and $r.Text -match ' 0 unused' -and (& $has $s) -ceq '1.0.0 2.0.0 3.0.0' -and (Test-Path -LiteralPath (Join-Path $s.A 'm3' 'data.bin'))
         }
         'a set with a link this user may not read stops -Remove, named (Windows)' = {
-            if (-not $IsWindows) { Write-Host '    not run: off Windows a link is read by who can list its folder'; return $true }
+            if (-not $IsWindows) { Write-Host '    not run: off Windows a link is read by who can list its folder'; return 'not run' }
             $s = & $newStore 'no-link'
             $link = Join-Path $s.B 'm'
             icacls $link /L /deny '*S-1-1-0:(F)' | Out-Null
             try {
-                if ([IO.DirectoryInfo]::new($link).LinkTarget) { Write-Host '    not run: this user reads a link no one may'; return $true }
+                if ([IO.DirectoryInfo]::new($link).LinkTarget) { Write-Host '    not run: this user reads a link no one may'; return 'not run' }
                 $r = & $prune $s.Store @{ Remove = $true }
             }
             finally { icacls $link /L /remove:d '*S-1-1-0' | Out-Null }
             $r.Code -eq 1 -and $r.Text -match "set cannot be read: $([regex]::Escape($s.B))" -and (& $has $s) -ceq '1.0.0 2.0.0 3.0.0'
         }
         'a set whose link leads on through a second one this user may not read stops -Remove, named (Windows)' = {
-            if (-not $IsWindows) { Write-Host '    not run: off Windows a link is read by who can list its folder'; return $true }
+            if (-not $IsWindows) { Write-Host '    not run: off Windows a link is read by who can list its folder'; return 'not run' }
             $s = & $newStore 'no-second-link'
             $between = Join-Path $s.Root 'between'
             & $newLink $between (Join-Path $s['3.0.0'] 'mod')
             & $newLink (Join-Path $s.B 'm3') $between
             icacls $between /L /deny '*S-1-1-0:(F)' | Out-Null
             try {
-                if ([IO.DirectoryInfo]::new($between).LinkTarget) { Write-Host '    not run: this user reads a link no one may'; return $true }
+                if ([IO.DirectoryInfo]::new($between).LinkTarget) { Write-Host '    not run: this user reads a link no one may'; return 'not run' }
                 $r = & $prune $s.Store @{ Remove = $true }
             }
             finally { icacls $between /L /remove:d '*S-1-1-0' | Out-Null }
             $r.Code -eq 1 -and $r.Text -match "set cannot be read: $([regex]::Escape($s.B))" -and (& $has $s) -ceq '1.0.0 2.0.0 3.0.0'
         }
         'a path to a drive that is not there cannot be followed (Windows)' = {
-            if (-not $IsWindows) { Write-Host '    not run: off Windows there is no drive to be missing'; return $true }
+            if (-not $IsWindows) { Write-Host '    not run: off Windows there is no drive to be missing'; return 'not run' }
             # Asked of the function: Windows makes no junction to such a drive, one is left when the
             # drive goes.
             $free = 'QXYZWVUT'.ToCharArray() | Where-Object { -not [IO.Directory]::Exists("$($_):\") } | Select-Object -First 1
@@ -588,7 +589,7 @@ function Invoke-SelfTest {
             $said -ceq "$($free):\ is not there"
         }
         'one folder spelled two ways is one, and two folders are two (Windows)' = {
-            if (-not $IsWindows) { Write-Host '    not run: off Windows a path without links has one spelling'; return $true }
+            if (-not $IsWindows) { Write-Host '    not run: off Windows a path without links has one spelling'; return 'not run' }
             $s = & $newStore 'spelled'
             & $apart $s.B
             (Test-SameFolder "\\?\$($s.Store)" $s.Store) -and -not (Test-SameFolder $s.A $s.B)
@@ -609,8 +610,8 @@ function Invoke-SelfTest {
             $r.Code -eq 0 -and (Test-Path -LiteralPath $s.B) -and (Test-Path -LiteralPath $s.RecordB)
         }
         'a store is told from one whose name differs in letter case alone, whichever is read first (off Windows)' = {
-            if ($IsWindows) { Write-Host '    not run: on Windows the two are one folder'; return $true }
-            if (Test-Path -LiteralPath (Join-Path (& $newStore 'case').Root 'Store')) { Write-Host '    not run: this folder takes the two for one'; return $true }
+            if ($IsWindows) { Write-Host '    not run: on Windows the two are one folder'; return 'not run' }
+            if (Test-Path -LiteralPath (Join-Path (& $newStore 'case').Root 'Store')) { Write-Host '    not run: this folder takes the two for one'; return 'not run' }
             $held = foreach ($first in 'store', 'Store') {
                 $s = & $newStore "case-first-$($first.Length)-$($first[0])"
                 $other = Join-Path $s.Root 'Store'
@@ -665,7 +666,7 @@ function Invoke-SelfTest {
                 -not (Test-Path -LiteralPath $s.RecordB) -and (Test-Path -LiteralPath $s.RecordA)
         }
         'a set on a drive that is not there stops -Remove, named, until it is forgotten (Windows)' = {
-            if (-not $IsWindows) { Write-Host '    not run: off Windows there is no drive to be missing'; return $true }
+            if (-not $IsWindows) { Write-Host '    not run: off Windows there is no drive to be missing'; return 'not run' }
             $s = & $newStore 'no-drive'
             $free = 'QXYZWVUT'.ToCharArray() | Where-Object { -not [IO.Directory]::Exists("$($_):\") } | Select-Object -First 1
             $folder = "$($free):\p\.mod-cache\s"
@@ -686,7 +687,7 @@ function Invoke-SelfTest {
             if ($IsWindows) { icacls $s.B /deny '*S-1-1-0:(RD)' | Out-Null } else { chmod 000 $s.B }
             try {
                 $can = try { $null = [IO.Directory]::GetFileSystemEntries($s.B); $true } catch { $false }
-                if ($can) { Write-Host '    not run: this user lists a folder no one may'; return $true }
+                if ($can) { Write-Host '    not run: this user lists a folder no one may'; return 'not run' }
                 $r = & $prune $s.Store @{ Remove = $true }
             }
             finally { if ($IsWindows) { icacls $s.B /remove:d '*S-1-1-0' | Out-Null } else { chmod 755 $s.B } }
@@ -747,12 +748,12 @@ function Invoke-SelfTest {
                 (& $listing (Join-Path $s['3.0.0'] 'mod')) -ceq $before -and -not @(Get-ChildItem -LiteralPath $s.Store -Force -Filter '.staging-*')
         }
         'a link made late by the short name of a version keeps it, and one that led nowhere before keeps none (Windows)' = {
-            if (-not $IsWindows) { Write-Host '    not run: off Windows a folder has no short name'; return $true }
+            if (-not $IsWindows) { Write-Host '    not run: off Windows a folder has no short name'; return 'not run' }
             $s = & $newStore 'late-short'
             # mklink, as New-Item writes the long name.
             cmd /c mklink /J "$(Join-Path $s.B 'dead')" "$(Join-Path $s.Store 'NOTHER~1' 'mod')" | Out-Null
             $short = @(cmd /c dir /x /ad $s.Store | ForEach-Object { if ($_ -match '\s(\S+~\S+)\s+m_3\.0\.0') { $Matches[1] } })
-            if (-not $short) { Write-Host '    not run: this volume gives no short names'; return $true }
+            if (-not $short) { Write-Host '    not run: this volume gives no short names'; return 'not run' }
             $move = ${function:Move-Folder}
             $late = Join-Path $s.A 'late'
             $r = & {
@@ -870,7 +871,7 @@ function Invoke-SelfTest {
             }
             finally { if ($IsWindows) { $stuck.File?.Dispose() } elseif ($stuck.Folder -and (Test-Path -LiteralPath $stuck.Folder)) { chmod 755 $stuck.Folder } }
             $aside = @(Get-ChildItem -LiteralPath $s.Store -Force -Filter '.staging-*')
-            if (-not $IsWindows -and -not $aside) { Write-Host '    not run: this user deletes from a folder no one may write in'; return $true }
+            if (-not $IsWindows -and -not $aside) { Write-Host '    not run: this user deletes from a folder no one may write in'; return 'not run' }
             $r.Code -eq 1 -and $aside.Count -eq 1 -and $r.Text.Contains("what is left is no mod, at $($aside[0].FullName)") -and $r.Text -notmatch 'removed: m_3\.0\.0\S*(\r?\n|$)' -and
                 (& $has $s) -ceq '1.0.0 2.0.0'
         }
@@ -908,7 +909,7 @@ function Invoke-SelfTest {
             $r.Code -eq 0 -and -not $wrong -and (& $has $s) -ceq '1.0.0 2.0.0'
         }
         'a version with a file held open is named and left whole, and the others go (Windows)' = {
-            if (-not $IsWindows) { Write-Host '    not run: off Windows an open file stops no rename'; return $true }
+            if (-not $IsWindows) { Write-Host '    not run: off Windows an open file stops no rename'; return 'not run' }
             $s = & $newStore 'open'
             $free = & $newCopy $s.Store '4.0.0'
             $before = & $listing $s['3.0.0']
@@ -1028,12 +1029,17 @@ function Invoke-SelfTest {
         }
     }
 
-    $failed = 0
+    $failed = $skipped = 0
     $n = 0
     try {
         foreach ($name in $cases.Keys) {
             $n++
             $ok = try { & $cases[$name] } catch { Write-Host "    threw: $($_.Exception.Message) $($_.ScriptStackTrace)"; $false }
+            if ($ok -is [string] -and $ok -ceq 'not run') {
+                $skipped++
+                Write-Host "self-test $n/$($cases.Count): $name -- skipped"
+                continue
+            }
             # One $true and nothing else: a case that leaks a value fails.
             $ok = $ok -is [bool] -and $ok
             if (-not $ok) { $failed++ }
@@ -1043,6 +1049,7 @@ function Invoke-SelfTest {
     finally { if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue } }
     Write-Host ''
     if ($failed) { Write-Host "FAILED - self-test: $failed of $n case(s) did not hold."; return 1 }
+    if ($skipped) { Write-Host "OK - self-test passed: $($n - $skipped) of $n cases; $skipped skipped on this system, each with why above."; return 0 }
     Write-Host "OK - self-test passed: all $n cases."
     0
 }
