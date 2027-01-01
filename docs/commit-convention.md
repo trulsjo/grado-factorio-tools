@@ -67,7 +67,8 @@ where it applies, and a commit made after a review that fixes none for the secon
 a sentence about a set lists the set's members in its body, each with what the sentence now says of
 it (grado-factorio-tools#533). One whose sentence says what the code did earlier lists each case
 that sentence covers, with the commit of the code from before the change it speaks of and what a run
-there showed, or "not run" and why (grado-factorio-tools#521). A body may cite an earlier pull
+there showed, or "not run" and why, and, where the sentence compares two versions, the same for
+the other (grado-factorio-tools#521). A body may cite an earlier pull
 request or the session as its reason, in a sentence, read from the source or marked as an account.
 The account of what happened, step by step, is the ticket's.
 
