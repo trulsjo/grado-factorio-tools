@@ -73,8 +73,9 @@ script's header).
 7. **The session checks each finding before it acts on it or posts it** (row 24). A finding that
    needs Truls's decision is not fixed by the session, and is listed as waiting on him (row 25).
 8. **Fixes are commits of their own** (row 26). **The reviewer that raised a finding confirms
-   its fix, from the fix diff alone**, with no list of what was done (row 27). Where that
-   reviewer cannot be continued, a fresh one is handed its report and the fix diff. **A fix that
+   its fix, from the fix diff and its commit message alone**, with no other list of what was done
+   (row 27). Where that reviewer cannot be continued, a fresh one is handed its report, the fix diff
+   and the commit message. **A fix that
    rewrites a sentence about a set lists the set's members in its commit body**, each with what
    the sentence now says of it: for the files a checkout holds, committed, modified, staged-new,
    untracked and ignored. On trulsjo/grado-factorio-tools's PR #499 two such sentences took three

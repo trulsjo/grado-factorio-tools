@@ -28,7 +28,9 @@ rule on a guard deleted as dead was ruled by Truls's filing of
 recipe that calls git* was ruled by Truls at the triage of
 [#630](https://github.com/trulsjo/grado-factorio-tools/issues/630) on 2026-12-22, and the check of a
 sentence about earlier behaviour, under *Prose*, at the triage of
-[#521](https://github.com/trulsjo/grado-factorio-tools/issues/521) on 2026-12-28.
+[#521](https://github.com/trulsjo/grado-factorio-tools/issues/521) on 2026-12-28, with what the
+turn that confirms a fix does for it on 2027-01-01, on
+[PR #695](https://github.com/trulsjo/grado-factorio-tools/pull/695).
 
 ## The threshold sorts the comment, not the report
 
@@ -63,7 +65,9 @@ keeps its own prose checks beside its link to this page; these are shared.
   the new. It covers any such sentence, a fix's or not, in the change, in its commit messages or in
   the pull request's body: each case the sentence covers is run on the code from before the change
   it speaks of. One whose earlier code cannot be run is reported as not run, with the reason, and
-  not as confirmed. The body of trulsjo/grado-factorio-tools's PR #587 said "A command the hook
+  not as confirmed. **The turn that confirms a fix runs nothing for this check**: it reads, in the
+  fix's commit body, what each run showed, and reports each case with neither a result nor a "not
+  run" and its reason. The body of trulsjo/grado-factorio-tools's PR #587 said "A command the hook
   refused before is still refused"; a reviewer ran both versions and found a command that `main`
   refused and the branch let through
   ([its comment](https://github.com/trulsjo/grado-factorio-tools/pull/587#issuecomment-7648616795),
