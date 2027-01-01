@@ -217,6 +217,10 @@ other paragraph of the brief goes with it. The prose lane's says to run nothing:
 what the code did earlier, it reads the runs the commit's body gives, as the shared rules' *Prose*
 says.
 
+**A later edit to the pull request's body that fixes no finding is sent to each of those lanes
+too**, where it changes more than which CI run the body cites. The turn names the passage, and the
+lane reads it with the runs the body gives for it.
+
 **To a panel reviewer, the turn is sent by the `review-panel` skill's `panel.py turn`**, which
 fills the skill's `turn-template.md`, beside its `SKILL.md` (#458). It fills the blanks the
 session filled by hand: each SHA from git, the turn number as one past the answer file's last
@@ -239,6 +243,10 @@ skill's page; the [panel](review-panel.md) names the reviewers. Each case:
 - **The reverts on such a commit:** for a reviewer that ran the bug scan,
   `--run "<the brief's *The reverts* paragraph, filled for that commit>"`. Without `--run`, the
   command sends "Run no check and no revert.", which the prose lane takes.
+- **An edit to the body that fixes no finding:** an `--agent` for each panel reviewer of the change,
+  and for each `--ask "<agent>:<n>: <the passage of the body to read>, which is new: is each
+  sentence right, by the runs the body gives?"`. `<n>` is the number after its answer's last, as
+  `--ask` needs one. The range may then hold no commit.
 
 **To a lane outside the panel, the session sends the lines below and fills their blanks** (Truls,
 2026-11-14, #458): a first-pass lane the session started, whose answer is in the scratch folder
@@ -256,13 +264,15 @@ commits since are
 read `git diff <the last-read full SHA>..<the tip's full SHA>` and each commit's message. Not
 under review:
 `<each decision of Truls's that the commits record, with where he made it | "nothing">`. Fixed
-in the pull request's body: `<each finding's name and the passage to read | "none">`. Not
+in the pull request's body: `<each finding's name and the passage to read | "none">`. Edited there,
+fixing no finding: `<each passage to read | "none">`. Not
 fixed, and why: `<each finding's name and the reason, as "B2: it waits on Truls" | "none">`. Read
 the diff as new diff: against the answer's findings, and by each rule a review here reads by.
 `<"Run no check and no revert." | "Run no check, and no revert but these:" and the brief's The reverts paragraph, filled for each commit that fixes no finding and changes a script's code>`
 Do not review the change again. Still read-only. Add a section **Turn `<the turn's number>`** at the
 end of the answer file: a line for each finding the commits answer, by its name, `fixed`,
-`not fixed: <what is left>` or `left unfixed, as said`, then each new finding, named as the answer's
+`not fixed: <what is left>` or `left unfixed, as said`, and one for each passage edited, `right` or
+the finding it gives, then each new finding, named as the answer's
 are, `B<n>` or `P<n>` with the letter in front where they have one, and numbered on from that
 review's last, in the answer's form. End your turn on at most three lines: how many are fixed, what
 is left, and the file's path.
