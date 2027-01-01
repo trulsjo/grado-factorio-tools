@@ -830,6 +830,10 @@ if ($SelfTest) {
         foreach ($m in 'squash', 'amend') { foreach ($i in 1, 2) { git -C $repo -c user.name=t -c user.email=t@t commit --quiet --allow-empty -m "$m! 📝 docs(repo): say another thing" } }
         $fixups = & $pair 'fixup! 📝 docs(repo): say another thing'
         $squashed = & $run @('-Range', 'HEAD~6..HEAD')
+        # A subject holding a lone carriage return, which a verbatim commit keeps.
+        [IO.File]::WriteAllText($file, "📝 docs(repo): say one`rthing`n")
+        git -C $repo -c user.name=t -c user.email=t@t commit --quiet --allow-empty --cleanup=verbatim -F $file
+        $broken = & $run @('-Range', 'HEAD~1..HEAD')
         $named = "(?m)^$($hashes[3]) 📝 docs\(repo\): say the same thing twice\r?\n  - the subject is the same as an earlier commit's in the range, $($hashes[0]):"
         $wrong = if ($same.Code -ne 1 -or $same.Out -notmatch $named -or $same.Out -notmatch '4 commit\(s\) in HEAD, 1 rejected') {
             "-Range over two commits with one subject exited $($same.Code) (want 1, the later, $($hashes[3]), refused alone and naming $($hashes[0])): $($same.Out.Trim())"
@@ -839,6 +843,8 @@ if ($SelfTest) {
             "-Range over a parent dated after its child exited $($skewed.Code) (want 1, the child, $($child.Substring(0, 7)), refused): $($skewed.Out.Trim())"
         } elseif ($accents.Code -ne 0 -or $accents.Out -notmatch '2 commit\(s\) in HEAD~2\.\.HEAD, 0 rejected') {
             "-Range with i18n.logOutputEncoding at ISO-8859-1, over two subjects an accent apart, exited $($accents.Code) (want 0): $($accents.Out.Trim())"
+        } elseif ($broken.Code -ne 1 -or $broken.Out -notmatch "subject of $("$(git -C $repo rev-parse HEAD)".Substring(0, 7)) ") {
+            "-Range over a subject holding a lone carriage return exited $($broken.Code) (want 1, naming the commit): $($broken.Out.Trim())"
         } elseif ($distinct.Code -ne 0 -or $distinct.Out -notmatch '3 commit\(s\) in HEAD~3\.\.HEAD, 0 rejected') {
             "-Range over distinct subjects exited $($distinct.Code) (want 0): $($distinct.Out.Trim())"
         } elseif ($alone.Code -ne 0) {
@@ -930,7 +936,9 @@ if ($PSCmdlet.ParameterSetName -eq 'Range') {
     $subjects = [ordered]@{}; $parents = @{}
     foreach ($l in $lines) {
         if ($l -match '^([0-9a-f]+)\t([0-9a-f ]*)\t(.*)$') { $subjects[$Matches[1]] = $Matches[3]; $parents[$Matches[1]] = @($Matches[2] -split ' ' | Where-Object { $_ }) }
-        # A line of another form, read as no commit, would pass.
+        # A line of another form, read as no commit, would pass. After a commit's own line it is the
+        # rest of its subject, broken at a lone carriage return.
+        elseif ($l -notmatch '^commit ' -and $subjects.Count) { throw "the subject of $(@($subjects.Keys)[-1].Substring(0, 7)) is broken by a lone carriage return, so -Range $Range could not be read: reword that commit." }
         elseif ($l -notmatch '^commit ') { throw "could not read the commits of -Range $Range, as git rev-list printed '$l'." }
     }
     $shas = @($subjects.Keys)
