@@ -209,7 +209,9 @@ sentence on what it does, and the lane reads the diff since the commit it last r
 such a commit changes a line of code in a script, the bug scan runs its reverts on it**
 ([Truls, the same day](https://github.com/trulsjo/grado-factorio-tools/issues/355#issuecomment-6852998339)):
 the bug scan's run text is the brief's *The reverts* paragraph, filled for that commit, and no
-other paragraph of the brief goes with it. The prose lane's says to run nothing.
+other paragraph of the brief goes with it. The prose lane's says to run nothing: of a sentence on
+what the code did earlier, it reads the runs the commit's body gives, as the shared rules' *Prose*
+says.
 
 **To a panel reviewer, the turn is sent by the `review-panel` skill's `panel.py turn`**, which
 fills the skill's `turn-template.md`, beside its `SKILL.md` (#458). It fills the blanks the
