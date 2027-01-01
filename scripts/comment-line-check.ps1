@@ -487,19 +487,25 @@ if ($SelfTest) {
                 $new.Lines + $got.Lines | ForEach-Object { Write-Host "    $_" }
                 $new.Lines[1] -clike "* -Line '2'" -and
                     ($got.Lines -join '|') -ceq 'OK - comment-line check, as staged: 1 file(s) read, no comment line over 40.' }
-            'where git cannot read which lines a commit changes, a line says so and the run passes (#505)' = {
+            'through pwsh, where git cannot read which lines a commit changes, a line says so and the run passes, or fails for a long line alone; a file with no short help line gets no such line (#505)' = {
                 $help = '<#', '.SYNOPSIS', '    One two', '    three four five six seven eight ten', '    nine', '#>'
                 & $file 'scripts/h.ps1' ($help + '$x = 1'); & $git add -A; & $git commit --quiet -m held
                 $blob = "$(git -C $repo rev-parse HEAD:scripts/h.ps1)"
                 $object = Join-Path $repo ".git/objects/$($blob.Substring(0, 2))/$($blob.Substring(2))"
-                & $file 'scripts/h.ps1' ($help -replace 'One', 'Ten'); & $git add -A
                 Move-Item -LiteralPath $object -Destination "$object.away" -Force
-                try { $got = & $run -Limit 40 2>$null }
+                try {
+                    & $file 'scripts/h.ps1' ($help -replace 'One', 'Ten'); & $git add -A; $got = & $cli -Limit 40
+                    & $file 'scripts/h.ps1' ($help + "# $long"); & $git add -A; $beside = & $cli -Limit 40
+                    & $file 'scripts/h.ps1' '<#', '.SYNOPSIS', '    One', '#>'; & $git add -A; $full = & $cli -Limit 40
+                }
                 finally { Move-Item -LiteralPath "$object.away" -Destination $object -Force }
                 & $git rm --quiet -f scripts/h.ps1; & $git commit --quiet -m gone
-                $got.Lines | ForEach-Object { Write-Host "    $_" }
-                $got.Code -eq 0 -and ($got.Lines -join '|') -ceq ('scripts/h.ps1: git could not read which lines of scripts/h.ps1 are staged as changed. ' +
-                    'So no short help line of it is named; not a failure.|OK - comment-line check, as staged: 1 file(s) read, no comment line over 40.') }
+                $got.Lines + $beside.Lines + $full.Lines | ForEach-Object { Write-Host "    $_" }
+                $unread = 'scripts/h.ps1: git could not read which lines of scripts/h.ps1 are staged as changed. So no short help line of it is named; not a failure.'
+                $ok = 'OK - comment-line check, as staged: 1 file(s) read, no comment line over 40.'
+                $got.Code -eq 0 -and ($got.Lines -join '|') -ceq "$unread|$ok" -and
+                    $beside.Code -eq 1 -and $beside.Lines[0] -ceq $unread -and $beside.Lines[-1] -clike 'FAILED - *1 of 1 file(s) read have a comment line over 40.' -and
+                    $full.Code -eq 0 -and ($full.Lines -join '|') -ceq $ok }
             'staged, a file both refused and short has its fill command first, so its -Line numbers hold when the commands are run in turn (#505)' = {
                 & $file 'scripts/h.ps1' "# $long", '<#', '.SYNOPSIS', '    One two', '    three four five six seven eight ten', '    nine', '#>'
                 & $git add -A; $got = & $run -Limit 40
