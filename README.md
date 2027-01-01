@@ -1078,10 +1078,12 @@ this repository, or in the folder the second command names, whose `.gitmodules` 
     pwsh -File scripts/blast-radius.ps1 -Base refs/remotes/origin/main
     pwsh -File scripts/blast-radius.ps1 markdown-check.ps1,markdown-lib.ps1 -Siblings C:/src/mods
 
-Each item of the list carries the commit and the date, so it passes
-`pr-body-check.ps1 -CiteSiblings` as it is pasted. What a hit means is the session's to say. Exit 0
-means every consumer was read, exit 1 names one that could not be or says why none was. `-SelfTest`
-runs it on fixtures, offline.
+Each item of the list carries the consumer's commit and the date, so it passes
+`pr-body-check.ps1 -CiteSiblings` as it is pasted. It also gives the commit of this repository the
+consumer pins there, or says it has no pin (#520); that check refuses an item whose pin is not on
+this repository's `origin/main`. What a hit means is the session's to say. Exit 0 means every
+consumer was read, exit 1 names one that could not be or says why none was. `-SelfTest` runs it on
+fixtures, offline.
 
 ## Keeping a sibling's submodule at its pin
 
