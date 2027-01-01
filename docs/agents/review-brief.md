@@ -169,6 +169,8 @@ prose lane, numbered from 1 within that review (#506). A lane that runs both rev
 the one that raised it, and a panel reviewer puts its own letter in front, from
 [the panel's table](review-panel.md), as `cB1`. The session calls a finding by that name in its
 messages, its list of findings to Truls among them, as in the fix commits and the review comment.
+For a panel's findings their row's letter stands in those places for now, as
+[the panel's page](review-panel.md) says under *Letter*.
 Each is reported as:
 
 - **Place:** file and line, or the commit by subject, or the pull request body.

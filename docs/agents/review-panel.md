@@ -30,8 +30,9 @@ running.
   the first of its kind: the number counts the answer's findings, not each review's from 1, as the
   brief has it (Truls, 2027-01-01, PR #692's review). A turn to codex says both, as
   `--not-fixed "cB3, its 3: <why>"`. A row of the line-up may hold more than one reviewer's finding,
-  and has a letter of its own, `A`, `B` and on. Until that ticket lands, a fix commit for a panel's
-  finding cites the row, as "PR #692's review, finding A".
+  and has a letter of its own, `A`, `B` and on. Until that ticket lands, the row's letter stands for
+  every finding in it: in a fix commit, as "PR #692's review, finding A", in the session's messages
+  and in the review comment. A turn still gives a finding's name.
 - **max-line-length**, in the frontmatter: 100, the limit the `refuse-pr-body.ps1` hook holds pull
   request bodies, issues and comments to (`.claude/settings.json`). A line `switch_ids.py` would
   change past it stops the switch, which names each such line, writes nothing and exits 1: rewrap
