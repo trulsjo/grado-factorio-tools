@@ -218,10 +218,11 @@ skill's page; the [panel](review-panel.md) names the reviewers. Each case:
 
 - **After a fix to the reviewer's finding:**
   `panel.py turn --pr <n> --agent <agent> --from <the full SHA it last read>`, with
-  `--not-fixed "<name>: <why>"` and `--not-under-review "<decision, and where>"` where they apply.
-  `<name>` has the reviewer's letter, as `cB2`: the item goes to each reviewer of the turn, and the
-  letter alone says whose it is. Not written as `codex:<name>`: `panel.py` takes digits alone
-  after an agent's name and a colon.
+  `--not-fixed "<name>, its <n>: <why>"` and `--not-under-review "<decision, and where>"` where they
+  apply. `<name>` has the reviewer's letter, as `cB2`: the item goes to each reviewer of the turn,
+  and the letter alone says whose it is. `<n>` is the number its answer gives the finding, as
+  [the panel's page](review-panel.md) says under *Letter*. Not written as `codex:<name>`:
+  `panel.py` takes digits alone after an agent's name and a colon.
 - **A commit that fixes no finding:** an `--agent` for each panel reviewer of the change, and
   `--other "<sha>: <what it does>"`.
 - **The reverts on such a commit:** for a reviewer that ran the bug scan,
