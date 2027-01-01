@@ -26,7 +26,9 @@ and the question of whether a cited check could have failed at
 rule on a guard deleted as dead was ruled by Truls's filing of
 [#401](https://github.com/trulsjo/grado-factorio-tools/issues/401) on 2026-11-08. *A script or a
 recipe that calls git* was ruled by Truls at the triage of
-[#630](https://github.com/trulsjo/grado-factorio-tools/issues/630) on 2026-12-22.
+[#630](https://github.com/trulsjo/grado-factorio-tools/issues/630) on 2026-12-22, and the check of a
+sentence about earlier behaviour, under *Prose*, at the triage of
+[#521](https://github.com/trulsjo/grado-factorio-tools/issues/521) on 2026-12-28.
 
 ## The threshold sorts the comment, not the report
 
@@ -57,6 +59,15 @@ keeps its own prose checks beside its link to this page; these are shared.
   place it lands, and a fix that rewrites a sentence about a set walks the set again. A sentence
   with no quantifier word can still speak of every member: "the uncommitted files are not in the
   clones" is about each state a file can be in.
+- **Test a sentence about what the code did before by running the earlier code**, not by reading
+  the new. It covers any such sentence, a fix's or not, in the change, in its commit messages or in
+  the pull request's body: each case the sentence covers is run on the code from before the change
+  it speaks of. One whose earlier code cannot be run is reported as not run, with the reason, and
+  not as confirmed. The body of trulsjo/grado-factorio-tools's PR #587 said "A command the hook
+  refused before is still refused"; a reviewer ran both versions and found a command that `main`
+  refused and the branch let through
+  ([its comment](https://github.com/trulsjo/grado-factorio-tools/pull/587#issuecomment-7648616795),
+  finding A).
 - **When the change edits a shared page, read every stub page that links it against it.** The
   stubs are the hits of `git grep -l <the page's file name>`, run in this repository on the
   change and in each sibling at a commit of its `main` cited with its date, whose stubs link
