@@ -815,6 +815,11 @@ if ($SelfTest) {
         $stopped = 'HEAD', '-50 main', '-n 5 main', '-n5 main', '--max-count=5 main', '--no-merges --first-parent a..b', '--reverse --topo-order a..b', '--since=2.weeks --author=x main',
             '--all --not main', '^main topic', 'main -- --graph' | Where-Object { Get-RefusedOption ($_ -split ' ') }
         $pair = { param([string] $m) foreach ($i in 1, 2) { git -C $repo -c user.name=t -c user.email=t@t commit --quiet --allow-empty -m $m }; & $run @('-Range', 'HEAD~2..HEAD') }
+        # Two subjects that differ in an accent alone are two whatever encoding git's log is set to.
+        git -C $repo config i18n.logOutputEncoding ISO-8859-1
+        foreach ($m in 'fixup! café', 'fixup! cafè') { git -C $repo -c user.name=t -c user.email=t@t commit --quiet --allow-empty -m $m }
+        $accents = & $run @('-Range', 'HEAD~2..HEAD')
+        git -C $repo config --unset i18n.logOutputEncoding
         $merges = & $pair "Merge branch 'main' into topic"
         $fixups = & $pair 'fixup! 📝 docs(repo): say another thing'
         $named = "(?m)^$($hashes[3]) 📝 docs\(repo\): say the same thing twice\r?\n  - the subject is the same as an earlier commit's in the range, $($hashes[0]):"
@@ -824,6 +829,8 @@ if ($SelfTest) {
             "-Range with --reverse exited $($reversed.Code) (want 1, the later, $($hashes[3]), refused and naming $($hashes[0])): $($reversed.Out.Trim())"
         } elseif ($skewed.Code -ne 1 -or $skewed.Out -notmatch "(?m)^$($child.Substring(0, 7)) .*\r?\n  - .*in the range, $($parent.Substring(0, 7)):") {
             "-Range over a parent dated after its child exited $($skewed.Code) (want 1, the child, $($child.Substring(0, 7)), refused): $($skewed.Out.Trim())"
+        } elseif ($accents.Code -ne 0 -or $accents.Out -notmatch '2 commit\(s\) in HEAD~2\.\.HEAD, 0 rejected') {
+            "-Range with i18n.logOutputEncoding at ISO-8859-1, over two subjects an accent apart, exited $($accents.Code) (want 0): $($accents.Out.Trim())"
         } elseif ($distinct.Code -ne 0 -or $distinct.Out -notmatch '3 commit\(s\) in HEAD~3\.\.HEAD, 0 rejected') {
             "-Range over distinct subjects exited $($distinct.Code) (want 0): $($distinct.Out.Trim())"
         } elseif ($alone.Code -ne 0) {
@@ -902,8 +909,9 @@ if ($PSCmdlet.ParameterSetName -eq 'Range') {
     $option = Get-RefusedOption $revArgs
     if ($option) { throw "-Range holds '$option', which is not an option known to choose commits alone: one that changes what git prints can hide a commit from this check. Give the range without it." }
     # Each commit as its hash, its parents and its subject, a tab between; rev-list's own
-    # `commit <hash>` lines hold no tab there.
-    $lines = @(& git rev-list '--format=%H%x09%P%x09%s' @revArgs 2>$null)
+    # `commit <hash>` lines hold no tab there. In UTF-8, as read above, whatever
+    # i18n.logOutputEncoding says; git log below too.
+    $lines = @(& git rev-list --encoding=UTF-8 '--format=%H%x09%P%x09%s' @revArgs 2>$null)
     if ($LASTEXITCODE -ne 0) { throw "not a revision range: $Range" }
     $subjects = [ordered]@{}; $parents = @{}
     foreach ($l in $lines) {
@@ -933,7 +941,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Range') {
 
     $bad = 0
     foreach ($sha in $shas) {
-        $raw = @(& git log -1 --format=%B $sha) -join "`n" -split "`n"
+        $raw = @(& git log -1 --encoding=UTF-8 --format=%B $sha) -join "`n" -split "`n"
         $problems = Test-CommitMessage $raw $SCOPES $false $comment $true
         if ($repeats.ContainsKey($sha)) {
             $problems += "the subject is the same as an earlier commit's in the range, $($repeats[$sha].Substring(0, 7)): say what this one does, or squash the two"
