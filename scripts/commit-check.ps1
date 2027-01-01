@@ -113,11 +113,12 @@
 .PARAMETER Range
     Check the messages of every commit in a revision range instead of a file, e.g.
     `-Range origin/main..HEAD` before opening a pull request, or `-Range '-50 main'` to sweep recent
-    history. Split on spaces and passed to `git rev-list`, so anything that takes is a range, but
-    for an option that does not choose or order commits, as `--format` or `--boundary`: it is
-    refused, since it changes what git prints and could hide a commit. Reports every commit that
-    fails and exits non-zero if any did. A range with no commits passes and says so, unless
-    -RequireCommits is given.
+    history. Split on spaces and passed to `git rev-list`. Of that command's options a fixed list is
+    taken, $RANGE_OPTIONS in the script, each of which chooses commits or orders them, as
+    `--no-merges` or `--reverse`. Any other is refused: one that changes what git prints, as
+    `--format` or `--boundary`, could hide a commit, and one that does not, as `--no-walk`, is not
+    on the list. Reports every commit that fails and exits non-zero if any did. A range with no
+    commits passes and says so, unless -RequireCommits is given.
 
 .PARAMETER RequireCommits
     With -Range only: a range with no commits fails. CI passes it, where the range is a pull
