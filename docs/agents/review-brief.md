@@ -195,13 +195,13 @@ check, with why: the session answers each one.
 ---
 
 **The confirmation turn** is sent to the lane that raised a finding, continued, once its fix is
-committed. It holds the turn's sentences and no account of how a finding was fixed, on a first
-turn and on each later one: to a panel reviewer, the ones `panel.py turn` fills; to a lane
-outside the panel, the lines at the end of this page. A confirmation reads the diff and runs
-nothing, whoever makes it (Truls, 2026-11-13, #355): the session's reverts and CI's run on the
-fix commit cover a fix to a script. A `not fixed` gets another fix and another turn, or is
-recorded as left. The review's comment is posted once each fix is confirmed or recorded as left,
-and **a turn after that comment posts a follow-up comment**
+committed, or made in the pull request's body. It holds the turn's sentences and no account of how a
+finding was fixed, on a first turn and on each later one: to a panel reviewer, the ones
+`panel.py turn` fills; to a lane outside the panel, the lines at the end of this page. A
+confirmation reads the diff and runs nothing, whoever makes it (Truls, 2026-11-13, #355): the
+session's reverts and CI's run on the fix commit cover a fix to a script. A `not fixed` gets another
+fix and another turn, or is recorded as left. The review's comment is posted once each fix is
+confirmed or recorded as left, and **a turn after that comment posts a follow-up comment**
 ([Truls, 2026-11-13](https://github.com/trulsjo/grado-factorio-tools/issues/355#issuecomment-6854219710)).
 
 **A commit added after the review that fixes no finding is sent the same way, to each lane that
@@ -230,6 +230,9 @@ skill's page; the [panel](review-panel.md) names the reviewers. Each case:
   and the letter alone says whose it is. `<n>` is the number its answer gives the finding, as
   [the panel's page](review-panel.md) says under *Letter*. Not written as `codex:<name>`:
   `panel.py` takes digits alone after an agent's name and a colon.
+- **A fix made in the pull request's body alone:** the same command, with
+  `--fixed-elsewhere "<agent>:<n>: <the passage of the body to read>"`. `<n>` is the number its
+  answer gives the finding: `panel.py` takes no name there. The range may then hold no commit.
 - **A commit that fixes no finding:** an `--agent` for each panel reviewer of the change, and
   `--other "<sha>: <what it does>"`.
 - **The reverts on such a commit:** for a reviewer that ran the bug scan,
@@ -248,10 +251,11 @@ This is turn `<2 for the first turn after the review, and so on>` of the review 
 `#<number>`, in `<the repository's path>`, whose answer is `<the answer file's full path>`. The
 change was last read at `<the full SHA the lane last read: the reviewed one, on turn 2>`. The
 commits since are
-`<each, by full SHA: "a fix", or one sentence on what a commit that fixes no finding does>`:
+`<each, by full SHA: "a fix", or one sentence on what a commit that fixes no finding does | "none">`:
 read `git diff <the last-read full SHA>..<the tip's full SHA>` and each commit's message. Not
 under review:
-`<each decision of Truls's that the commits record, with where he made it | "nothing">`. Not
+`<each decision of Truls's that the commits record, with where he made it | "nothing">`. Fixed
+in the pull request's body: `<each finding's name and the passage to read | "none">`. Not
 fixed, and why: `<each finding's name and the reason, as "B2: it waits on Truls" | "none">`. Read
 the diff as new diff: against the answer's findings, and by each rule a review here reads by.
 `<"Run no check and no revert." | "Run no check, and no revert but these:" and the brief's The reverts paragraph, filled for each commit that fixes no finding and changes a script's code>`
