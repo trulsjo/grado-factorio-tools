@@ -81,16 +81,18 @@ script's header).
    untracked and ignored. On trulsjo/grado-factorio-tools's PR #499 two such sentences took three
    rounds of fixes each, every fix right about the member its finding named and wrong about
    another (trulsjo/grado-factorio-tools#513). **A fix whose sentence says what the code did
-   before the fix has that code run**: each case the sentence covers, be it one, is run on the code
-   from before the fix, and the commit body gives what each run showed. A case that cannot be run
-   stands there as "not run", with the reason, and the sentence claims no more than was read from
-   the code. On trulsjo/grado-factorio-tools's PR #518 a fix said which spellings of a variable a
-   check had misread, with nothing run; it was wrong, and cost a further fix and another turn of
-   the review (trulsjo/grado-factorio-tools#521). These two lists, the set's members and the
-   cases with what each run showed, are the exceptions to the commit convention's "not a walk
-   through what the diff already shows", and that page's *Body* says so
-   ([`commit-convention.md`](commit-convention.md), trulsjo/grado-factorio-tools#533 and
-   trulsjo/grado-factorio-tools#521).
+   earlier has that earlier code run**: each case the sentence covers, be it one, is run on the code
+   from before the change the sentence speaks of, and the commit body names that code's commit and
+   gives what each run showed. That is not always the code from before the fix: a fix made on a
+   branch often stands on the change already. A case that cannot be run stands there as "not run",
+   with the reason, and the sentence claims no more than was read from the code. On
+   trulsjo/grado-factorio-tools's PR #518 a fix said which spellings of a variable a check had
+   misread, with nothing run; it was wrong, and cost a further fix and another turn of the review.
+   The fix's parent, `626df50`, already held the change, and the code the sentence spoke of was
+   `main`'s, at `4f3f419` (trulsjo/grado-factorio-tools#521). These two lists, the set's members and
+   the cases with what each run showed, are the exceptions to the commit convention's "not a walk
+   through what the diff already shows", and that page's *Body* says so ([`commit-convention.md`](commit-convention.md),
+   trulsjo/grado-factorio-tools#533 and trulsjo/grado-factorio-tools#521).
 9. **Every finding and its outcome is recorded once on the pull request** (row 29). Where a
    second pass runs, a finding it raised that the first pass missed has its class named: as a
    ticket for a check, as a line in a review page, or as "one-off, no rule" (row 30).
