@@ -109,9 +109,11 @@
 .PARAMETER Range
     Check the messages of every commit in a revision range instead of a file, e.g.
     `-Range origin/main..HEAD` before opening a pull request, or `-Range '-50 main'` to sweep recent
-    history. Split on spaces and passed to `git rev-list`, so anything that takes is a range.
-    Reports every commit that fails and exits non-zero if any did. A range with no commits passes
-    and says so, unless -RequireCommits is given.
+    history. Split on spaces and passed to `git rev-list`, so anything that takes is a range, but
+    for an option that does not choose or order commits, as `--format` or `--boundary`: it is
+    refused, since it changes what git prints and could hide a commit. Reports every commit that
+    fails and exits non-zero if any did. A range with no commits passes and says so, unless
+    -RequireCommits is given.
 
 .PARAMETER RequireCommits
     With -Range only: a range with no commits fails. CI passes it, where the range is a pull
@@ -312,6 +314,22 @@ function Test-Wrappable([string] $line) {
         if ($w -gt $longest) { $longest = $w }
     }
     return $longest -le $LIMIT
+}
+
+# The options of git rev-list a -Range may hold: those that choose commits or order them. Any other
+# is refused before git is called, as one that changes what git prints can hide a commit from the
+# check, or add one, and still exit 0: --format and --quiet hide, --boundary adds (Truls,
+# 2027-01-01, PR #693's review, findings A and B).
+$RANGE_OPTIONS = '^(-\d+|-n\d*|--(max-count|skip|since|since-as-filter|after|until|before|author|committer|grep|min-parents|max-parents|branches|tags|remotes|glob|exclude|ancestry-path)(=.*)?|' +
+    '-[iEFP]|--(all|not|all-match|invert-grep|regexp-ignore-case|basic-regexp|extended-regexp|fixed-strings|perl-regexp|merges|no-merges|no-min-parents|no-max-parents|first-parent|' +
+    'exclude-first-parent-only|ignore-missing|cherry-pick|left-only|right-only|remove-empty|full-history|dense|sparse|simplify-merges|date-order|author-date-order|topo-order|reverse))$'
+
+# The first option of $revArgs that is not one of those, or nothing. What follows a -- is a path.
+function Get-RefusedOption([string[]] $revArgs) {
+    foreach ($a in $revArgs) {
+        if ($a -ceq '--') { return }
+        if ($a -like '-*' -and $a -cnotmatch $RANGE_OPTIONS) { return $a }
+    }
 }
 
 <#
@@ -764,7 +782,12 @@ if ($SelfTest) {
         $same = & $run @('-Range', 'HEAD')
         $distinct = & $run @('-Range', 'HEAD~3..HEAD')
         $alone = & $run @($file)
-        $unreadable = foreach ($o in '--oneline', '--count', '--graph') { $r = & $run @('-Range', "$o HEAD"); if ($r.Code -ne 1 -or $r.Out -notmatch 'could not read the commits') { "$o exited $($r.Code): $($r.Out.Trim())" } }
+        # Each of these changes what rev-list prints, and none of the ranges after them does.
+        $bounded = & $run @('-Range', '--boundary HEAD~1..HEAD')
+        $let = '--oneline', '--count', '--graph', '--boundary', '--quiet', '--format=%H', '--pretty=oneline', '--header', '--parents', '--left-right',
+            '--cherry', '--objects', '--stdin', '--reversed', '-z' | Where-Object { (Get-RefusedOption @('HEAD', $_)) -cne $_ }
+        $stopped = 'HEAD', '-50 main', '-n 5 main', '-n5 main', '--max-count=5 main', '--no-merges --first-parent a..b', '--reverse --topo-order a..b', '--since=2.weeks --author=x main',
+            '--all --not main', '^main topic', 'main -- --graph' | Where-Object { Get-RefusedOption ($_ -split ' ') }
         $pair = { param([string] $m) foreach ($i in 1, 2) { git -C $repo -c user.name=t -c user.email=t@t commit --quiet --allow-empty -m $m }; & $run @('-Range', 'HEAD~2..HEAD') }
         $merges = & $pair "Merge branch 'main' into topic"
         $fixups = & $pair 'fixup! 📝 docs(repo): say another thing'
@@ -775,8 +798,10 @@ if ($SelfTest) {
             "-Range over distinct subjects exited $($distinct.Code) (want 0): $($distinct.Out.Trim())"
         } elseif ($alone.Code -ne 0) {
             "a message file with a subject the repository holds exited $($alone.Code) (want 0): $($alone.Out.Trim())"
-        } elseif ($unreadable) {
-            "-Range with an option that changes what rev-list prints did not fail as unreadable: $($unreadable -join '; ')"
+        } elseif ($bounded.Code -ne 1 -or $bounded.Out -notmatch "holds '--boundary'") {
+            "-Range with --boundary exited $($bounded.Code) (want 1, naming the option): $($bounded.Out.Trim())"
+        } elseif ($let -or $stopped) {
+            "-Range would take an option that changes what rev-list prints ($($let -join ', ')), or refuse a range that only chooses commits ($($stopped -join ', '))"
         } elseif ($merges.Code -ne 0 -or $merges.Out -notmatch '2 commit\(s\) in HEAD~2\.\.HEAD, 0 rejected') {
             "-Range over two merges with one subject exited $($merges.Code) (want 0): $($merges.Out.Trim())"
         } elseif ($fixups.Code -ne 1 -or $fixups.Out -notmatch '2 commit\(s\) in HEAD~2\.\.HEAD, 1 rejected') {
@@ -785,7 +810,7 @@ if ($SelfTest) {
     }
     catch { $wrong = "the repeated-subject fixture threw: $($_.Exception.Message)" }
     finally { Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction SilentlyContinue }
-    Write-Host "self-test: -Range refuses a commit whose subject repeats an earlier one's, naming both, a fixup's too, and passes distinct subjects and a repeated merge; a message file is judged alone; a listing it cannot read fails -- $($wrong ? 'FAILED' : 'ok')"
+    Write-Host "self-test: -Range refuses a commit whose subject repeats an earlier one's, naming both, a fixup's too, and passes distinct subjects and a repeated merge; a message file is judged alone; an option that changes what git prints is refused -- $($wrong ? 'FAILED' : 'ok')"
     if ($wrong) { $failures.Add($wrong) }
 
     # A MESSAGE FILE SAVED WITH A BYTE-ORDER MARK fails, naming its mark at line 1, column 1: git
@@ -844,6 +869,8 @@ if ($PSCmdlet.ParameterSetName -eq 'Range') {
     # Split, because a range is often more than one token -- `-50 main` is two, and passing it as
     # one string makes git reject the whole thing as a single bad revision.
     $revArgs = @($Range -split '\s+' | Where-Object { $_ })
+    $option = Get-RefusedOption $revArgs
+    if ($option) { throw "-Range holds '$option', which is not an option known to choose commits alone: one that changes what git prints can hide a commit from this check. Give the range without it." }
     # Each commit as its hash, a tab and its subject; rev-list's own `commit <hash>` lines hold no
     # tab there.
     $lines = @(& git rev-list '--format=%H%x09%s' @revArgs 2>$null)
@@ -851,8 +878,8 @@ if ($PSCmdlet.ParameterSetName -eq 'Range') {
     $subjects = [ordered]@{}
     foreach ($l in $lines) {
         if ($l -match '^([0-9a-f]+)\t(.*)$') { $subjects[$Matches[1]] = $Matches[2] }
-        # A line of another form, as --oneline or --graph gives, read as no commit would pass.
-        elseif ($l -notmatch '^commit ') { throw "could not read the commits of -Range $Range, as git rev-list printed '$l': give a range without an option that changes what it prints." }
+        # A line of another form, read as no commit, would pass.
+        elseif ($l -notmatch '^commit ') { throw "could not read the commits of -Range $Range, as git rev-list printed '$l'." }
     }
     $shas = @($subjects.Keys)
     if (-not $shas.Count) {
