@@ -22,11 +22,13 @@ running.
 - **Clear**: what `panel.py reset` sends to start a new conversation; empty means `/clear`. A clear
   keeps the program and its model: after editing a Command, run `panel.py up --restart`.
 - **Letter**: what stands in front of the name of each of that reviewer's findings, which is `B<n>`
-  or `P<n>` as in [the brief](review-brief.md)'s *Findings*: `cB1` is codex's first bug finding
+  or `P<n>` as in [the brief](review-brief.md)'s *Findings*: `cB1` is a bug finding of codex's
   (#506). `panel.py` reads a row's first three cells alone, so this column stays last. Until
   trulsjo/claude-skills-personal#203 the skill has a reviewer number its answer 1, 2, 3, so the
   session names each finding as it lines the answers up and keeps its number: `B` for one on what a
-  script or a command does, `P` for one on prose. Codex's 3 is then `cB3` or `cP3`, and a turn to
+  script or a command does, `P` for one on prose. Codex's 3 is then `cB3` or `cP3`, though it may be
+  the first of its kind: the number counts the answer's findings, not each review's from 1, as the
+  brief has it (Truls, 2027-01-01, PR #692's review). A turn to
   codex says both, as `--not-fixed "cB3, its 3: <why>"`.
 - **max-line-length**, in the frontmatter: 100, the limit the `refuse-pr-body.ps1` hook holds pull
   request bodies, issues and comments to (`.claude/settings.json`). A line `switch_ids.py` would
