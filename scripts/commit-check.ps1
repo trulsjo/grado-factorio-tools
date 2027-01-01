@@ -117,7 +117,8 @@
     taken, $RANGE_OPTIONS in the script, each of which chooses commits or orders them, as
     `--no-merges` or `--reverse`. Any other is refused: one that changes what git prints, as
     `--format` or `--boundary`, could hide a commit, and one that does not, as `--no-walk`, is not
-    on the list. Reports every commit that fails and exits non-zero if any did. A range with no
+    on the list. An option that needs a value has it joined, as `--grep=x` or `-n5`: `--grep x` is
+    refused too. Reports every commit that fails and exits non-zero if any did. A range with no
     commits passes and says so, unless -RequireCommits is given.
 
 .PARAMETER RequireCommits
@@ -324,8 +325,11 @@ function Test-Wrappable([string] $line) {
 # The options of git rev-list a -Range may hold: those that choose commits or order them. Any other
 # is refused before git is called, as one that changes what git prints can hide a commit from the
 # check, or add one, and still exit 0: --format and --quiet hide, --boundary adds (Truls,
-# 2027-01-01, PR #693's review, findings A and B).
-$RANGE_OPTIONS = '^(-\d+|-n\d*|--(max-count|skip|since|since-as-filter|after|until|before|author|committer|grep|min-parents|max-parents|branches|tags|remotes|glob|exclude|ancestry-path)(=.*)?|' +
+# 2027-01-01, PR #693's review, findings A and B). One that needs a value is taken only with the
+# value joined to it: a value that is a word of its own can read as an option, as in
+# --grep --reverse (Truls, 2027-01-01, PR #693's review, finding Q). The value of --branches and the
+# three after it is optional, and git takes it only joined.
+$RANGE_OPTIONS = '^(-\d+|-n\d+|--(max-count|skip|since|since-as-filter|after|until|before|author|committer|grep|min-parents|max-parents|glob|exclude)=.*|--(branches|tags|remotes|ancestry-path)(=.*)?|' +
     '-[iEFP]|--(all|not|all-match|invert-grep|regexp-ignore-case|basic-regexp|extended-regexp|fixed-strings|perl-regexp|merges|no-merges|no-min-parents|no-max-parents|first-parent|' +
     'exclude-first-parent-only|ignore-missing|cherry-pick|left-only|right-only|remove-empty|full-history|dense|sparse|simplify-merges|date-order|author-date-order|topo-order|reverse))$'
 
@@ -831,7 +835,10 @@ if ($SelfTest) {
         $bounded = & $run @('-Range', '--boundary HEAD~1..HEAD')
         $let = '--oneline', '--count', '--graph', '--boundary', '--quiet', '--format=%H', '--pretty=oneline', '--header', '--parents', '--left-right',
             '--cherry', '--objects', '--stdin', '--reversed', '-z' | Where-Object { (Get-RefusedOption @('HEAD', $_)) -cne $_ }
-        $stopped = 'HEAD', '-50 main', '-n 5 main', '-n5 main', '--max-count=5 main', '--no-merges --first-parent a..b', '--reverse --topo-order a..b', '--since=2.weeks --author=x main',
+        # Each that needs a value, and --reverse as a word of its own, which git takes for it.
+        $let = @($let) + @('-n', '--max-count', '--skip', '--since', '--since-as-filter', '--after', '--until', '--before', '--author', '--committer', '--grep',
+            '--min-parents', '--max-parents', '--glob', '--exclude' | Where-Object { (Get-RefusedOption @($_, '--reverse', 'HEAD')) -cne $_ })
+        $stopped = 'HEAD', '-50 main', '-n5 main', '--branches --reverse', '--ancestry-path --tags=v* a..b', '--glob=x --min-parents=2 main', '--max-count=5 main', '--no-merges --first-parent a..b', '--reverse --topo-order a..b', '--since=2.weeks --author=x main',
             '--all --not main', '--grep=-x main', '^main topic', 'main -- --graph' | Where-Object { Get-RefusedOption ($_ -split ' ') }
         $pair = { param([string] $m) foreach ($i in 1, 2) { git -C $repo -c user.name=t -c user.email=t@t commit --quiet --allow-empty -m $m }; & $run @('-Range', 'HEAD~2..HEAD') }
         # Two subjects that differ in an accent alone are two whatever encoding git's log is set to.
@@ -878,7 +885,7 @@ if ($SelfTest) {
         } elseif ($bounded.Code -ne 1 -or $bounded.Out -notmatch "holds '--boundary'") {
             "-Range with --boundary exited $($bounded.Code) (want 1, naming the option): $($bounded.Out.Trim())"
         } elseif ($let -or $stopped) {
-            "-Range would take an option that changes what rev-list prints ($($let -join ', ')), or refuse a range that only chooses commits ($($stopped -join ', '))"
+            "-Range would take an option that changes what rev-list prints, or one whose value is a word of its own ($($let -join ', ')), or refuse a range that only chooses commits ($($stopped -join ', '))"
         } elseif ($merges.Code -ne 0 -or $merges.Out -notmatch '2 commit\(s\) in HEAD~2\.\.HEAD, 0 rejected') {
             "-Range over two merges with one subject exited $($merges.Code) (want 0): $($merges.Out.Trim())"
         } elseif ($reverts.Code -ne 0 -or $reverts.Out -notmatch '2 commit\(s\) in HEAD~2\.\.HEAD, 0 rejected') {
@@ -953,7 +960,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Range') {
     # one string makes git reject the whole thing as a single bad revision.
     $revArgs = @($Range -split '\s+' | Where-Object { $_ })
     $option = Get-RefusedOption $revArgs
-    if ($option) { throw "-Range holds '$option', which is not an option known to choose commits alone: one that changes what git prints can hide a commit from this check. Give the range without it, or, where it is the value of the option before it, join the two with =, as --grep=-x." }
+    if ($option) { throw "-Range holds '$option', which is not an option known to choose commits alone: one that changes what git prints can hide a commit from this check. Give the range without it, or, where it needs a value, join the two, as --grep=x or -n5." }
     # Each commit as rev-list's own `commit <hash>` line, then its hash, its parents and its
     # subject, a tab between. In UTF-8, as read above, whatever i18n.logOutputEncoding says; git
     # log below too.
