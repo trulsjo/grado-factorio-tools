@@ -162,7 +162,7 @@ function Get-Consumer {
 # says the second there alone.
 function Find-Line {
     param([Parameter(Mandatory)] [string] $Folder, [Parameter(Mandatory)] [string] $Commit, [Parameter(Mandatory)] [string[]] $Pattern)
-    $grep = Read-Git $Folder (@('grep', '-n', '-z', '-I', '--no-color', '--no-recurse-submodules') + $Pattern + $Commit)
+    $grep = Read-Git $Folder (@('--no-replace-objects', 'grep', '-n', '-z', '-I', '--no-color', '--no-recurse-submodules') + $Pattern + $Commit)
     if ($grep.Err -or $grep.Code -notin 0, 1) { throw "its grep failed: git exited $($grep.Code). $($grep.Err)".TrimEnd() }
     foreach ($hit in $grep.Out) {
         $path, $number, $null = $hit -split "`0", 3
@@ -186,8 +186,9 @@ function Get-ConsumerItem {
     $commit = (Read-Git $Folder @('rev-parse', 'FETCH_HEAD')).Out[0]
     $repository = (Read-Git $Folder @('remote', 'get-url', 'origin')).Out[0] -replace '[\\/]+$' -replace '\.git$' -replace '^.*[\\/:]'
     # In the fetched commit's tree: the clone's checkout and its submodule's folder may hold
-    # another. The whole tree, as ls-tree fails on a path under GIT_ICASE_PATHSPECS.
-    $tree = Read-Git $Folder @('ls-tree', '-r', '--full-tree', $commit)
+    # another. The whole tree, as ls-tree fails on a path under GIT_ICASE_PATHSPECS. Here and in
+    # Find-Line, the commit as its origin has it, not one a git replace there puts in its place.
+    $tree = Read-Git $Folder @('--no-replace-objects', 'ls-tree', '-r', '--full-tree', $commit)
     if ($tree.Code) { throw "its pin could not be read: git exited $($tree.Code). $($tree.Err)".TrimEnd() }
     # Mode 160000 is a submodule; a plain folder or a file there has another.
     $pinned = if (($tree.Out -join "`n") -cmatch "(?m)^160000 commit ([0-9a-f]+)\t$([regex]::Escape($SUBMODULE))$") { "pinned at ``$($Matches[1].Substring(0, 12))``" } else { 'with no pin' }
@@ -544,6 +545,15 @@ function Invoke-SelfTest {
         finally { $env:GIT_ICASE_PATHSPECS = $had }
         & $check 'the pin is read, and is the same, with GIT_ICASE_PATHSPECS set' (
             $r.Code -eq 0 -and $r.Lines[0] -cmatch ", pinned at ``$($pin.Substring(0, 12))``:$") "wanted $pin`n$($r.Lines -join "`n")"
+
+        # The clone replaces the fetched commit by one that holds nothing, which git then reads in
+        # its place.
+        $clone = Join-Path $full 'full'
+        $bare = "$(git -C $clone commit-tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904 -m 'nothing')"
+        git -C $clone replace "$(git -C $clone rev-parse FETCH_HEAD)" $bare
+        $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $full
+        & $check 'a commit the clone replaces is read as its origin has it, its pin and its lines' (
+            $r.Code -eq 0 -and $r.Lines[0] -cmatch ", pinned at ``$($pin.Substring(0, 12))``:$" -and $r.Lines[1] -ceq '  `use.md:1` names `a.ps1`.') ($r.Lines -join "`n")
 
         # Each run that would read nothing.
         $empty = Join-Path $temp 'empty'
