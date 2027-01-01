@@ -558,7 +558,7 @@ function Invoke-SelfTest {
         $held = "$(git -C $clone replace -l)" -ceq $fetched -and -not "$(git -C $clone ls-tree $fetched)" -and $LASTEXITCODE -eq 0
         $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $full
         & $check 'a commit the clone replaces is read as its origin has it, its pin and its lines' (
-            $held -and $r.Code -eq 0 -and $r.Lines[0] -cmatch ", pinned at ``$($pin.Substring(0, 12))``:$" -and $r.Lines[1] -ceq '  `use.md:1` names `a.ps1`.') ($r.Lines -join "`n")
+            $held -and $r.Code -eq 0 -and $r.Lines[0] -cmatch ", pinned at ``$($pin.Substring(0, 12))``:$" -and $r.Lines[1] -ceq '  `use.md:1` names `a.ps1`.') "$($held ? '' : "the setup failed: no empty commit stands in for $fetched in the clone`n")$($r.Lines -join "`n")"
 
         # Each run that would read nothing.
         $empty = Join-Path $temp 'empty'
