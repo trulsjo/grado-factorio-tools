@@ -419,8 +419,10 @@ if ($SelfTest) {
                 & $file 'scripts/h.ps1' $help; & $git add -A
                 & $file 'scripts/h.ps1' (@('# new') * 5 + $help); $above = & $run -Limit 40
                 Remove-Item -LiteralPath (Join-Path $repo 'scripts/h.ps1'); $deleted = & $run -Limit 40
-                # The other line ending than Set-Content's, which the staged copy has.
-                [IO.File]::WriteAllText((Join-Path $repo 'scripts/h.ps1'), ($help -join ($IsWindows ? "`n" : "`r`n"))); $ending = & $run -Limit 40
+                # LF staged and CR LF on disk, as a checkout under core.autocrlf leaves them.
+                $at = Join-Path $repo 'scripts/h.ps1'
+                [IO.File]::WriteAllText($at, ($help -join "`n")); & $git add -A
+                [IO.File]::WriteAllText($at, ($help -join "`r`n")); $ending = & $run -Limit 40
                 & $git rm --quiet -f scripts/h.ps1
                 $above.Lines + $deleted.Lines + $ending.Lines | ForEach-Object { Write-Host "    $_" }
                 $none = 'scripts/h.ps1: 1 short help line, line 3 as staged, not a failure. No command is given, as the file on disk differs from the staged copy and line 3 may be another line there.'
