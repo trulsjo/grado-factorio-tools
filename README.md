@@ -619,8 +619,9 @@ A ticket is cited with `Refs #N`. The reading is `scripts/closing-keyword-lib.ps
 `pr-body-check.ps1` loads too.
 
 With `-Range`, a commit whose subject is, character for character, an earlier commit's in the range
-is refused, and both are named (#519). A `Merge …` subject is exempt, as git gives two merges of one
-branch into another the same one.
+is refused, and both are named (#519). An option in the range that does not choose or order commits,
+as `--format` or `--boundary`, is refused, as it could hide a commit from the check. A `Merge …`
+subject is exempt, as git gives two merges of one branch into another the same one.
 
 A format character, Unicode category Cf, as U+FEFF, is refused in every mode too (#562): it reads
 as nothing, so only a close reader finds it. The joiner inside an emoji, between two characters
