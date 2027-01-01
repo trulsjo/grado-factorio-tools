@@ -843,7 +843,12 @@ if ($SelfTest) {
         foreach ($m in 'squash', 'amend') { foreach ($i in 1, 2) { git -C $repo -c user.name=t -c user.email=t@t commit --quiet --allow-empty -m "$m! 📝 docs(repo): say another thing" } }
         $fixups = & $pair 'fixup! 📝 docs(repo): say another thing'
         $squashed = & $run @('-Range', 'HEAD~6..HEAD')
-        # A subject holding a lone carriage return, which a verbatim commit keeps.
+        # A subject holding a lone carriage return, which a verbatim commit keeps: one whose rest
+        # starts as git's own line does, listed last and before another commit, and one of words.
+        [IO.File]::WriteAllText($file, "📝 docs(repo): say one`rcommit note`n")
+        git -C $repo -c user.name=t -c user.email=t@t commit --quiet --allow-empty --cleanup=verbatim -F $file
+        $posing = "$(git -C $repo rev-parse HEAD)".Substring(0, 7)
+        $posed = foreach ($n in 1, 2) { $r = & $run @('-Range', "HEAD~$n..HEAD"); if ($r.Code -ne 1 -or $r.Out -notmatch "subject of $posing ") { "HEAD~$n..HEAD exited $($r.Code): $($r.Out.Trim())" } }
         [IO.File]::WriteAllText($file, "📝 docs(repo): say one`rthing`n")
         git -C $repo -c user.name=t -c user.email=t@t commit --quiet --allow-empty --cleanup=verbatim -F $file
         $broken = & $run @('-Range', 'HEAD~1..HEAD')
@@ -860,6 +865,8 @@ if ($SelfTest) {
             "-Range with i18n.logOutputEncoding at ISO-8859-1, over two subjects an accent apart, exited $($accents.Code) (want 0): $($accents.Out.Trim())"
         } elseif ($broken.Code -ne 1 -or $broken.Out -notmatch "subject of $("$(git -C $repo rev-parse HEAD)".Substring(0, 7)) ") {
             "-Range over a subject holding a lone carriage return exited $($broken.Code) (want 1, naming the commit): $($broken.Out.Trim())"
+        } elseif ($posed) {
+            "-Range over a subject whose rest after a lone carriage return starts with 'commit ' did not name $($posing): $($posed -join '; ')"
         } elseif ($distinct.Code -ne 0 -or $distinct.Out -notmatch '3 commit\(s\) in HEAD~3\.\.HEAD, 0 rejected') {
             "-Range over distinct subjects exited $($distinct.Code) (want 0): $($distinct.Out.Trim())"
         } elseif ($alone.Code -ne 0) {
@@ -943,19 +950,26 @@ if ($PSCmdlet.ParameterSetName -eq 'Range') {
     $revArgs = @($Range -split '\s+' | Where-Object { $_ })
     $option = Get-RefusedOption $revArgs
     if ($option) { throw "-Range holds '$option', which is not an option known to choose commits alone: one that changes what git prints can hide a commit from this check. Give the range without it." }
-    # Each commit as its hash, its parents and its subject, a tab between; rev-list's own
-    # `commit <hash>` lines hold no tab there. In UTF-8, as read above, whatever
-    # i18n.logOutputEncoding says; git log below too.
+    # Each commit as rev-list's own `commit <hash>` line, then its hash, its parents and its
+    # subject, a tab between. In UTF-8, as read above, whatever i18n.logOutputEncoding says; git
+    # log below too.
     $lines = @(& git rev-list --encoding=UTF-8 '--format=%H%x09%P%x09%s' @revArgs 2>$null)
     if ($LASTEXITCODE -ne 0) { throw "not a revision range: $Range" }
     $subjects = [ordered]@{}; $parents = @{}
+    # $open is a `commit <hash>` line read with its commit's own line to come. A line out of turn,
+    # read as no commit, would pass. After a commit's own line it is the rest of its subject, broken
+    # at a lone carriage return, whatever that rest says: one that starts with `commit ` too, which
+    # leaves the turn open at the end or at git's next line.
+    $open = $false
     foreach ($l in $lines) {
-        if ($l -match '^([0-9a-f]+)\t([0-9a-f ]*)\t(.*)$') { $subjects[$Matches[1]] = $Matches[3]; $parents[$Matches[1]] = @($Matches[2] -split ' ' | Where-Object { $_ }) }
-        # A line of another form, read as no commit, would pass. After a commit's own line it is the
-        # rest of its subject, broken at a lone carriage return.
-        elseif ($l -notmatch '^commit ' -and $subjects.Count) { throw "the subject of $(@($subjects.Keys)[-1].Substring(0, 7)) is broken by a lone carriage return, so -Range $Range could not be read: reword that commit." }
-        elseif ($l -notmatch '^commit ') { throw "could not read the commits of -Range $Range, as git rev-list printed '$l'." }
+        if (-not $open -and $l -clike 'commit *') { $open = $true }
+        elseif ($open -and $l -match '^([0-9a-f]+)\t([0-9a-f ]*)\t(.*)$') {
+            $subjects[$Matches[1]] = $Matches[3]; $parents[$Matches[1]] = @($Matches[2] -split ' ' | Where-Object { $_ }); $open = $false
+        }
+        else { $open = $true; break }
     }
+    if ($open -and $subjects.Count) { throw "the subject of $(@($subjects.Keys)[-1].Substring(0, 7)) is broken by a lone carriage return, so -Range $Range could not be read: reword that commit." }
+    if ($open) { throw "could not read the commits of -Range $Range, as git rev-list printed '$l'." }
     $shas = @($subjects.Keys)
     if (-not $shas.Count) {
         if ($RequireCommits) { Write-Host "commit-check: no commits in $Range, and -RequireCommits asks for one."; exit 1 }
