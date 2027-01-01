@@ -1080,10 +1080,10 @@ this repository, or in the folder the second command names, whose `.gitmodules` 
 
 Each item of the list carries the consumer's commit and the date, so it passes
 `pr-body-check.ps1 -CiteSiblings` as it is pasted. It also gives the commit of this repository the
-consumer pins there, or says it has no pin (#520); that check refuses an item whose pin is not on
-this repository's `origin/main`. What a hit means is the session's to say. Exit 0 means every
-consumer was read, exit 1 names one that could not be or says why none was. `-SelfTest` runs it on
-fixtures, offline.
+consumer pins there, or says it has no pin (#520); that check refuses an item whose pin is a commit
+in this repository's clone that is not on `origin/main`, and passes one whose pin the clone does not
+hold. What a hit means is the session's to say. Exit 0 means every consumer was read, exit 1 names
+one that could not be or says why none was. `-SelfTest` runs it on fixtures, offline.
 
 ## Keeping a sibling's submodule at its pin
 
