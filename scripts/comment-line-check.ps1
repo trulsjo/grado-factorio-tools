@@ -126,10 +126,10 @@ function Get-StagedBlob {
 # The numbers of the lines of $File that differ between the two blobs $Blob names, read by their
 # IDs, so no other file's lines come with them: a pathspec takes a folder of that name whole. Each
 # line of the diff is counted, not its headers alone, as GIT_DIFF_OPTS can ask for context that -U0
-# does not take away.
+# does not take away. No attribute is read for a blob's ID, so a textconv needs no switch.
 function Get-StagedLine {
     param([Parameter(Mandatory)] [string] $Root, [Parameter(Mandatory)] [string] $File, [Parameter(Mandatory)] [hashtable] $Blob)
-    $diff = @(git -C $Root diff -U0 --text --no-color --no-ext-diff --no-textconv $Blob.Was $Blob.Now)
+    $diff = @(git -C $Root diff -U0 --text --no-color --no-ext-diff $Blob.Was $Blob.Now)
     if ($LASTEXITCODE) { throw "git could not read which lines of $File are staged as changed." }
     $at = 0
     foreach ($l in $diff) {
@@ -439,8 +439,26 @@ if ($SelfTest) {
                     & $git rm --quiet -f scripts/h.ps1 }
                 $got.Lines | ForEach-Object { Write-Host "    $_" }
                 $got.Code -eq 0 -and $got.Lines.Count -eq 2 -and $got.Lines[0] -clike 'scripts/h.ps1: 1 short help line, line 3 as staged, *No command is given*' }
-            'the lines a commit changes are read so whatever the user''s git settings say: color.ui always, an external diff, wider context, and an attribute whose driver calls a script binary and converts it (#505)' = {
-                $help = '<#', '.SYNOPSIS', '    One two', '    three four five six seven eight ten', '    nine', '#>'
+            'git''s line that a file has no newline at its end is not counted: the lines after it keep their numbers (#505)' = {
+                # Git prints it before the new lines, the short one the first of them. $file makes
+                # the folder.
+                $at = Join-Path $repo 'scripts/h.ps1'
+                $nl = [Environment]::NewLine; & $file 'scripts/h.ps1' ''
+                [IO.File]::WriteAllText($at, "<#$nl.SYNOPSIS$nl    Two"); & $git add -A; & $git commit --quiet -m bare
+                & $file 'scripts/h.ps1' '<#', '.SYNOPSIS', '    One two', '    three four five six seven eight ten', '    nine', '#>'
+                & $git add -A; $got = & $run -Limit 40
+                & $git rm --quiet -f scripts/h.ps1; & $git commit --quiet -m gone
+                $got.Lines | ForEach-Object { Write-Host "    $_" }
+                $got.Lines.Count -eq 3 -and $got.Lines[1] -clike "* -Path 'scripts/h.ps1' -Line '3'" }
+            'a file saved with a byte-order mark has its short help line named, with the command (#505)' = {
+                & $file 'scripts/h.ps1' ''
+                [IO.File]::WriteAllText((Join-Path $repo 'scripts/h.ps1'), "<#`n.SYNOPSIS`n    One two`n    three four five six seven eight ten`n    nine`n#>`n", [Text.UTF8Encoding]::new($true))
+                & $git add -A; $got = & $run -Limit 40
+                & $git rm --quiet -f scripts/h.ps1
+                $got.Lines | ForEach-Object { Write-Host "    $_" }
+                $got.Lines.Count -eq 3 -and $got.Lines[1] -clike "* -Path 'scripts/h.ps1' -Line '3'" }
+            'the lines a commit changes are read so whatever the user''s git settings say: color.ui always, an external diff, wider context, and an attribute whose driver calls a script binary and converts it; and a NUL in the file (#505)' = {
+                $help = '<#', '.SYNOPSIS', '    One two', '    three four five six seven eight ten', "    nine `0", '#>'
                 & $file 'scripts/h.ps1' ($help + '$x = 1' + ($help -replace 'One', 'Two')); & $git add -A; & $git commit --quiet -m set
                 & $file 'scripts/h.ps1' ($help + '$x = 1' + ($help -replace 'One', 'Ten')); & $git add -A
                 $attributes = Join-Path $repo '.git/info/attributes'
