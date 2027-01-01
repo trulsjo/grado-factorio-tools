@@ -38,20 +38,24 @@
     WHAT IT REPORTS AND DOES NOT FAIL (grado-factorio-tools#442). In a script's help, each line of a
     paragraph, not its last, that the next line's first word would fit on within the limit, by
     comment-line-lib.ps1's Get-ShortHelpLine, a short help line, with the markdown-rewrap.ps1
-    -Comment -Fill command that fills that script, on the line after. With no -All, as the
-    pre-commit hook runs it, a file's line gives the count of its short help lines; with -All, each
-    one's number, for a session that fills or reviews them (#457). The command stays on a line of
-    its own: with the rewrap's path and the file's, it runs past the limit on any path. The run
-    exits as it would without them, as Truls ruled at triage: on PR #438 such lines were found by a
-    reviewer alone. A # line is not read for it, being wrapped by sense more often than by width,
-    nor a file that is not PowerShell. On 2026-11-13, `-All` over scripts/*.ps1 named 1120 lines in
-    49 scripts, and 1064 in 49 once the report read words as the fill does, after PR #452's review.
-    With -All, each file read whose working-tree copy differs from the staged one is named, with
-    "stage it to read your edit" (grado-factorio-tools#584, Truls's route (b) at triage); where git
-    cannot compare the copies, a line says so, with what git said, and the run exits as it would
-    without it (PR #593's review, finding C). The line that ends a run which read a file says ", as
-    staged", with -All or without; with -All, so does each line that names a refused file or its
-    short help lines.
+    -Comment -Fill command that fills them, on the line after. With no -All, as the pre-commit hook
+    runs it, only those on a line the staged diff adds or changes, a renamed file read against the
+    one it was: a file's line gives their count, the command their numbers as -Line, so it fills the
+    paragraphs that hold them, and a file with none gets no line (#505). Where git cannot say which
+    lines those are, a line says so. These lines stand before a refusal, whose rewrap would move the
+    lines -Line numbers. With -All, each short line's number is given, for a session that fills or
+    reviews them (#457), and the command fills the script. The command stays on a line of its own:
+    with the rewrap's path and the file's, it runs past the limit on any path. The run exits as it
+    would without them, as Truls ruled at triage: on PR #438 such lines were found by a reviewer
+    alone. A # line is not read for it, being wrapped by sense more often than by width, nor a file
+    that is not PowerShell. On 2026-11-13, `-All` over scripts/*.ps1 named 1120 lines in 49 scripts,
+    and 1064 in 49 once the report read words as the fill does, after PR #452's review. With -All,
+    each file read whose working-tree copy differs from the staged one is named, with "stage it to
+    read your edit" (grado-factorio-tools#584, Truls's route (b) at triage); where git cannot
+    compare the copies, a line says so, with what git said, and the run exits as it would without it
+    (PR #593's review, finding C). The line that ends a run which read a file says ", as staged",
+    with -All or without; with -All, so does each line that names a refused file or its short help
+    lines.
 
     WHAT IT CANNOT SEE. An edit not staged, which -All names the file of, and a file deleted on disk
     too, as git compares them, following no rename: a file added with git add -N, its staged copy
@@ -59,11 +63,14 @@
     added so, as its old name deleted and its new one added (PR #593's review, findings L and Q). So
     an edit to a file marked --assume-unchanged, which git does not compare, is not named; nor is an
     executable bit changed alone, which changes nothing read (finding E). A file git does not track,
-    which -Path names, is neither read nor named, with -All or without (finding H). In a file that
-    is not PowerShell, whether a # line is a comment, and a block comment of another language. What
-    the PowerShell rule cannot see is in check.ps1's header, under A COMMENT OR HEADER LINE.
-    -SelfTest runs the reading and the rule on a scratch repository, and the script through pwsh,
-    once with a comma list from a folder whose name is not ASCII.
+    which -Path names, is neither read nor named, with -All or without (finding H). Staged, a short
+    help line the commit made short without changing it, by an edit to the line after. That the
+    command's -Line numbers are the staged copy's, where the rewrap reads the file on disk: with an
+    edit not staged that moves the lines, it fills another paragraph. In a file that is not
+    PowerShell, whether a # line is a comment, and a block comment of another language. What the
+    PowerShell rule cannot see is in check.ps1's header, under A COMMENT OR HEADER LINE. -SelfTest
+    runs the reading and the rule on a scratch repository, and the script through pwsh, once with a
+    comma list from a folder whose name is not ASCII.
 
 .PARAMETER Path
     The git pathspecs to read, as globs from the repository root. scripts/*.ps1 unless given.
@@ -98,6 +105,25 @@ $Path = @($Path | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() 
 . "$PSScriptRoot/comment-line-lib.ps1"
 . "$PSScriptRoot/check-input-lib.ps1"
 
+# The numbers of the lines of $File, staged in the repository at $Root, that the staged diff adds or
+# changes. Of a renamed file, those that differ from the file it was; -M finds that one, which needs
+# both names in the pathspec. Each line of the diff is counted, not its headers alone, as
+# GIT_DIFF_OPTS can ask for context that -U0 does not take away.
+function Get-StagedLine {
+    param([Parameter(Mandatory)] [string] $Root, [Parameter(Mandatory)] [string] $File)
+    $names = "$(git -C $Root diff --cached --name-status -M --diff-filter=R -z)".Split("`0")
+    if ($LASTEXITCODE) { throw "git could not list the files renamed in $Root." }
+    # Each rename is its status, the old name and the new one.
+    $was = @(for ($i = 0; $i + 2 -lt $names.Count; $i += 3) { if ($names[$i + 2] -ceq $File) { $names[$i + 1] } })
+    $diff = @(git -C $Root diff --cached -U0 -M --text --no-color --no-ext-diff --no-textconv -- @($was + $File | ForEach-Object { ":(literal)$_" }))
+    if ($LASTEXITCODE) { throw "git could not read which lines of $File are staged as changed." }
+    $at = 0
+    foreach ($l in $diff) {
+        if ($l -match '^@@ -\S+ \+(\d+)') { $at = [int] $Matches[1] }
+        elseif ($at -and $l -notmatch '^[-\\]') { if ($l -match '^\+') { $at }; $at++ }
+    }
+}
+
 # The check over the repository at $Root, or with none the one the current location is in, as
 # its exit code and the lines it prints.
 function Invoke-CommentLineCheck {
@@ -130,6 +156,13 @@ function Invoke-CommentLineCheck {
         # word would fit on. A script's help only, not its # lines or another file's.
         $short = @(foreach ($f in $files | Where-Object { $_ -like '*.ps1' }) {
                 $under = @(Get-ShortHelpLine -Lines ([IO.File]::ReadAllLines((Join-Path $scratch $f))) -Limit $Limit)
+                # In a commit, only the lines it changes: the rest is older text (#505). Where git
+                # cannot read them, as with HEAD's copy gone, that is reported and fails nothing.
+                if ($under -and -not $All) {
+                    try { $staged = @(Get-StagedLine -Root $Root -File $f) }
+                    catch { @{ File = $f; Unread = $_.Exception.Message }; continue }
+                    $under = @($under | Where-Object { $_ -in $staged })
+                }
                 if ($under) { @{ File = $f; Lines = $under } }
             })
     }
@@ -171,21 +204,25 @@ function Invoke-CommentLineCheck {
     # Each path quoted for PowerShell, each kind of single quote it reads doubled, the curly
     # ones too, so the command runs as printed for any path git lists (#378).
     $quote = { param([string] $s) "'$([System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($s))'" }
-    # Staged, a count, so a commit's hook prints one short line per file (#457); with -All, every
-    # line by number, for a session that fills or reviews them.
+    # Staged, a count, so a commit's hook prints one short line per file (#457), and the numbers in
+    # the command, which fills those paragraphs alone (#505); with -All, every line by number, for a
+    # session that fills or reviews them.
     $report = @(foreach ($s in $short) {
+            if ($s.Unread) { "$($s.File): $($s.Unread) So no short help line of it is named; not a failure."; continue }
             $n = @($s.Lines).Count
             if ($All) { "$($s.File)$($fileAsStaged): help lines the next line's first word would fit on, line $($s.Lines -join ', '); not a failure. Fill them:" }
             else { "$($s.File): $n short help line$(if ($n -ne 1) { 's' }), not a failure. Fill $(if ($n -ne 1) { 'them' } else { 'it' }):" }
-            "    pwsh -NoProfile -File $(& $quote $rewrap) -Comment -Fill -MaxLineLength $Limit -Path $(& $quote $s.File)"
+            "    pwsh -NoProfile -File $(& $quote $rewrap) -Comment -Fill -MaxLineLength $Limit -Path $(& $quote $s.File)$(if (-not $All) { " -Line '$($s.Lines -join ',')'" })"
         })
     if (-not $refused) {
         return @{ Code = 0; Lines = $report + $differs + @("OK - comment-line check$($asStaged): $($files.Count) file(s) read, no comment line over $Limit.") }
     }
-    $lines = @($refused | ForEach-Object { "$($_.File)$($fileAsStaged): comment lines over $Limit characters, line $($_.Lines -join ', ')." })
+    # Staged, the fills first: a refused file's rewrap moves the lines their -Line numbers.
+    $lines = @(if (-not $All) { $report })
+    $lines += @($refused | ForEach-Object { "$($_.File)$($fileAsStaged): comment lines over $Limit characters, line $($_.Lines -join ', ')." })
     $lines += 'Rewrap each with its command, then stage it again. The rewrap reads the file on disk, so staging it again stages with it any edit that was not staged:'
     $lines += @($refused | ForEach-Object { "    pwsh -NoProfile -File $(& $quote $rewrap) -Comment -MaxLineLength $Limit -Path $(& $quote $_.File)" })
-    $lines += $report
+    if ($All) { $lines += $report }
     $lines += $differs
     $lines += "FAILED - comment-line check$($asStaged): $($refused.Count) of $($files.Count) file(s) read have a comment line over $Limit."
     @{ Code = 1; Lines = $lines }
@@ -282,7 +319,7 @@ if ($SelfTest) {
                 $got.Lines | ForEach-Object { Write-Host "    $_" }
                 $got.Code -eq 0 -and @($got.Lines).Count -eq 3 -and
                     $got.Lines[0] -ceq 'scripts/h.ps1: 1 short help line, not a failure. Fill it:' -and
-                    $got.Lines[1] -ceq "    pwsh -NoProfile -File '$rewrap' -Comment -Fill -MaxLineLength 40 -Path 'scripts/h.ps1'" -and
+                    $got.Lines[1] -ceq "    pwsh -NoProfile -File '$rewrap' -Comment -Fill -MaxLineLength 40 -Path 'scripts/h.ps1' -Line '3'" -and
                     $got.Lines[2] -ceq 'OK - comment-line check, as staged: 1 file(s) read, no comment line over 40.' -and
                     $failed.Code -eq 1 -and $failed.Lines -ccontains 'scripts/h.ps1: 1 short help line, not a failure. Fill it:' }
             '-All lists each short help line by number, and counts them in the plural (#457); its lines say ", as staged" (#584)' = {
@@ -296,7 +333,85 @@ if ($SelfTest) {
                     $all.Lines[0] -ceq "scripts/h.ps1, as staged: help lines the next line's first word would fit on, line 3, 8; not a failure. Fill them:" -and
                     $all.Lines[1] -ceq "    pwsh -NoProfile -File '$rewrap' -Comment -Fill -MaxLineLength 40 -Path 'scripts/h.ps1'" -and
                     $all.Lines[-1] -ceq 'OK - comment-line check, as staged: 1 file(s) read, no comment line over 40.' -and
-                    $staged.Code -eq 0 -and $staged.Lines[0] -ceq 'scripts/h.ps1: 2 short help lines, not a failure. Fill them:' }
+                    $staged.Code -eq 0 -and $staged.Lines[0] -ceq 'scripts/h.ps1: 2 short help lines, not a failure. Fill them:' -and
+                    $staged.Lines[1] -ceq "    pwsh -NoProfile -File '$rewrap' -Comment -Fill -MaxLineLength 40 -Path 'scripts/h.ps1' -Line '3,8'" }
+            'staged, a short help line is named only on a line the staged diff adds or changes, its number given to -Line; a file with none there gets no hint; a renamed file''s unchanged lines are not named (#505)' = {
+                $two = { param([string] $last = '    sixteen', [string] $code = '$x = 1')
+                    '<#', '.SYNOPSIS', '    One two', '    three four five six seven eight ten', '    nine',
+                    '', '.DESCRIPTION', '    Ten', '    eleven twelve thirteen fourteen', $last, '#>', $code }
+                & $file 'scripts/h.ps1' (& $two); & $git add -A; & $git commit --quiet -m two
+                # Paragraph 2 alone rewritten, its line 8 short as it was: the diff holds line 8.
+                $edited = @(& $two); $edited[7] = '    Tin'
+                & $file 'scripts/h.ps1' $edited; & $git add -A; $one = & $run -Limit 40
+                $listed = & $run -Limit 40 -All
+                # Code alone, and a help line beside a short one: each short line is unchanged.
+                & $file 'scripts/h.ps1' (& $two '    sixteen' '$x = 2'); & $git add -A; $code = & $run -Limit 40
+                & $file 'scripts/h.ps1' (& $two '    seventeen'); & $git add -A; $beside = & $run -Limit 40
+                # A new file before it, so a rename is not the only change git lists.
+                & $git mv scripts/h.ps1 scripts/moved.ps1; & $file 'scripts/moved.ps1' $edited; & $file 'scripts/a.ps1' '# new'
+                & $git add -A; $moved = & $run -Limit 40
+                & $git rm --quiet -f scripts/moved.ps1 scripts/a.ps1; & $git commit --quiet -m gone
+                $one.Lines + $code.Lines + $beside.Lines + $moved.Lines | ForEach-Object { Write-Host "    $_" }
+                $command = "    pwsh -NoProfile -File '$rewrap' -Comment -Fill -MaxLineLength 40 -Path"
+                $ok = 'OK - comment-line check, as staged: 1 file(s) read, no comment line over 40.'
+                ($one.Lines -join '|') -ceq "scripts/h.ps1: 1 short help line, not a failure. Fill it:|$command 'scripts/h.ps1' -Line '8'|$ok" -and
+                    $listed.Lines[0] -match ', line 3, 8; not a failure' -and
+                    ($code.Lines -join '|') -ceq $ok -and ($beside.Lines -join '|') -ceq $ok -and
+                    ($moved.Lines -join '|') -ceq "scripts/moved.ps1: 1 short help line, not a failure. Fill it:|$command 'scripts/moved.ps1' -Line '8'|$($ok.Replace('1 file', '2 file'))" }
+            'the lines a commit changes are read so whatever the user''s git settings say: color.ui always, an external diff, wider context, and an attribute whose driver calls a script binary and converts it (#505)' = {
+                $help = '<#', '.SYNOPSIS', '    One two', '    three four five six seven eight ten', '    nine', '#>'
+                & $file 'scripts/h.ps1' ($help + '$x = 1' + ($help -replace 'One', 'Two')); & $git add -A; & $git commit --quiet -m set
+                & $file 'scripts/h.ps1' ($help + '$x = 1' + ($help -replace 'One', 'Ten')); & $git add -A
+                $attributes = Join-Path $repo '.git/info/attributes'
+                $had = $env:GIT_DIFF_OPTS
+                try {
+                    $env:GIT_DIFF_OPTS = '-u9'
+                    New-Item -ItemType Directory -Path (Split-Path $attributes) -Force | Out-Null
+                    Set-Content -LiteralPath $attributes -Value '*.ps1 diff=odd'
+                    & $git config color.ui always; & $git config diff.external false
+                    & $git config diff.odd.binary true; & $git config diff.odd.textconv 'echo same #'
+                    $got = & $run -Limit 40
+                }
+                finally {
+                    if ($null -eq $had) { Remove-Item Env:GIT_DIFF_OPTS } else { $env:GIT_DIFF_OPTS = $had }
+                    Remove-Item -LiteralPath $attributes
+                    & $git config --unset color.ui; & $git config --unset diff.external; & $git config --remove-section diff.odd
+                }
+                & $git rm --quiet -f scripts/h.ps1; & $git commit --quiet -m gone
+                $got.Lines | ForEach-Object { Write-Host "    $_" }
+                $got.Code -eq 0 -and $got.Lines[1] -clike "* -Path 'scripts/h.ps1' -Line '10'" }
+            'an unchanged short line is not named where it stands low in the file, as line 2 (#505)' = {
+                $help = '<#', '    One two', '    three four five six seven eight ten', '    nine', '#>'
+                & $file 'scripts/h.ps1' ($help + '$x = 1'); & $git add -A; $new = & $run -Limit 40; & $git commit --quiet -m low
+                & $file 'scripts/h.ps1' ($help + '$x = 2'); & $git add -A; $got = & $run -Limit 40
+                & $git rm --quiet -f scripts/h.ps1; & $git commit --quiet -m gone
+                $new.Lines + $got.Lines | ForEach-Object { Write-Host "    $_" }
+                $new.Lines[1] -clike "* -Line '2'" -and
+                    ($got.Lines -join '|') -ceq 'OK - comment-line check, as staged: 1 file(s) read, no comment line over 40.' }
+            'where git cannot read which lines a commit changes, a line says so and the run passes (#505)' = {
+                $help = '<#', '.SYNOPSIS', '    One two', '    three four five six seven eight ten', '    nine', '#>'
+                & $file 'scripts/h.ps1' ($help + '$x = 1'); & $git add -A; & $git commit --quiet -m held
+                $blob = "$(git -C $repo rev-parse HEAD:scripts/h.ps1)"
+                $object = Join-Path $repo ".git/objects/$($blob.Substring(0, 2))/$($blob.Substring(2))"
+                & $file 'scripts/h.ps1' ($help -replace 'One', 'Ten'); & $git add -A
+                Move-Item -LiteralPath $object -Destination "$object.away" -Force
+                try { $got = & $run -Limit 40 2>$null }
+                finally { Move-Item -LiteralPath "$object.away" -Destination $object -Force }
+                & $git rm --quiet -f scripts/h.ps1; & $git commit --quiet -m gone
+                $got.Lines | ForEach-Object { Write-Host "    $_" }
+                $got.Code -eq 0 -and ($got.Lines -join '|') -ceq ('scripts/h.ps1: git could not read which lines of scripts/h.ps1 are staged as changed. ' +
+                    'So no short help line of it is named; not a failure.|OK - comment-line check, as staged: 1 file(s) read, no comment line over 40.') }
+            'staged, a file both refused and short has its fill command first, so its -Line numbers hold when the commands are run in turn (#505)' = {
+                & $file 'scripts/h.ps1' "# $long", '<#', '.SYNOPSIS', '    One two', '    three four five six seven eight ten', '    nine', '#>'
+                & $git add -A; $got = & $run -Limit 40
+                $commands = @($got.Lines | Where-Object { $_ -match 'markdown-rewrap\.ps1' } | ForEach-Object { $_.Trim() })
+                Push-Location $repo
+                try { foreach ($c in $commands) { & pwsh -NoProfile -Command $c 2>&1 | Out-Null } } finally { Pop-Location }
+                & $git add -A; $after = & $run -Limit 40
+                & $git rm --quiet -f scripts/h.ps1
+                $got.Lines + $after.Lines | ForEach-Object { Write-Host "    $_" }
+                $got.Code -eq 1 -and $commands.Count -eq 2 -and $commands[0] -clike "* -Line '4'" -and
+                    ($after.Lines -join '|') -ceq 'OK - comment-line check, as staged: 1 file(s) read, no comment line over 40.' }
             '-All reads a tracked file that is not staged, which the run with no switch does not; its refused file''s line says ", as staged" (#584)' = {
                 & $file 'scripts/old.ps1' '<#', "    $long", '#>'; & $git add scripts/old.ps1; & $git commit --quiet -m old
                 $all = & $run -All; $staged = & $run
