@@ -64,14 +64,14 @@ keeps its own prose checks beside its link to this page; these are shared.
 - **Test a sentence about what the code did before by running the earlier code**, not by reading
   the new. It covers any such sentence, a fix's or not, in the change, in its commit messages or in
   the pull request's body: each case the sentence covers is run on the code from before the change
-  it speaks of. One whose earlier code cannot be run is reported as not run, with the reason, and
-  not as confirmed. **The turn that confirms a fix runs nothing for this check**: it reads, in the
-  fix's commit body, what each run showed, and reports each case with neither a result nor a "not
-  run" and its reason. The body of trulsjo/grado-factorio-tools's PR #587 said "A command the hook
-  refused before is still refused"; a reviewer ran both versions and found a command that `main`
-  refused and the branch let through
-  ([its comment](https://github.com/trulsjo/grado-factorio-tools/pull/587#issuecomment-7648616795),
-  finding A).
+  it speaks of, and on the new code too where the sentence compares the two, as one with "still" in
+  it does. One whose earlier code cannot be run is reported as not run, with the reason, and not as
+  confirmed. **The turn that confirms a fix runs nothing for this check**: it reads, in the fix's
+  commit body, what each run showed, and reports each case with neither a result nor a "not run" and
+  its reason, and each result the sentence does not agree with. The body of
+  trulsjo/grado-factorio-tools's PR #587 said "A command the hook refused before is still refused";
+  a reviewer ran both versions and found a command that `main` refused and the branch let through
+  ([its comment](https://github.com/trulsjo/grado-factorio-tools/pull/587#issuecomment-7648616795), finding A).
 - **When the change edits a shared page, read every stub page that links it against it.** The
   stubs are the hits of `git grep -l <the page's file name>`, run in this repository on the
   change and in each sibling at a commit of its `main` cited with its date, whose stubs link
