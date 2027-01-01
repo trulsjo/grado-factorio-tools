@@ -62,6 +62,12 @@
       scope     Only with -ScopeFile: the scope has to be one the file lists. A commit on
                 grado-factorio-tools#53 used `load-harness`, which that repository does not
                 list, and nothing said so. A message with no scope still passes.
+      repeat    Only with -Range: a subject that is, character for character, an earlier commit's
+                in the range is refused, naming both by short hash (grado-factorio-tools#519). By
+                that ticket's account, on realistic-fusion-refreshed#894 a commit made with
+                `git commit -F .git/COMMIT_EDITMSG` after a refused one took the message of the
+                commit before. A subject skipped below is asked this too. Not read: a subject that
+                differs in case or punctuation, and one that repeats a commit's outside the range.
       title     Only with -Title: the subject rules, and a scope is required. A pull request
                 there was opened as `fix: ...` with none and retitled by hand.
 
@@ -125,7 +131,7 @@
     must be accepted, printing each and whether it held. One check runs this script as a hook, in a
     throwaway repository that sets core.commentChar, and another runs the first example's wrapper in
     one with no submodule and in one whose vendor/ holds this script, so it needs git and sh, the
-    one on the path or the one Git for Windows ships, and starts pwsh ten times.
+    one on the path or the one Git for Windows ships.
 
 .EXAMPLE
     A consumer's .githooks/commit-msg, committed executable
@@ -342,8 +348,8 @@ function Test-CommitMessage([string[]] $raw, [string[]] $listed = $SCOPES, [bool
             '(Unicode category Cf) that reads as nothing: delete it'))
     }
 
-    # Git writes these, not a person, and rebase rewrites the first three away: no other rule asks
-    # anything of them.
+    # Git writes these, not a person, and rebase rewrites the first three away: no other rule here
+    # asks anything of them. -Range's repeat rule, outside this function, does.
     if ($subject -match '^(fixup|squash|amend)! ' -or
         $subject -match '^Merge ' -or $subject -match '^Revert "') {
         return , $bad.ToArray()
@@ -737,6 +743,41 @@ if ($SelfTest) {
     Write-Host "self-test: an empty range passes, and fails with -RequireCommits; -Range and -Title refuse a closing keyword, and -Range a format character -- $($wrong ? 'FAILED' : 'ok')"
     if ($wrong) { $failures.Add($wrong) }
 
+    # ONE SUBJECT TWICE IN A RANGE (#519): the later commit is refused, and both are named. One that
+    # differs in case alone is another subject, and a repeat before the range is not read. A
+    # message file is judged alone, whatever the repository holds.
+    $checks++
+    $repo = Join-Path ([IO.Path]::GetTempPath()) "commit-check-selftest-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    try {
+        git init --quiet $repo
+        $hashes = foreach ($m in '📝 docs(repo): say the same thing twice', '📝 docs(repo): say another thing',
+            '📝 docs(repo): say Another thing', '📝 docs(repo): say the same thing twice') {
+            git -C $repo -c user.name=t -c user.email=t@t commit --quiet --allow-empty -m $m -m "A body of its own, $([guid]::NewGuid())."
+            "$(git -C $repo rev-parse HEAD)".Substring(0, 7)
+        }
+        $file = Join-Path $repo 'MSG'
+        Set-Content -LiteralPath $file -Encoding utf8 -Value '📝 docs(repo): say the same thing twice'
+        $run = { param([string[]] $a) Push-Location $repo; try { $out = & pwsh -NoProfile -File $PSCommandPath @a 2>&1 | Out-String; @{ Code = $LASTEXITCODE; Out = $out } } finally { Pop-Location } }
+        $same = & $run @('-Range', 'HEAD')
+        $distinct = & $run @('-Range', 'HEAD~3..HEAD')
+        $alone = & $run @($file)
+        $unreadable = foreach ($o in '--oneline', '--count', '--graph') { $r = & $run @('-Range', "$o HEAD"); if ($r.Code -ne 1 -or $r.Out -notmatch 'could not read the commits') { "$o exited $($r.Code): $($r.Out.Trim())" } }
+        $named = "(?m)^$($hashes[3]) 📝 docs\(repo\): say the same thing twice\r?\n  - the subject is the same as an earlier commit's in the range, $($hashes[0]):"
+        $wrong = if ($same.Code -ne 1 -or $same.Out -notmatch $named -or $same.Out -notmatch '4 commit\(s\) in HEAD, 1 rejected') {
+            "-Range over two commits with one subject exited $($same.Code) (want 1, the later, $($hashes[3]), refused alone and naming $($hashes[0])): $($same.Out.Trim())"
+        } elseif ($distinct.Code -ne 0 -or $distinct.Out -notmatch '3 commit\(s\) in HEAD~3\.\.HEAD, 0 rejected') {
+            "-Range over distinct subjects exited $($distinct.Code) (want 0): $($distinct.Out.Trim())"
+        } elseif ($alone.Code -ne 0) {
+            "a message file with a subject the repository holds exited $($alone.Code) (want 0): $($alone.Out.Trim())"
+        } elseif ($unreadable) {
+            "-Range with an option that changes what rev-list prints did not fail as unreadable: $($unreadable -join '; ')"
+        }
+    }
+    catch { $wrong = "the repeated-subject fixture threw: $($_.Exception.Message)" }
+    finally { Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction SilentlyContinue }
+    Write-Host "self-test: -Range refuses a commit whose subject repeats an earlier one's, naming both, and passes distinct subjects; a message file is judged alone; a listing it cannot read fails -- $($wrong ? 'FAILED' : 'ok')"
+    if ($wrong) { $failures.Add($wrong) }
+
     # A MESSAGE FILE SAVED WITH A BYTE-ORDER MARK fails, naming its mark at line 1, column 1: git
     # stores the mark as the message's first character, which -Range then refuses, so the hook
     # refuses it first (Truls, 2026-12-07, PR #566's review, J route 1). The commit is made here,
@@ -793,22 +834,43 @@ if ($PSCmdlet.ParameterSetName -eq 'Range') {
     # Split, because a range is often more than one token -- `-50 main` is two, and passing it as
     # one string makes git reject the whole thing as a single bad revision.
     $revArgs = @($Range -split '\s+' | Where-Object { $_ })
-    $shas = @(& git rev-list @revArgs 2>$null)
+    # Each commit as its hash, a tab and its subject; rev-list's own `commit <hash>` lines hold no
+    # tab there.
+    $lines = @(& git rev-list '--format=%H%x09%s' @revArgs 2>$null)
     if ($LASTEXITCODE -ne 0) { throw "not a revision range: $Range" }
+    $subjects = [ordered]@{}
+    foreach ($l in $lines) {
+        if ($l -match '^([0-9a-f]+)\t(.*)$') { $subjects[$Matches[1]] = $Matches[2] }
+        # A line of another form, as --oneline or --graph gives, read as no commit would pass.
+        elseif ($l -notmatch '^commit ') { throw "could not read the commits of -Range $Range, as git rev-list printed '$l': give a range without an option that changes what it prints." }
+    }
+    $shas = @($subjects.Keys)
     if (-not $shas.Count) {
         if ($RequireCommits) { Write-Host "commit-check: no commits in $Range, and -RequireCommits asks for one."; exit 1 }
         Write-Host "commit-check: no commits in $Range."; exit 0
     }
     $comment = Get-CommentChar
 
+    # Which earlier commit's subject each one repeats (#519), read from the oldest on, as rev-list
+    # gives the newest first unless the range holds --reverse, and then the earlier of two is the
+    # one refused. By exact characters: a hashtable literal would fold case.
+    $first = [System.Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
+    $repeats = @{}
+    for ($i = $shas.Count - 1; $i -ge 0; $i--) {
+        $subject = $subjects[$shas[$i]]
+        if ($first.ContainsKey($subject)) { $repeats[$shas[$i]] = $first[$subject] } else { $first[$subject] = $shas[$i] }
+    }
+
     $bad = 0
     foreach ($sha in $shas) {
         $raw = @(& git log -1 --format=%B $sha) -join "`n" -split "`n"
         $problems = Test-CommitMessage $raw $SCOPES $false $comment $true
+        if ($repeats.ContainsKey($sha)) {
+            $problems += "the subject is the same as an earlier commit's in the range, $($repeats[$sha].Substring(0, 7)): say what this one does, or squash the two"
+        }
         if ($problems.Count) {
             $bad++
-            $subject = (& git log -1 --format=%s $sha)
-            Write-Host "$($sha.Substring(0, 7)) $subject"
+            Write-Host "$($sha.Substring(0, 7)) $($subjects[$sha])"
             foreach ($p in $problems) { Write-Host "  - $p" }
         }
     }

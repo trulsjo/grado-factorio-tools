@@ -618,6 +618,9 @@ commit reaches `main` as written and closes that issue, whatever the pull reques
 A ticket is cited with `Refs #N`. The reading is `scripts/closing-keyword-lib.ps1`'s, which
 `pr-body-check.ps1` loads too.
 
+With `-Range`, a commit whose subject is, character for character, an earlier commit's in the range
+is refused, and both are named (#519).
+
 A format character, Unicode category Cf, as U+FEFF, is refused in every mode too (#562): it reads
 as nothing, so only a close reader finds it. The joiner inside an emoji, between two characters
 outside ASCII, is allowed. A message file that opens with a UTF-8 byte-order mark, EF BB BF, is
