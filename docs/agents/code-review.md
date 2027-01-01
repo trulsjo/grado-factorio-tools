@@ -46,8 +46,8 @@ rules [`docs/code-review-rules.md`](../code-review-rules.md).** The evidence is 
 - **Where recorded: one comment on the pull request**, posted once each fix is confirmed or
   recorded as left, with each finding's score and whether it was verified. It and the fix commits
   name each finding as the brief's *Findings* does. A review with no finding says so. Its bug
-  scan section names the check it stands on: CI's run, by its id, or a run here. Once posted it
-  is not edited; a later turn posts a follow-up. The plugin's comment format is not used.
+  scan section names the check it stands on: CI's run, by its id, or a run here. Once posted,
+  the comment is not edited; a later turn posts a follow-up. The plugin's format is not used.
 - **A statement about a sibling repository, a lane's or the session's:** the session opens the
   place itself before the statement goes into the comment; unopened, it is left out and told to
   Truls in the report.
