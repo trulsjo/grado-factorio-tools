@@ -70,7 +70,10 @@
                 this too; `Merge ...` and `Revert "..."` are not, as git gives two merges of one
                 branch into another one subject, and two reverts of a commit applied again between
                 them (Truls, 2027-01-01, PR #693). Not read: a subject that differs in case or
-                punctuation, and one that repeats a commit's outside the range.
+                punctuation, and one that repeats a commit's outside the range. Nor is a commit's
+                history followed past one the range leaves out: where an option as --grep, or a
+                path, leaves out a commit between two with one subject, and the earlier is dated
+                after the later, the earlier is the one refused.
       title     Only with -Title: the subject rules, and a scope is required. A pull request
                 there was opened as `fix: ...` with none and retitled by hand.
 
