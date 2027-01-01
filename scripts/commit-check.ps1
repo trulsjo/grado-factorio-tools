@@ -66,8 +66,10 @@
                 in the range is refused, naming both by short hash (grado-factorio-tools#519). By
                 that ticket's account, on realistic-fusion-refreshed#894 a commit made with
                 `git commit -F .git/COMMIT_EDITMSG` after a refused one took the message of the
-                commit before. A subject skipped below is asked this too. Not read: a subject that
-                differs in case or punctuation, and one that repeats a commit's outside the range.
+                commit before. A subject skipped below is asked this too, but for `Merge ...`: git
+                gives two merges of one branch into another one subject (Truls, 2027-01-01, PR
+                #693). Not read: a subject that differs in case or punctuation, and one that repeats
+                a commit's outside the range.
       title     Only with -Title: the subject rules, and a scope is required. A pull request
                 there was opened as `fix: ...` with none and retitled by hand.
 
@@ -349,7 +351,7 @@ function Test-CommitMessage([string[]] $raw, [string[]] $listed = $SCOPES, [bool
     }
 
     # Git writes these, not a person, and rebase rewrites the first three away: no other rule here
-    # asks anything of them. -Range's repeat rule, outside this function, does.
+    # asks anything of them. -Range's repeat rule, outside this function, does of all but a merge.
     if ($subject -match '^(fixup|squash|amend)! ' -or
         $subject -match '^Merge ' -or $subject -match '^Revert "') {
         return , $bad.ToArray()
@@ -745,7 +747,8 @@ if ($SelfTest) {
 
     # ONE SUBJECT TWICE IN A RANGE (#519): the later commit is refused, and both are named. One that
     # differs in case alone is another subject, and a repeat before the range is not read. A
-    # message file is judged alone, whatever the repository holds.
+    # message file is judged alone, whatever the repository holds. Two merges of one branch into
+    # another pass, as git gives both one subject (Truls, 2027-01-01, PR #693); two fixups do not.
     $checks++
     $repo = Join-Path ([IO.Path]::GetTempPath()) "commit-check-selftest-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     try {
@@ -762,6 +765,9 @@ if ($SelfTest) {
         $distinct = & $run @('-Range', 'HEAD~3..HEAD')
         $alone = & $run @($file)
         $unreadable = foreach ($o in '--oneline', '--count', '--graph') { $r = & $run @('-Range', "$o HEAD"); if ($r.Code -ne 1 -or $r.Out -notmatch 'could not read the commits') { "$o exited $($r.Code): $($r.Out.Trim())" } }
+        $pair = { param([string] $m) foreach ($i in 1, 2) { git -C $repo -c user.name=t -c user.email=t@t commit --quiet --allow-empty -m $m }; & $run @('-Range', 'HEAD~2..HEAD') }
+        $merges = & $pair "Merge branch 'main' into topic"
+        $fixups = & $pair 'fixup! 📝 docs(repo): say another thing'
         $named = "(?m)^$($hashes[3]) 📝 docs\(repo\): say the same thing twice\r?\n  - the subject is the same as an earlier commit's in the range, $($hashes[0]):"
         $wrong = if ($same.Code -ne 1 -or $same.Out -notmatch $named -or $same.Out -notmatch '4 commit\(s\) in HEAD, 1 rejected') {
             "-Range over two commits with one subject exited $($same.Code) (want 1, the later, $($hashes[3]), refused alone and naming $($hashes[0])): $($same.Out.Trim())"
@@ -771,11 +777,15 @@ if ($SelfTest) {
             "a message file with a subject the repository holds exited $($alone.Code) (want 0): $($alone.Out.Trim())"
         } elseif ($unreadable) {
             "-Range with an option that changes what rev-list prints did not fail as unreadable: $($unreadable -join '; ')"
+        } elseif ($merges.Code -ne 0 -or $merges.Out -notmatch '2 commit\(s\) in HEAD~2\.\.HEAD, 0 rejected') {
+            "-Range over two merges with one subject exited $($merges.Code) (want 0): $($merges.Out.Trim())"
+        } elseif ($fixups.Code -ne 1 -or $fixups.Out -notmatch '2 commit\(s\) in HEAD~2\.\.HEAD, 1 rejected') {
+            "-Range over two fixups with one subject exited $($fixups.Code) (want 1, the later refused): $($fixups.Out.Trim())"
         }
     }
     catch { $wrong = "the repeated-subject fixture threw: $($_.Exception.Message)" }
     finally { Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction SilentlyContinue }
-    Write-Host "self-test: -Range refuses a commit whose subject repeats an earlier one's, naming both, and passes distinct subjects; a message file is judged alone; a listing it cannot read fails -- $($wrong ? 'FAILED' : 'ok')"
+    Write-Host "self-test: -Range refuses a commit whose subject repeats an earlier one's, naming both, a fixup's too, and passes distinct subjects and a repeated merge; a message file is judged alone; a listing it cannot read fails -- $($wrong ? 'FAILED' : 'ok')"
     if ($wrong) { $failures.Add($wrong) }
 
     # A MESSAGE FILE SAVED WITH A BYTE-ORDER MARK fails, naming its mark at line 1, column 1: git
@@ -853,11 +863,12 @@ if ($PSCmdlet.ParameterSetName -eq 'Range') {
 
     # Which earlier commit's subject each one repeats (#519), read from the oldest on, as rev-list
     # gives the newest first unless the range holds --reverse, and then the earlier of two is the
-    # one refused. By exact characters: a hashtable literal would fold case.
+    # one refused. By exact characters: a hashtable literal would fold case. A merge is left out.
     $first = [System.Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
     $repeats = @{}
     for ($i = $shas.Count - 1; $i -ge 0; $i--) {
         $subject = $subjects[$shas[$i]]
+        if ($subject -match '^Merge ') { continue }
         if ($first.ContainsKey($subject)) { $repeats[$shas[$i]] = $first[$subject] } else { $first[$subject] = $shas[$i] }
     }
 
