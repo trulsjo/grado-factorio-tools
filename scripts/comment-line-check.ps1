@@ -106,10 +106,11 @@ $Path = @($Path | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() 
 . "$PSScriptRoot/check-input-lib.ps1"
 
 # The blobs of $File, staged in the repository at $Root: Now, the staged one, and Was, the one the
-# commit changes, which of a renamed file is the one it was, and of a new file is empty.
+# commit changes, which of a renamed file is the one it was, and of a new file is empty. -l0, as
+# under a diff.renameLimit the commit's renames pass, git calls each a new file.
 function Get-StagedBlob {
     param([Parameter(Mandatory)] [string] $Root, [Parameter(Mandatory)] [string] $File)
-    $parts = "$(git -C $Root diff --cached --raw -M --no-abbrev -z)".Split("`0")
+    $parts = "$(git -C $Root diff --cached --raw -M -l0 --no-abbrev -z)".Split("`0")
     if ($LASTEXITCODE) { throw "git could not list the files staged in $Root." }
     # Each file is `:<mode> <mode> <blob> <blob> <status>` and its name, a renamed one's two names.
     for ($i = 0; $i + 1 -lt $parts.Count; $i += 2) {
@@ -382,6 +383,15 @@ if ($SelfTest) {
                 & $file 'scripts/h.ps1/b.ps1' ($help + '$x = 1'); & $file 'scripts/h.ps1/a.ps1' (@('# new') * 9); & $git add -A
                 $got = & $run -Limit 40 -Path 'scripts/**/*.ps1'
                 & $git rm --quiet -r -f scripts/h.ps1; & $git commit --quiet -m gone
+                $got.Lines | ForEach-Object { Write-Host "    $_" }
+                ($got.Lines -join '|') -ceq 'OK - comment-line check, as staged: 2 file(s) read, no comment line over 40.' }
+            'two renamed files, each edited, are each read against the file it was under a diff.renameLimit of 1 (#505)' = {
+                $help = '<#', '.SYNOPSIS', '    One two', '    three four five six seven eight ten', '    nine', '#>'
+                foreach ($f in 'h', 'i') { & $file "scripts/$f.ps1" ($help + "`$$f = 1" + "# the file $f") }; & $git add -A; & $git commit --quiet -m two
+                foreach ($f in 'h', 'i') { & $git mv "scripts/$f.ps1" "scripts/new-$f.ps1"; & $file "scripts/new-$f.ps1" ($help + "`$$f = 2" + "# the file $f") }
+                & $git add -A; & $git config diff.renameLimit 1
+                try { $got = & $run -Limit 40 } finally { & $git config --unset diff.renameLimit }
+                & $git rm --quiet -f scripts/new-h.ps1 scripts/new-i.ps1; & $git commit --quiet -m gone
                 $got.Lines | ForEach-Object { Write-Host "    $_" }
                 ($got.Lines -join '|') -ceq 'OK - comment-line check, as staged: 2 file(s) read, no comment line over 40.' }
             'the lines a commit changes are read so whatever the user''s git settings say: color.ui always, an external diff, wider context, and an attribute whose driver calls a script binary and converts it (#505)' = {
