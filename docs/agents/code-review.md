@@ -63,5 +63,5 @@ rules [`docs/code-review-rules.md`](../code-review-rules.md).** The evidence is 
   holds.
 - **A pushed commit is not rewritten, with one exception**: a finding about the tip commit's
   body may be fixed by one amend and one force-push, on the session's own branch, its pull
-  request unmerged, before any fix commit. The outcome names the
+  request unmerged, while it is the tip. The outcome names the
   commit by subject as amended. A body below the tip is recorded.
