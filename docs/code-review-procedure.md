@@ -87,7 +87,8 @@ script's header).
    branch often stands on the change already. A sentence that compares two versions, as one with
    "still" in it does, has each case run on both. A case that cannot be run stands there as "not
    run", with the reason, and the sentence claims no more than was read from the code. A fix made in
-   the pull request's body, which has no commit, gives the same there, beside the sentence or under
+   the pull request's body, or a later edit there that fixes no finding, has no commit and gives the
+   same there, beside the sentence or under
    its evidence. **A commit added after the review that fixes no finding gives the same list**,
    where its diff or its message says what the code did earlier ([Truls, 2027-01-01](https://github.com/trulsjo/grado-factorio-tools/pull/695#issuecomment-8280027875)). On
    trulsjo/grado-factorio-tools's PR #518 a fix said which spellings of a variable a check had

@@ -67,11 +67,11 @@ keeps its own prose checks beside its link to this page; these are shared.
   it does. Each case that cannot be run is reported as not run, with the reason, and
   not as confirmed. **A turn after the review runs nothing for this check**, whether it confirms a
   fix or reads a later commit that fixes no finding: it reads, in the commit's body, or in the pull
-  request's body where a fix is made there, what each run showed, and reports each case with neither
-  a result nor a "not run" and its reason, and each result the sentence does not agree with. The
-  body of trulsjo/grado-factorio-tools's PR #587 said "A command the hook refused before is still
-  refused"; a reviewer ran both versions and found a command that `main` refused and the branch let
-  through ([its comment](https://github.com/trulsjo/grado-factorio-tools/pull/587#issuecomment-7648616795), finding A).
+  request's body where a fix or a later edit is made there, what each run showed, and reports each
+  case with neither a result nor a "not run" and its reason, and each result the sentence does not
+  agree with. The body of trulsjo/grado-factorio-tools's PR #587 said "A command the hook refused
+  before is still refused"; a reviewer ran both versions and found a command that `main` refused and
+  the branch let through ([its comment](https://github.com/trulsjo/grado-factorio-tools/pull/587#issuecomment-7648616795), finding A).
 - **When the change edits a shared page, read every stub page that links it against it.** The
   stubs are the hits of `git grep -l <the page's file name>`, run in this repository on the
   change and in each sibling at a commit of its `main` cited with its date, whose stubs link
