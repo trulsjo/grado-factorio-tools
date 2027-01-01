@@ -105,17 +105,28 @@ $Path = @($Path | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() 
 . "$PSScriptRoot/comment-line-lib.ps1"
 . "$PSScriptRoot/check-input-lib.ps1"
 
-# The numbers of the lines of $File, staged in the repository at $Root, that the staged diff adds or
-# changes. Of a renamed file, those that differ from the file it was; -M finds that one, which needs
-# both names in the pathspec. Each line of the diff is counted, not its headers alone, as
-# GIT_DIFF_OPTS can ask for context that -U0 does not take away.
-function Get-StagedLine {
+# The blobs of $File, staged in the repository at $Root: Now, the staged one, and Was, the one the
+# commit changes, which of a renamed file is the one it was, and of a new file is empty.
+function Get-StagedBlob {
     param([Parameter(Mandatory)] [string] $Root, [Parameter(Mandatory)] [string] $File)
-    $names = "$(git -C $Root diff --cached --name-status -M --diff-filter=R -z)".Split("`0")
-    if ($LASTEXITCODE) { throw "git could not list the files renamed in $Root." }
-    # Each rename is its status, the old name and the new one.
-    $was = @(for ($i = 0; $i + 2 -lt $names.Count; $i += 3) { if ($names[$i + 2] -ceq $File) { $names[$i + 1] } })
-    $diff = @(git -C $Root diff --cached -U0 -M --text --no-color --no-ext-diff --no-textconv -- @($was + $File | ForEach-Object { ":(literal)$_" }))
+    $parts = "$(git -C $Root diff --cached --raw -M --no-abbrev -z)".Split("`0")
+    if ($LASTEXITCODE) { throw "git could not list the files staged in $Root." }
+    # Each file is `:<mode> <mode> <blob> <blob> <status>` and its name, a renamed one's two names.
+    for ($i = 0; $i + 1 -lt $parts.Count; $i += 2) {
+        $null, $null, $was, $now, $status = $parts[$i] -split ' '
+        if ($status -clike 'R*') { $i++ }
+        if ($parts[$i + 1] -ceq $File) { return @{ Was = $(if ($status -cne 'A') { $was }); Now = $now } }
+    }
+    throw "git does not list $File as staged."
+}
+
+# The numbers of the lines of $File that differ between the two blobs $Blob names, read by their
+# IDs, so no other file's lines come with them: a pathspec takes a folder of that name whole. Each
+# line of the diff is counted, not its headers alone, as GIT_DIFF_OPTS can ask for context that -U0
+# does not take away.
+function Get-StagedLine {
+    param([Parameter(Mandatory)] [string] $Root, [Parameter(Mandatory)] [string] $File, [Parameter(Mandatory)] [hashtable] $Blob)
+    $diff = @(git -C $Root diff -U0 --text --no-color --no-ext-diff --no-textconv $Blob.Was $Blob.Now)
     if ($LASTEXITCODE) { throw "git could not read which lines of $File are staged as changed." }
     $at = 0
     foreach ($l in $diff) {
@@ -159,9 +170,15 @@ function Invoke-CommentLineCheck {
                 # In a commit, only the lines it changes: the rest is older text (#505). Where git
                 # cannot read them, as with HEAD's copy gone, that is reported and fails nothing.
                 if ($under -and -not $All) {
-                    try { $staged = @(Get-StagedLine -Root $Root -File $f) }
+                    try {
+                        $blob = Get-StagedBlob -Root $Root -File $f
+                        # Each line of a new file is the commit's.
+                        if ($blob.Was) {
+                            $staged = @(Get-StagedLine -Root $Root -File $f -Blob $blob)
+                            $under = @($under | Where-Object { $_ -in $staged })
+                        }
+                    }
                     catch { @{ File = $f; Unread = $_.Exception.Message }; continue }
-                    $under = @($under | Where-Object { $_ -in $staged })
                 }
                 if ($under) { @{ File = $f; Lines = $under } }
             })
@@ -358,6 +375,15 @@ if ($SelfTest) {
                     $listed.Lines[0] -match ', line 3, 8; not a failure' -and
                     ($code.Lines -join '|') -ceq $ok -and ($beside.Lines -join '|') -ceq $ok -and
                     ($moved.Lines -join '|') -ceq "scripts/moved.ps1: 1 short help line, not a failure. Fill it:|$command 'scripts/moved.ps1' -Line '8'|$($ok.Replace('1 file', '2 file'))" }
+            'a file renamed into a folder of its old name is read against that file alone: a second file''s lines in the folder are not taken for its own (#505)' = {
+                $help = '<#', '.SYNOPSIS', '    One two', '    three four five six seven eight ten', '    nine', '#>'
+                & $file 'scripts/h.ps1' ($help + '$x = 1'); & $git add -A; & $git commit --quiet -m one
+                Remove-Item -LiteralPath (Join-Path $repo 'scripts/h.ps1')
+                & $file 'scripts/h.ps1/b.ps1' ($help + '$x = 1'); & $file 'scripts/h.ps1/a.ps1' (@('# new') * 9); & $git add -A
+                $got = & $run -Limit 40 -Path 'scripts/**/*.ps1'
+                & $git rm --quiet -r -f scripts/h.ps1; & $git commit --quiet -m gone
+                $got.Lines | ForEach-Object { Write-Host "    $_" }
+                ($got.Lines -join '|') -ceq 'OK - comment-line check, as staged: 2 file(s) read, no comment line over 40.' }
             'the lines a commit changes are read so whatever the user''s git settings say: color.ui always, an external diff, wider context, and an attribute whose driver calls a script binary and converts it (#505)' = {
                 $help = '<#', '.SYNOPSIS', '    One two', '    three four five six seven eight ten', '    nine', '#>'
                 & $file 'scripts/h.ps1' ($help + '$x = 1' + ($help -replace 'One', 'Two')); & $git add -A; & $git commit --quiet -m set
