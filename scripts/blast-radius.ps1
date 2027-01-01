@@ -34,16 +34,19 @@
       a closing parenthesis after it, as a path held to name a script apart from it does.
 
     WHAT IT PRINTS. A list item for each such line: the consumer's repository, from its origin's
-    address, the commit, the date it was read, the line as <path>:<line>, and what is there. A
-    consumer with neither has one item saying so. Each item passes pr-body-check.ps1 -CiteSiblings,
-    and a line that is both kinds has an item for each.
-    What each hit means, and whether the change breaks it, is not said: that is the session's.
+    address, the commit, the date it was read, the commit of this repository it pins, the line as
+    <path>:<line>, and what is there. A consumer with neither has one item saying so. Each item
+    passes pr-body-check.ps1 -CiteSiblings, unless its pin is a commit here that is not on
+    origin/main, which that check refuses. A line that is both kinds has an item for each. The pin
+    is the submodule's commit in the tree of the commit read (#520), or "with no pin" where that
+    tree holds no submodule at vendor/grado-factorio-tools: a plain folder or a file there is not
+    one. What each hit means, and whether the change breaks it, is not said: that is the session's.
 
     WHAT FAILS, exit 1. No script given and none changed since -Base; a named one that is not there;
     a -Base git cannot compare; a -Siblings that is no folder, or holds no consumer. Nothing is read
     then. A folder whose .gitmodules git cannot read, or a consumer that git does not take for a
-    checkout, as one with a broken .git, or whose fetch or grep fails, as one whose origin has no
-    branch main, is named, and the others are still read and listed.
+    checkout, as one with a broken .git, or whose fetch fails, as one whose origin has no branch
+    main, or whose pin or lines git cannot read, is named, and the others are still read and listed.
 
     WHAT IT CANNOT SEE. A script run through the second kind of line, which names none: each such
     line is read by hand for the scripts it reaches. A script named by a variable after the path, as
@@ -182,8 +185,14 @@ function Get-ConsumerItem {
     # The fetch's own answer: origin/main may be one an earlier fetch left.
     $commit = (Read-Git $Folder @('rev-parse', 'FETCH_HEAD')).Out[0]
     $repository = (Read-Git $Folder @('remote', 'get-url', 'origin')).Out[0] -replace '[\\/]+$' -replace '\.git$' -replace '^.*[\\/:]'
+    # In the fetched commit's tree: the clone's checkout and its submodule's folder may hold
+    # another. The whole tree, as ls-tree fails on a path under GIT_ICASE_PATHSPECS.
+    $tree = Read-Git $Folder @('ls-tree', '-r', '--full-tree', $commit)
+    if ($tree.Code) { throw "its pin could not be read: git exited $($tree.Code). $($tree.Err)".TrimEnd() }
+    # Mode 160000 is a submodule; a plain folder or a file there has another.
+    $pinned = if (($tree.Out -join "`n") -cmatch "(?m)^160000 commit ([0-9a-f]+)\t$([regex]::Escape($SUBMODULE))$") { "pinned at ``$($Matches[1].Substring(0, 12))``" } else { 'with no pin' }
     # Twelve characters: -CiteSiblings reads no commit in one that holds no digit, as seven may.
-    $lead = "- $repository at ``$($commit.Substring(0, 12))`` (read $Date)"
+    $lead = "- $repository at ``$($commit.Substring(0, 12))`` (read $Date), $pinned"
     $items = @(
         foreach ($name in $Names) {
             foreach ($at in Find-Line $Folder $commit @('-F', '-e', "$SUBMODULE/scripts/$name")) { "${lead}:"; "  ``$at`` names ``$name``." }
@@ -328,18 +337,22 @@ function Invoke-SelfTest {
         & $write (Join-Path $beside 'a-file.txt') 'x'
         # After the clone, so only a fetch sees it; and an edit in the clone's working tree, unread.
         & $write (Join-Path $origin 'docs/later.md') "vendor/grado-factorio-tools/scripts/a.ps1`n"
+        # Its pin is a commit on the tools repository's origin/main, as the body check below asks of
+        # a commit it can look up. The folder is there and empty, or add -A would stage it as gone.
+        New-Item -ItemType Directory -Path (Join-Path $origin $SUBMODULE) -Force | Out-Null
+        git -C $origin update-index --add --cacheinfo "160000,$mainAt,$SUBMODULE"
         $later = & $commit $origin 'two'
         & $write (Join-Path $beside 'first/docs/use.md') "vendor/grado-factorio-tools/scripts/a.ps1`n"
         $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $beside
         $text = $r.Lines -join "`n"
-        $lead = "- grado-factorio-modpack at ``$($later.Substring(0, 12))`` (read $today):"
+        $lead = "- grado-factorio-modpack at ``$($later.Substring(0, 12))`` (read $today), pinned at ``$($mainAt.Substring(0, 12))``:"
         $quietAt = "$(git -C (Join-Path $beside 'second') rev-parse origin/main)".Substring(0, 12)
         $wanted = @(
             $lead, '  `docs/later.md:1` names `a.ps1`.', $lead, '  `docs/use.md:2` names `a.ps1`.', $lead, "  ``docs/$([char]0xE5).md:1`` names ``a.ps1``."
             $lead, "  ``scripts/crlf.ps1:1`` ends at ``$SUBMODULE/scripts``.", $lead, "  ``scripts/crlf.ps1:2`` ends at ``$SUBMODULE/scripts``.", $lead, "  ``scripts/plain.sh:1`` ends at ``$SUBMODULE/scripts``."
-            "- quiet-mod at ``$quietAt`` (read $today):", "  no line names a changed script or ends at the tools' path.", ''
+            "- quiet-mod at ``$quietAt`` (read $today), with no pin:", "  no line names a changed script or ends at the tools' path.", ''
             "OK - blast-radius: read 2 consumer(s) under $beside, for a.ps1.") -join "`n"
-        & $check 'each line of either grep is listed with its repository, commit and date, as origin/main has it once fetched; a consumer with none says so; a folder that is no consumer is skipped; exit 0' (
+        & $check 'each line of either grep is listed with its repository, commit, date and pin, as origin/main has it once fetched; a consumer with no hit says so, and one whose main holds no submodule there is with no pin; a folder that is no consumer is skipped; exit 0' (
             $r.Code -eq 0 -and $text -ceq $wanted) "got:`n$text`nwanted:`n$wanted"
 
         # The list in a body, held by the check it is worded for, in the tools repository, and the
@@ -441,6 +454,28 @@ function Invoke-SelfTest {
         & $check 'a consumer holding a file its grep cannot read exits 1, naming it, not as one with no hit' (
             $r.Code -eq 1 -and $r.Lines[0] -match 'torn was not read, as its grep failed: .*unable to read') ($r.Lines -join "`n")
 
+        # A consumer whose vendor/ git cannot list, as its tree object is gone.
+        $treeless = Join-Path $temp 'treeless'
+        New-Item -ItemType Directory -Path $treeless -Force | Out-Null
+        $null = & $consumer $treeless 'treeless' 'treeless' @{ '.gitmodules' = $modules; 'vendor/other.md' = "x`n" }
+        $null = & $consumer $treeless 'whole' 'whole' @{ '.gitmodules' = $modules; 'use.md' = "vendor/grado-factorio-tools/scripts/a.ps1`n" }
+        $tree = "$(git -C (Join-Path $treeless 'treeless') rev-parse HEAD:vendor)"
+        Remove-Item -LiteralPath (Join-Path $treeless "treeless/.git/objects/$($tree.Substring(0, 2))/$($tree.Substring(2))") -Force
+        $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $treeless
+        $text = $r.Lines -join "`n"
+        & $check 'a consumer whose pin git cannot read exits 1, naming it, not as one with no pin, and the others are listed' (
+            $r.Code -eq 1 -and $text -match 'treeless was not read, as its pin could not be read: .*\S' -and
+            $text -match '(?m)^  `use\.md:1` names `a\.ps1`\.$' -and $r.Lines[-1] -match '^FAILED - blast-radius: 1 of 2 consumer') $text
+
+        # What stands at the submodule's path is a plain folder, and a file.
+        $plain = Join-Path $temp 'plain'
+        New-Item -ItemType Directory -Path $plain -Force | Out-Null
+        $null = & $consumer $plain 'file' 'file' @{ '.gitmodules' = $modules; $SUBMODULE = "x`n" }
+        $null = & $consumer $plain 'folder' 'folder' @{ '.gitmodules' = $modules; "$SUBMODULE/x.md" = "x`n" }
+        $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $plain
+        & $check 'a plain folder or a file at the submodule''s path is no pin: exit 0' (
+            $r.Code -eq 0 -and $r.Lines[0] -cmatch '^- file at .*, with no pin:$' -and $r.Lines[2] -cmatch '^- folder at .*, with no pin:$') ($r.Lines -join "`n")
+
         # git stood in by a function, in a scope of its own: a grep that ends badly, silently.
         $passed = & {
             foreach ($code in -1073741819, 2, 128) {
@@ -450,6 +485,19 @@ function Invoke-SelfTest {
             }
         }
         & $check 'a grep that ends below 0 or above 1 is a failure, though it wrote nothing' (-not $passed) ($passed -join "`n")
+        $said = & {
+            $real = @(Get-Command git -CommandType Application)[0].Source
+            function git { if ($args -contains 'ls-tree') { $global:LASTEXITCODE = -1073741819 } else { & $real @args } }
+            (Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $plain).Lines -join "`n"
+        }
+        & $check 'an ls-tree that ends badly, writing nothing, is a pin not read, with its exit code' (
+            $said -match 'file was not read, as its pin could not be read: git exited -1073741819\.(\n|$)') $said
+
+        # A setting of the caller's that git's ls-tree refuses a path under.
+        $had = $env:GIT_ICASE_PATHSPECS
+        try { $env:GIT_ICASE_PATHSPECS = '1'; $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $plain }
+        finally { $env:GIT_ICASE_PATHSPECS = $had }
+        & $check 'the pin is read with GIT_ICASE_PATHSPECS set: exit 0' ($r.Code -eq 0) ($r.Lines -join "`n")
 
         # A consumer whose submodule is checked out, holds a hit of its own, and has an origin
         # that is not there.
@@ -466,9 +514,16 @@ function Invoke-SelfTest {
         git -C (Join-Path $full 'full') pull --quiet --no-recurse-submodules
         git -C (Join-Path $full 'full') submodule --quiet update --init
         git -C (Join-Path $full "full/$SUBMODULE") remote set-url origin (Join-Path $temp 'not-there')
+        # The origin moves its pin after the clone, whose HEAD and submodule keep the old one.
+        & $write (Join-Path $library 'own.md') "moved on`n"
+        $pin = & $commit $library 'moved on'
+        git -C (Join-Path $origin $SUBMODULE) pull --quiet
+        $null = & $commit $origin 'the pin moves'
         $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $full
         & $check 'with submodule.recurse set, the submodule is neither fetched nor read: its own line is not the consumer''s' (
             $r.Code -eq 0 -and $r.Lines.Count -eq 4 -and $r.Lines[1] -ceq '  `use.md:1` names `a.ps1`.') ($r.Lines -join "`n")
+        & $check 'the pin is the one the consumer''s main has once fetched, not the clone''s HEAD''s or its submodule folder''s' (
+            $r.Lines[0] -cmatch ", pinned at ``$($pin.Substring(0, 12))``:$") "wanted $pin`n$($r.Lines -join "`n")"
 
         # Each run that would read nothing.
         $empty = Join-Path $temp 'empty'
