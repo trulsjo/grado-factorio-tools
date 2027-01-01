@@ -66,10 +66,11 @@
                 in the range is refused, naming both by short hash (grado-factorio-tools#519). By
                 that ticket's account, on realistic-fusion-refreshed#894 a commit made with
                 `git commit -F .git/COMMIT_EDITMSG` after a refused one took the message of the
-                commit before. A subject skipped below is asked this too, but for `Merge ...`: git
-                gives two merges of one branch into another one subject (Truls, 2027-01-01, PR
-                #693). Not read: a subject that differs in case or punctuation, and one that repeats
-                a commit's outside the range.
+                commit before. Of the subjects skipped below, fixup!, squash! and amend! are asked
+                this too; `Merge ...` and `Revert "..."` are not, as git gives two merges of one
+                branch into another one subject, and two reverts of a commit applied again between
+                them (Truls, 2027-01-01, PR #693). Not read: a subject that differs in case or
+                punctuation, and one that repeats a commit's outside the range.
       title     Only with -Title: the subject rules, and a scope is required. A pull request
                 there was opened as `fix: ...` with none and retitled by hand.
 
@@ -387,7 +388,7 @@ function Test-CommitMessage([string[]] $raw, [string[]] $listed = $SCOPES, [bool
     }
 
     # Git writes these, not a person, and rebase rewrites the first three away: no other rule here
-    # asks anything of them. -Range's repeat rule, outside this function, does of all but a merge.
+    # asks anything of them. -Range's repeat rule, outside this function, does of the three.
     if ($subject -match '^(fixup|squash|amend)! ' -or
         $subject -match '^Merge ' -or $subject -match '^Revert "') {
         return , $bad.ToArray()
@@ -784,7 +785,8 @@ if ($SelfTest) {
     # ONE SUBJECT TWICE IN A RANGE (#519): the later commit is refused, and both are named. One that
     # differs in case alone is another subject, and a repeat before the range is not read. A
     # message file is judged alone, whatever the repository holds. Two merges of one branch into
-    # another pass, as git gives both one subject (Truls, 2027-01-01, PR #693); two fixups do not.
+    # another pass, and two reverts of one commit, as git gives both one subject (Truls, 2027-01-01,
+    # PR #693); two fixups do not.
     $checks++
     $repo = Join-Path ([IO.Path]::GetTempPath()) "commit-check-selftest-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     try {
@@ -821,6 +823,9 @@ if ($SelfTest) {
         $accents = & $run @('-Range', 'HEAD~2..HEAD')
         git -C $repo config --unset i18n.logOutputEncoding
         $merges = & $pair "Merge branch 'main' into topic"
+        $reverts = & $pair 'Revert "📝 docs(repo): say another thing"'
+        # Just outside the exemption: a person's words, which git did not write.
+        $unquoted = & $pair 'Revert the other thing'
         $fixups = & $pair 'fixup! 📝 docs(repo): say another thing'
         $named = "(?m)^$($hashes[3]) 📝 docs\(repo\): say the same thing twice\r?\n  - the subject is the same as an earlier commit's in the range, $($hashes[0]):"
         $wrong = if ($same.Code -ne 1 -or $same.Out -notmatch $named -or $same.Out -notmatch '4 commit\(s\) in HEAD, 1 rejected') {
@@ -841,13 +846,17 @@ if ($SelfTest) {
             "-Range would take an option that changes what rev-list prints ($($let -join ', ')), or refuse a range that only chooses commits ($($stopped -join ', '))"
         } elseif ($merges.Code -ne 0 -or $merges.Out -notmatch '2 commit\(s\) in HEAD~2\.\.HEAD, 0 rejected') {
             "-Range over two merges with one subject exited $($merges.Code) (want 0): $($merges.Out.Trim())"
+        } elseif ($reverts.Code -ne 0 -or $reverts.Out -notmatch '2 commit\(s\) in HEAD~2\.\.HEAD, 0 rejected') {
+            "-Range over two of git's reverts with one subject exited $($reverts.Code) (want 0): $($reverts.Out.Trim())"
+        } elseif ($unquoted.Code -ne 1 -or $unquoted.Out -notmatch 'the same as an earlier commit') {
+            "-Range over two subjects 'Revert the other thing' exited $($unquoted.Code) (want 1, the later refused as a repeat): $($unquoted.Out.Trim())"
         } elseif ($fixups.Code -ne 1 -or $fixups.Out -notmatch '2 commit\(s\) in HEAD~2\.\.HEAD, 1 rejected') {
             "-Range over two fixups with one subject exited $($fixups.Code) (want 1, the later refused): $($fixups.Out.Trim())"
         }
     }
     catch { $wrong = "the repeated-subject fixture threw: $($_.Exception.Message)" }
     finally { Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction SilentlyContinue }
-    Write-Host "self-test: -Range refuses a commit whose subject repeats an earlier one's, naming both, a fixup's too, and passes distinct subjects and a repeated merge; a message file is judged alone; an option that changes what git prints is refused -- $($wrong ? 'FAILED' : 'ok')"
+    Write-Host "self-test: -Range refuses a commit whose subject repeats an earlier one's, naming both, a fixup's too, and passes distinct subjects and a repeated merge or revert; a message file is judged alone; an option that changes what git prints is refused -- $($wrong ? 'FAILED' : 'ok')"
     if ($wrong) { $failures.Add($wrong) }
 
     # A MESSAGE FILE SAVED WITH A BYTE-ORDER MARK fails, naming its mark at line 1, column 1: git
@@ -928,14 +937,15 @@ if ($PSCmdlet.ParameterSetName -eq 'Range') {
 
     # Which earlier commit's subject each one repeats (#519), read from the oldest on: rev-list
     # gives the newest first, unless the range holds --reverse, each one of which turns it round.
-    # By exact characters: a hashtable literal would fold case. A merge is left out.
+    # By exact characters: a hashtable literal would fold case. Git's merges and reverts are left
+    # out.
     $first = [System.Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
     $repeats = @{}
     $oldest = [string[]] $shas.Clone()
     if (@($revArgs -ceq '--reverse').Count % 2 -eq 0) { [array]::Reverse($oldest) }
     foreach ($sha in Get-ParentFirst $oldest $parents) {
         $subject = $subjects[$sha]
-        if ($subject -match '^Merge ') { continue }
+        if ($subject -match '^(Merge |Revert ")') { continue }
         if ($first.ContainsKey($subject)) { $repeats[$sha] = $first[$subject] } else { $first[$subject] = $sha }
     }
 
