@@ -28,9 +28,8 @@ rule on a guard deleted as dead was ruled by Truls's filing of
 recipe that calls git* was ruled by Truls at the triage of
 [#630](https://github.com/trulsjo/grado-factorio-tools/issues/630) on 2026-12-22, and the check of a
 sentence about earlier behaviour, under *Prose*, at the triage of
-[#521](https://github.com/trulsjo/grado-factorio-tools/issues/521) on 2026-12-28, with what the
-turn that confirms a fix does for it on 2027-01-01, on
-[PR #695](https://github.com/trulsjo/grado-factorio-tools/pull/695).
+[#521](https://github.com/trulsjo/grado-factorio-tools/issues/521) on 2026-12-28, with what a turn after the review does for it on 2027-01-01, recorded in
+[a comment on PR #695](https://github.com/trulsjo/grado-factorio-tools/pull/695#issuecomment-8280027875).
 
 ## The threshold sorts the comment, not the report
 
