@@ -548,12 +548,16 @@ function Invoke-SelfTest {
 
         # The clone replaces the fetched commit by one that holds nothing, which git then reads in
         # its place.
-        $clone = Join-Path $full 'full'
-        $bare = "$(git -C $clone commit-tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904 -m 'nothing')"
-        git -C $clone replace "$(git -C $clone rev-parse FETCH_HEAD)" $bare
+        $clone = Join-Path $full 'full'; $none = Join-Path $temp 'none'
+        [IO.File]::WriteAllBytes($none, [byte[]]::new(0))
+        $bare = "$(git -C $clone commit-tree "$(git -C $clone hash-object -w -t tree $none)" -m 'nothing')"
+        $fetched = "$(git -C $clone rev-parse FETCH_HEAD)"
+        git -C $clone replace $fetched $bare
+        # Without the replacement the run reads the same, so the case asks that one stands.
+        $held = "$(git -C $clone replace -l)" -ceq $fetched -and -not "$(git -C $clone ls-tree $fetched)"
         $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $full
         & $check 'a commit the clone replaces is read as its origin has it, its pin and its lines' (
-            $r.Code -eq 0 -and $r.Lines[0] -cmatch ", pinned at ``$($pin.Substring(0, 12))``:$" -and $r.Lines[1] -ceq '  `use.md:1` names `a.ps1`.') ($r.Lines -join "`n")
+            $held -and $r.Code -eq 0 -and $r.Lines[0] -cmatch ", pinned at ``$($pin.Substring(0, 12))``:$" -and $r.Lines[1] -ceq '  `use.md:1` names `a.ps1`.') ($r.Lines -join "`n")
 
         # Each run that would read nothing.
         $empty = Join-Path $temp 'empty'
