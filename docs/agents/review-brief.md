@@ -167,8 +167,9 @@ most, and the file's path. It has three sections.
 **Findings.** Each is named by the review that raised it, `B<n>` for the bug scan and `P<n>` for the
 prose lane, numbered from 1 within that review (#506). A lane that runs both reviews names each by
 the one that raised it, and a panel reviewer puts its own letter in front, from
-[the panel's table](review-panel.md), as `cB1`. The session calls a finding by that name in its messages, its list of
-findings to Truls among them, as in the fix commits and the review comment. Each is reported as:
+[the panel's table](review-panel.md), as `cB1`. The session calls a finding by that name in its
+messages, its list of findings to Truls among them, as in the fix commits and the review comment.
+Each is reported as:
 
 - **Place:** file and line, or the commit by subject, or the pull request body.
 - **Text:** the words or code in question, quoted.
