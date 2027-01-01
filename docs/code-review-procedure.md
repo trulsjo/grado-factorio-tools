@@ -84,8 +84,9 @@ script's header).
    earlier has that earlier code run**: each case the sentence covers, be it one, is run on the code
    from before the change the sentence speaks of, and the commit body names that code's commit and
    gives what each run showed. That is not always the code from before the fix: a fix made on a
-   branch often stands on the change already. A case that cannot be run stands there as "not run",
-   with the reason, and the sentence claims no more than was read from the code. On
+   branch often stands on the change already. A sentence that compares two versions, as one with
+   "still" in it does, has each case run on both. A case that cannot be run stands there as "not
+   run", with the reason, and the sentence claims no more than was read from the code. On
    trulsjo/grado-factorio-tools's PR #518 a fix said which spellings of a variable a check had
    misread, with nothing run; it was wrong, and cost a further fix and another turn of the review.
    The fix's parent, `626df50`, already held the change, and the code the sentence spoke of was
