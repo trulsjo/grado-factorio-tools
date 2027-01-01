@@ -34,7 +34,9 @@ tickets the change closes, each with
   page under `docs/` that a stub page links, or a skill file: a sentence the change made false
   and did not touch is in no hunk. It runs the earlier code where a sentence says what the code did
   before, as the shared rules' *Prose* asks, in a clone outside the repository, made as *The
-  reverts* below says, and never in the session's checkout (#521). The rulings the change writes in,
+  reverts* below says, and never in the session's checkout (Truls, 2027-01-01, in
+  [a comment on PR #695](https://github.com/trulsjo/grado-factorio-tools/pull/695#issuecomment-8281800158)).
+  The rulings the change writes in,
   for the prose page's check of a rule no ruling carries:
   `<each ruling's link, from the tickets and the body | "none">`.
 
