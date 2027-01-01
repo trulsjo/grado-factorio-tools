@@ -942,10 +942,10 @@ rewraps each refused file. It also names each help line the next line's first wo
 with the `-Comment -Fill` command, and does not fail on one (#442): with `-All` every one, by line
 number, and without it those on a line the staged diff adds or changes, by their count, one line a
 file (#457), with the numbers in the command, as `-Line`, so that it fills only the paragraphs that
-hold them (#505). Where the lines on disk are not the staged copy's, it gives the numbers and no
-command, as the rewrap reads the disk. The `pre-commit` hook runs it on the staged scripts, hooks
-and workflows, and CI on every tracked one (#640), by a run for each kind. For all three in one run,
-pass them:
+hold them (#505). Where the lines on disk are not the staged copy's, or the file there cannot be
+read, it gives the numbers and no command, as the rewrap reads the disk. The `pre-commit` hook runs
+it on the staged scripts, hooks and workflows, and CI on every tracked one (#640), by a run for each
+kind. For all three in one run, pass them:
 
     pwsh -File scripts/comment-line-check.ps1 -All -Path 'scripts/*.ps1,.githooks/*,.github/workflows/*.yml,.github/workflows/*.yaml'
 
