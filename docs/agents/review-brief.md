@@ -32,8 +32,11 @@ tickets the change closes, each with
   (`git log origin/main..<full SHA>`) and the pull request body (`gh pr view <number>`). It reads
   whole each agent-facing file the diff changes, a `CLAUDE.md`, a page under `docs/agents/`, a
   page under `docs/` that a stub page links, or a skill file: a sentence the change made false
-  and did not touch is in no hunk. The rulings the change writes in, for the prose page's check
-  of a rule no ruling carries: `<each ruling's link, from the tickets and the body | "none">`.
+  and did not touch is in no hunk. It runs the earlier code where a sentence says what the code did
+  before, as the shared rules' *Prose* asks, in a clone outside the repository, made as *The
+  reverts* below says, and never in the session's checkout (#521). The rulings the change writes in,
+  for the prose page's check of a rule no ruling carries:
+  `<each ruling's link, from the tickets and the body | "none">`.
 
 **The check.** `<CI's run <id> passed on this commit: name it and do not run the check again |
 CI's run <id> has not finished on this commit: in the Bash tool, run gh run watch <id>
