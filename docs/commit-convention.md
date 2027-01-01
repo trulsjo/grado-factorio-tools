@@ -74,13 +74,14 @@ blind to*.
 ## One subject, one commit
 
 **Two commits in one range, git's merges and reverts aside, never have the same subject**, character
-for character: with `-Range`, the check refuses the later one and names both by short hash ([#519](https://github.com/trulsjo/grado-factorio-tools/issues/519)).
-By that ticket's account, on trulsjo/realistic-fusion-refreshed#894 a commit made with
-`git commit -F .git/COMMIT_EDITMSG`, after `pre-commit` had refused the one before it, took the
-message of the commit before that, as git writes that file only after `pre-commit` has run. Two that
-share a subject on purpose each say what they alone do, or are squashed. A `Merge …` and a
-`Revert "…"` subject are exempt: git gives two merges of one branch into another the same one, and
-so two reverts of a commit that was applied again between them (Truls, 2027-01-01, PR #693).
+for character: with `-Range`, the check refuses the later one and names both by short hash
+([#519](https://github.com/trulsjo/grado-factorio-tools/issues/519)). By that ticket's account, on
+trulsjo/realistic-fusion-refreshed#894 a commit made with `git commit -F .git/COMMIT_EDITMSG`, after
+`pre-commit` had refused the one before it, took the message of the commit before that, as git
+writes that file only after `pre-commit` has run. Two that share a subject on purpose each say what
+they alone do, or are squashed. A `Merge …` and a `Revert "…"` subject are exempt: git gives two
+merges of one branch into another the same one, and so two reverts of a commit that was applied
+again between them (Truls, 2027-01-01, PR #693).
 
 ## Invisible characters
 
