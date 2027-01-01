@@ -10,17 +10,20 @@ Herdr app space `gft-<agent>`, working in its own worktree beside the checkout,
 `grado-factorio-tools-panel/<agent>`, detached at `origin/main`. `panel.py up` starts what is not
 running.
 
-| Agent | Command | Clear |
-|---|---|---|
-| codex | `codex --no-daemon` | `/clear` |
-| antigravity | `agy` | `/clear` |
-| fable | `claude --model claude-fable-5-2` | `/clear` |
+| Agent | Command | Clear | Letter |
+|---|---|---|---|
+| codex | `codex --no-daemon` | `/clear` | `c` |
+| antigravity | `agy` | `/clear` | `a` |
+| fable | `claude --model claude-fable-5-2` | `/clear` | `f` |
 
 - **Agent**: the space's suffix and the answer file's name; `a-z`, `0-9`, `-` and `_`.
 - **Command**: the bare command with its model; the app wraps it in `pwsh -NoExit -Command`.
   Codex needs `--no-daemon`, or its commands run outside hc.
 - **Clear**: what `panel.py reset` sends to start a new conversation; empty means `/clear`. A clear
   keeps the program and its model: after editing a Command, run `panel.py up --restart`.
+- **Letter**: what stands in front of the name of each of that reviewer's findings, which is `B<n>`
+  or `P<n>` as in [the brief](review-brief.md)'s *Findings*: `cB1` is codex's first bug finding
+  (#506). `panel.py` reads a row's first three cells alone, so this column stays last.
 - **max-line-length**, in the frontmatter: 100, the limit the `refuse-pr-body.ps1` hook holds pull
   request bodies, issues and comments to (`.claude/settings.json`). A line `switch_ids.py` would
   change past it stops the switch, which names each such line, writes nothing and exits 1: rewrap
