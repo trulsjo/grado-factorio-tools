@@ -129,10 +129,10 @@ function Get-StagedBlob {
 # The numbers of the lines of $File that differ between the two blobs $Blob names, read by their
 # IDs, so no other file's lines come with them: a pathspec takes a folder of that name whole. Each
 # line of the diff is counted, not its headers alone, as GIT_DIFF_OPTS can ask for context that -U0
-# does not take away. No attribute is read for a blob's ID, so a textconv needs no switch.
+# does not take away. --no-textconv, as an attribute on every path is read for a blob's ID too.
 function Get-StagedLine {
     param([Parameter(Mandatory)] [string] $Root, [Parameter(Mandatory)] [string] $File, [Parameter(Mandatory)] [hashtable] $Blob)
-    $diff = @(git -C $Root diff -U0 --text --no-color --no-ext-diff $Blob.Was $Blob.Now)
+    $diff = @(git -C $Root diff -U0 --text --no-color --no-ext-diff --no-textconv $Blob.Was $Blob.Now)
     if ($LASTEXITCODE) { throw "git could not read which lines of $File are staged as changed." }
     $at = 0
     foreach ($l in $diff) {
@@ -479,7 +479,7 @@ if ($SelfTest) {
                 try {
                     $env:GIT_DIFF_OPTS = '-u9'
                     New-Item -ItemType Directory -Path (Split-Path $attributes) -Force | Out-Null
-                    Set-Content -LiteralPath $attributes -Value '*.ps1 diff=odd'
+                    Set-Content -LiteralPath $attributes -Value '* diff=odd'
                     & $git config color.ui always; & $git config diff.external false
                     & $git config diff.odd.binary true; & $git config diff.odd.textconv 'echo same #'
                     $got = & $run -Limit 40
