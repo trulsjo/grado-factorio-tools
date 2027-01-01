@@ -325,10 +325,14 @@ $RANGE_OPTIONS = '^(-\d+|-n\d*|--(max-count|skip|since|since-as-filter|after|unt
     '-[iEFP]|--(all|not|all-match|invert-grep|regexp-ignore-case|basic-regexp|extended-regexp|fixed-strings|perl-regexp|merges|no-merges|no-min-parents|no-max-parents|first-parent|' +
     'exclude-first-parent-only|ignore-missing|cherry-pick|left-only|right-only|remove-empty|full-history|dense|sparse|simplify-merges|date-order|author-date-order|topo-order|reverse))$'
 
-# The first option of $revArgs that is not one of those, or nothing. What follows a -- is a path.
+# The words of $revArgs before a --: what follows one is a path, --reverse too.
+function Get-RangeWord([string[]] $revArgs) {
+    foreach ($a in $revArgs) { if ($a -ceq '--') { break }; $a }
+}
+
+# The first option of $revArgs that is not one of those, or nothing.
 function Get-RefusedOption([string[]] $revArgs) {
-    foreach ($a in $revArgs) {
-        if ($a -ceq '--') { return }
+    foreach ($a in Get-RangeWord $revArgs) {
         if ($a -like '-*' -and $a -cnotmatch $RANGE_OPTIONS) { return $a }
     }
 }
@@ -812,6 +816,12 @@ if ($SelfTest) {
         # Two commits neither of which is the other's parent, so the dates alone say which is later.
         $older = & $dated '2021-01-01T00:00:00Z' @(); $newer = & $dated '2022-01-01T00:00:00Z' @()
         $apart = foreach ($o in '', '--reverse ') { $r = & $run @('-Range', "$o$newer $older"); if ($r.Code -ne 1 -or $r.Out -notmatch "(?m)^$($newer.Substring(0, 7)) .*\r?\n  - .*in the range, $($older.Substring(0, 7)):") { "$o<newer> <older> exited $($r.Code): $($r.Out.Trim())" } }
+        # A file named --reverse, which both commits add: given after a --, it turns nothing round.
+        git -C $repo update-index --add --cacheinfo "100644,$("$(git -C $repo hash-object -w $file)"),--reverse"
+        $tree = "$(git -C $repo write-tree)"; git -C $repo read-tree HEAD
+        $older = & $dated '2021-01-01T00:00:00Z' @(); $newer = & $dated '2022-01-01T00:00:00Z' @()
+        $r = & $run @('-Range', "$newer $older -- --reverse")
+        if ($r.Code -ne 1 -or $r.Out -notmatch "(?m)^$($newer.Substring(0, 7)) .*\r?\n  - .*in the range, $($older.Substring(0, 7)):") { $apart = @($apart) + "<newer> <older> -- --reverse, the newer $($newer.Substring(0, 7)), exited $($r.Code): $($r.Out.Trim())" }
         $alone = & $run @($file)
         # Each of these changes what rev-list prints, and none of the ranges after them does.
         $bounded = & $run @('-Range', '--boundary HEAD~1..HEAD')
@@ -960,7 +970,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Range') {
     $first = [System.Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
     $repeats = @{}
     $oldest = [string[]] $shas.Clone()
-    if (@($revArgs -ceq '--reverse').Count % 2 -eq 0) { [array]::Reverse($oldest) }
+    if (@(@(Get-RangeWord $revArgs) -ceq '--reverse').Count % 2 -eq 0) { [array]::Reverse($oldest) }
     foreach ($sha in Get-ParentFirst $oldest $parents) {
         $subject = $subjects[$sha]
         if ($subject -match '^(Merge |Revert ")') { continue }
