@@ -620,7 +620,8 @@ A ticket is cited with `Refs #N`. The reading is `scripts/closing-keyword-lib.ps
 
 With `-Range`, a commit whose subject is, character for character, an earlier commit's in the range
 is refused, and both are named (#519). An option in the range that does not choose or order commits,
-as `--format` or `--boundary`, is refused, as it could hide a commit from the check. A `Merge …` and
+as `--format` or `--boundary`, is refused, as it could hide a commit from the check. So is one whose
+value is a word of its own: write `--grep=x`, not `--grep x`. A `Merge …` and
 a `Revert "…"` subject are exempt, as git gives two merges of one branch into another the same one,
 and two reverts of one commit.
 
