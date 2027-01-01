@@ -107,10 +107,11 @@ $Path = @($Path | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() 
 
 # The blobs of $File, staged in the repository at $Root: Now, the staged one, and Was, the one the
 # commit changes, which of a renamed file is the one it was, and of a new file is empty. -l0, as
-# under a diff.renameLimit the commit's renames pass, git calls each a new file.
+# under a diff.renameLimit the commit's renames pass, git calls each a new file. --relative, as
+# Get-CheckInput lists the files read.
 function Get-StagedBlob {
     param([Parameter(Mandatory)] [string] $Root, [Parameter(Mandatory)] [string] $File)
-    $parts = "$(git -C $Root diff --cached --raw -M -l0 --no-abbrev -z)".Split("`0")
+    $parts = "$(git -C $Root diff --cached --raw --relative -M -l0 --no-abbrev -z)".Split("`0")
     if ($LASTEXITCODE) { throw "git could not list the files staged in $Root." }
     # Each file is `:<mode> <mode> <blob> <blob> <status>` and its name, a renamed one's two names.
     for ($i = 0; $i + 1 -lt $parts.Count; $i += 2) {
