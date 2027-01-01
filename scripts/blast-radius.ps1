@@ -506,11 +506,6 @@ function Invoke-SelfTest {
         & $check 'an ls-tree that ends badly, writing nothing, is a pin not read, with its exit code' (
             $said -match 'file was not read, as its pin could not be read: git exited -1073741819\.(\n|$)') $said
 
-        # A setting of the caller's that git's ls-tree refuses a path under.
-        $had = $env:GIT_ICASE_PATHSPECS
-        try { $env:GIT_ICASE_PATHSPECS = '1'; $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $plain }
-        finally { $env:GIT_ICASE_PATHSPECS = $had }
-        & $check 'the pin is read with GIT_ICASE_PATHSPECS set: exit 0' ($r.Code -eq 0) ($r.Lines -join "`n")
 
         # A consumer whose submodule is checked out, holds a hit of its own, and has an origin
         # that is not there.
@@ -537,6 +532,12 @@ function Invoke-SelfTest {
             $r.Code -eq 0 -and $r.Lines.Count -eq 4 -and $r.Lines[1] -ceq '  `use.md:1` names `a.ps1`.') ($r.Lines -join "`n")
         & $check 'the pin is the one the consumer''s main has once fetched, not the clone''s HEAD''s or its submodule folder''s' (
             $r.Lines[0] -cmatch ", pinned at ``$($pin.Substring(0, 12))``:$") "wanted $pin`n$($r.Lines -join "`n")"
+        # A setting of the caller's that git's ls-tree refuses a path under.
+        $had = $env:GIT_ICASE_PATHSPECS
+        try { $env:GIT_ICASE_PATHSPECS = '1'; $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $full }
+        finally { $env:GIT_ICASE_PATHSPECS = $had }
+        & $check 'the pin is read, and is the same, with GIT_ICASE_PATHSPECS set' (
+            $r.Code -eq 0 -and $r.Lines[0] -cmatch ", pinned at ``$($pin.Substring(0, 12))``:$") "wanted $pin`n$($r.Lines -join "`n")"
 
         # Each run that would read nothing.
         $empty = Join-Path $temp 'empty'
