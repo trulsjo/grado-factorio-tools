@@ -332,6 +332,24 @@ function Get-RefusedOption([string[]] $revArgs) {
     }
 }
 
+# The commits of $shas, each after those of its $parents that are among them, and else in the order
+# given: git lists a parent dated after its child first. A parent outside $shas is not followed.
+function Get-ParentFirst([string[]] $shas, [hashtable] $parents) {
+    $listed = [System.Collections.Generic.HashSet[string]]::new($shas)
+    $done = [System.Collections.Generic.HashSet[string]]::new()
+    $stack = [System.Collections.Generic.Stack[string]]::new()
+    foreach ($sha in $shas) {
+        $stack.Push($sha)
+        while ($stack.Count) {
+            $top = $stack.Peek()
+            $next = foreach ($p in $parents[$top]) { if ($listed.Contains($p) -and -not $done.Contains($p)) { $p; break } }
+            if ($next) { $stack.Push($next); continue }
+            $null = $stack.Pop()
+            if ($done.Add($top)) { $top }
+        }
+    }
+}
+
 <#
 .SYNOPSIS
     Every rule broken by one message, as a list of sentences. An empty list means it passes. $listed
@@ -781,6 +799,14 @@ if ($SelfTest) {
         $run = { param([string[]] $a) Push-Location $repo; try { $out = & pwsh -NoProfile -File $PSCommandPath @a 2>&1 | Out-String; @{ Code = $LASTEXITCODE; Out = $out } } finally { Pop-Location } }
         $same = & $run @('-Range', 'HEAD')
         $distinct = & $run @('-Range', 'HEAD~3..HEAD')
+        # Given --reverse, and a parent dated after its child, which git lists first: the later
+        # commit is still the one refused.
+        $reversed = & $run @('-Range', '--reverse HEAD')
+        $tree = "$(git -C $repo rev-parse 'HEAD^{tree}')"
+        $dated = { param([string] $date, [string[]] $of) $env:GIT_COMMITTER_DATE = $date
+            try { "$(git -C $repo -c user.name=t -c user.email=t@t commit-tree $tree @of -m '📝 docs(repo): say it once')" } finally { Remove-Item Env:GIT_COMMITTER_DATE } }
+        $parent = & $dated '2030-01-01T00:00:00Z' @(); $child = & $dated '2020-01-01T00:00:00Z' @('-p', $parent)
+        $skewed = & $run @('-Range', "$parent $child")
         $alone = & $run @($file)
         # Each of these changes what rev-list prints, and none of the ranges after them does.
         $bounded = & $run @('-Range', '--boundary HEAD~1..HEAD')
@@ -794,6 +820,10 @@ if ($SelfTest) {
         $named = "(?m)^$($hashes[3]) 📝 docs\(repo\): say the same thing twice\r?\n  - the subject is the same as an earlier commit's in the range, $($hashes[0]):"
         $wrong = if ($same.Code -ne 1 -or $same.Out -notmatch $named -or $same.Out -notmatch '4 commit\(s\) in HEAD, 1 rejected') {
             "-Range over two commits with one subject exited $($same.Code) (want 1, the later, $($hashes[3]), refused alone and naming $($hashes[0])): $($same.Out.Trim())"
+        } elseif ($reversed.Code -ne 1 -or $reversed.Out -notmatch $named) {
+            "-Range with --reverse exited $($reversed.Code) (want 1, the later, $($hashes[3]), refused and naming $($hashes[0])): $($reversed.Out.Trim())"
+        } elseif ($skewed.Code -ne 1 -or $skewed.Out -notmatch "(?m)^$($child.Substring(0, 7)) .*\r?\n  - .*in the range, $($parent.Substring(0, 7)):") {
+            "-Range over a parent dated after its child exited $($skewed.Code) (want 1, the child, $($child.Substring(0, 7)), refused): $($skewed.Out.Trim())"
         } elseif ($distinct.Code -ne 0 -or $distinct.Out -notmatch '3 commit\(s\) in HEAD~3\.\.HEAD, 0 rejected') {
             "-Range over distinct subjects exited $($distinct.Code) (want 0): $($distinct.Out.Trim())"
         } elseif ($alone.Code -ne 0) {
@@ -871,13 +901,13 @@ if ($PSCmdlet.ParameterSetName -eq 'Range') {
     $revArgs = @($Range -split '\s+' | Where-Object { $_ })
     $option = Get-RefusedOption $revArgs
     if ($option) { throw "-Range holds '$option', which is not an option known to choose commits alone: one that changes what git prints can hide a commit from this check. Give the range without it." }
-    # Each commit as its hash, a tab and its subject; rev-list's own `commit <hash>` lines hold no
-    # tab there.
-    $lines = @(& git rev-list '--format=%H%x09%s' @revArgs 2>$null)
+    # Each commit as its hash, its parents and its subject, a tab between; rev-list's own
+    # `commit <hash>` lines hold no tab there.
+    $lines = @(& git rev-list '--format=%H%x09%P%x09%s' @revArgs 2>$null)
     if ($LASTEXITCODE -ne 0) { throw "not a revision range: $Range" }
-    $subjects = [ordered]@{}
+    $subjects = [ordered]@{}; $parents = @{}
     foreach ($l in $lines) {
-        if ($l -match '^([0-9a-f]+)\t(.*)$') { $subjects[$Matches[1]] = $Matches[2] }
+        if ($l -match '^([0-9a-f]+)\t([0-9a-f ]*)\t(.*)$') { $subjects[$Matches[1]] = $Matches[3]; $parents[$Matches[1]] = @($Matches[2] -split ' ' | Where-Object { $_ }) }
         # A line of another form, read as no commit, would pass.
         elseif ($l -notmatch '^commit ') { throw "could not read the commits of -Range $Range, as git rev-list printed '$l'." }
     }
@@ -888,15 +918,17 @@ if ($PSCmdlet.ParameterSetName -eq 'Range') {
     }
     $comment = Get-CommentChar
 
-    # Which earlier commit's subject each one repeats (#519), read from the oldest on, as rev-list
-    # gives the newest first unless the range holds --reverse, and then the earlier of two is the
-    # one refused. By exact characters: a hashtable literal would fold case. A merge is left out.
+    # Which earlier commit's subject each one repeats (#519), read from the oldest on: rev-list
+    # gives the newest first, unless the range holds --reverse, each one of which turns it round.
+    # By exact characters: a hashtable literal would fold case. A merge is left out.
     $first = [System.Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
     $repeats = @{}
-    for ($i = $shas.Count - 1; $i -ge 0; $i--) {
-        $subject = $subjects[$shas[$i]]
+    $oldest = [string[]] $shas.Clone()
+    if (@($revArgs -ceq '--reverse').Count % 2 -eq 0) { [array]::Reverse($oldest) }
+    foreach ($sha in Get-ParentFirst $oldest $parents) {
+        $subject = $subjects[$sha]
         if ($subject -match '^Merge ') { continue }
-        if ($first.ContainsKey($subject)) { $repeats[$shas[$i]] = $first[$subject] } else { $first[$subject] = $shas[$i] }
+        if ($first.ContainsKey($subject)) { $repeats[$sha] = $first[$subject] } else { $first[$subject] = $sha }
     }
 
     $bad = 0
