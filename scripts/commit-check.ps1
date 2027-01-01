@@ -832,7 +832,7 @@ if ($SelfTest) {
         $let = '--oneline', '--count', '--graph', '--boundary', '--quiet', '--format=%H', '--pretty=oneline', '--header', '--parents', '--left-right',
             '--cherry', '--objects', '--stdin', '--reversed', '-z' | Where-Object { (Get-RefusedOption @('HEAD', $_)) -cne $_ }
         $stopped = 'HEAD', '-50 main', '-n 5 main', '-n5 main', '--max-count=5 main', '--no-merges --first-parent a..b', '--reverse --topo-order a..b', '--since=2.weeks --author=x main',
-            '--all --not main', '^main topic', 'main -- --graph' | Where-Object { Get-RefusedOption ($_ -split ' ') }
+            '--all --not main', '--grep=-x main', '^main topic', 'main -- --graph' | Where-Object { Get-RefusedOption ($_ -split ' ') }
         $pair = { param([string] $m) foreach ($i in 1, 2) { git -C $repo -c user.name=t -c user.email=t@t commit --quiet --allow-empty -m $m }; & $run @('-Range', 'HEAD~2..HEAD') }
         # Two subjects that differ in an accent alone are two whatever encoding git's log is set to.
         git -C $repo config i18n.logOutputEncoding ISO-8859-1
@@ -953,7 +953,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Range') {
     # one string makes git reject the whole thing as a single bad revision.
     $revArgs = @($Range -split '\s+' | Where-Object { $_ })
     $option = Get-RefusedOption $revArgs
-    if ($option) { throw "-Range holds '$option', which is not an option known to choose commits alone: one that changes what git prints can hide a commit from this check. Give the range without it." }
+    if ($option) { throw "-Range holds '$option', which is not an option known to choose commits alone: one that changes what git prints can hide a commit from this check. Give the range without it, or, where it is the value of the option before it, join the two with =, as --grep=-x." }
     # Each commit as rev-list's own `commit <hash>` line, then its hash, its parents and its
     # subject, a tab between. In UTF-8, as read above, whatever i18n.logOutputEncoding says; git
     # log below too.
