@@ -361,14 +361,20 @@ function Invoke-SelfTest {
         $body = "## Summary`n`nA change.`n`n## Evidence`n`n**Before:** none`n**After:** none`n`n## Merge Danger`n`n**Door:** two-way`n`n**Blast Radius:** small`n`n$list`n"
         $file = Join-Path $temp 'body.md'; [IO.File]::WriteAllText($file, $body)
         $undated = Join-Path $temp 'undated.md'; [IO.File]::WriteAllText($undated, $body.Replace(" (read $today)", ''))
+        # And with a pin that is a commit here, on the branch and not on origin/main.
+        $offMain = Join-Path $temp 'off-main.md'; [IO.File]::WriteAllText($offMain, $body.Replace("pinned at ``$($mainAt.Substring(0, 12))``", "pinned at ``$($noScript.Substring(0, 12))``"))
         Push-Location -LiteralPath $tools
         try {
+            $off = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'pr-body-check.ps1') $offMain -CiteSiblings 2>&1 | Out-String; $offCode = $LASTEXITCODE
             $passed = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'pr-body-check.ps1') $file -CiteSiblings -MaxLineLength 100 2>&1 | Out-String; $passedCode = $LASTEXITCODE
             $refused = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'pr-body-check.ps1') $undated -CiteSiblings 2>&1 | Out-String; $refusedCode = $LASTEXITCODE
         }
         finally { Pop-Location }
         & $check 'the printed list, put in a body, passes pr-body-check.ps1 -CiteSiblings, and with its dates taken out does not' (
             $passedCode -eq 0 -and $refusedCode -eq 1 -and $refused -match 'a statement about a sibling with no ISO date') "$passedCode $passed $refusedCode $refused"
+
+        & $check 'the printed list with a pin that is a commit here off origin/main is refused by pr-body-check.ps1 -CiteSiblings, naming it' (
+            $offCode -eq 1 -and $off -match "$($noScript.Substring(0, 12)).*origin/main") "$offCode $off"
 
         # A plain folder and a linked worktree, both inside another repository, whose origin/main is
         # a commit behind, so that a fetch there would move it.
