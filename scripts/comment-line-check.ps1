@@ -69,11 +69,12 @@
     which -Path names, is neither read nor named, with -All or without (finding H). Staged, a short
     help line the commit made short without changing it, by an edit to the line after. Staged, a
     rename where a new file stands under the old name: git calls the new name a new file, so each of
-    its short help lines is named. In a file that is not PowerShell, whether a # line is a comment,
-    and a block comment of another language. What the PowerShell rule cannot see is in check.ps1's
-    header, under A COMMENT OR HEADER LINE. -SelfTest runs the reading and the rule on a scratch
-    repository, and the script through pwsh, once with a comma list from a folder whose name is not
-    ASCII.
+    its short help lines is named. Staged, the right line below a lone carriage return, which this
+    check counts as a line's end and git does not: a changed short line can go unnamed there, and an
+    unchanged one be named. In a file that is not PowerShell, whether a # line is a comment, and a
+    block comment of another language. What the PowerShell rule cannot see is in check.ps1's header,
+    under A COMMENT OR HEADER LINE. -SelfTest runs the reading and the rule on a scratch repository,
+    and the script through pwsh, once with a comma list from a folder whose name is not ASCII.
 
 .PARAMETER Path
     The git pathspecs to read, as globs from the repository root. scripts/*.ps1 unless given.
