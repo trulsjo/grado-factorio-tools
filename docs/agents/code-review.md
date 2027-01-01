@@ -44,10 +44,10 @@ rules [`docs/code-review-rules.md`](../code-review-rules.md).** The evidence is 
 ## What is reported
 
 - **Where recorded: one comment on the pull request**, posted once each fix is confirmed or
-  recorded as left, with each finding's score and whether it was verified. A review with no
-  finding says so. Its bug scan section says which check it stands on: CI's run, by its id, or
-  a local run. The comment is not edited once posted; a turn after it posts a follow-up
-  comment. The plugin's own comment format is not used.
+  recorded as left, with each finding's score and whether it was verified. It and the fix commits
+  name each finding as the brief's *Findings* does. A review with no finding says so. Its bug
+  scan section names the check it stands on: CI's run, by its id, or a run here. Once posted it
+  is not edited; a later turn posts a follow-up. The plugin's comment format is not used.
 - **A statement about a sibling repository, a lane's or the session's:** the session opens the
   place itself before the statement goes into the comment; unopened, it is left out and told to
   Truls in the report.
@@ -57,11 +57,11 @@ rules [`docs/code-review-rules.md`](../code-review-rules.md).** The evidence is 
   change or an input that was run, unless the pull request cites Truls's comment allowing it.
 - **A pull request that closes a ticket while its own evidence shows the goal that ticket's body
   states as its own, not a parent's it names, unmet is a finding scored 80**, in either lane, even
-  with every acceptance criterion met, shown by a read of the pull request's body and the ticket.
-  Any one of three fixes settles it: `Refs #N` in place of `Closes #N`; a follow-up ticket naming
+  with every acceptance criterion met, shown by a read of its body and the ticket.
+  Any of three fixes settles it: `Refs #N` in place of `Closes #N`; a follow-up ticket naming
   the closed one, named in the pull request; or the pull request saying why the goal no longer
   holds.
 - **A pushed commit is not rewritten, with one exception**: a finding about the tip commit's
   body may be fixed by one amend and one force-push, on the session's own branch, its pull
-  request unmerged, before any fix commit makes it no longer the tip. The outcome names the
+  request unmerged, before any fix commit. The outcome names the
   commit by subject as amended. A body below the tip is recorded.

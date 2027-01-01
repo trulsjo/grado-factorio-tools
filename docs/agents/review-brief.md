@@ -164,7 +164,10 @@ GitHub: the session acts on the findings and posts the review.
 the file tool, and end your turn on at most three lines: how many findings, which one matters
 most, and the file's path. It has three sections.
 
-**Findings.** Each is numbered, and reported as:
+**Findings.** Each is named by the review that raised it, `B<n>` for the bug scan and `P<n>` for the
+prose lane, numbered from 1 within that review (#506). A lane that runs both reviews names each by
+the one that raised it, and a panel reviewer puts its own letter in front, from
+[the panel's table](review-panel.md), as `cB1`. Each is reported as:
 
 - **Place:** file and line, or the commit by subject, or the pull request body.
 - **Text:** the words or code in question, quoted.
@@ -213,7 +216,10 @@ skill's page; the [panel](review-panel.md) names the reviewers. Each case:
 
 - **After a fix to the reviewer's finding:**
   `panel.py turn --pr <n> --agent <agent> --from <the full SHA it last read>`, with
-  `--not-fixed "<n>: <why>"` and `--not-under-review "<decision, and where>"` where they apply.
+  `--not-fixed "<name>: <why>"` and `--not-under-review "<decision, and where>"` where they apply.
+  `<name>` has the reviewer's letter, as `cB2`: the item goes to each reviewer of the turn, and the
+  letter alone says whose it is. Not written as `codex:<name>`: `panel.py` takes digits alone
+  after an agent's name and a colon.
 - **A commit that fixes no finding:** an `--agent` for each panel reviewer of the change, and
   `--other "<sha>: <what it does>"`.
 - **The reverts on such a commit:** for a reviewer that ran the bug scan,
@@ -225,8 +231,8 @@ skill's page; the [panel](review-panel.md) names the reviewers. Each case:
 the brief names, in no Herdr space, so `panel.py turn` refuses it; and a fresh agent, where a
 lane cannot be continued, which is sent the brief's *Reads first* paragraph, its diff refilled as
 the turn's range in place of the change's, the *Read-only* paragraph, and the lines below. The
-lines are the template's sentences, word for word, with a blank of this page's where the template
-has a placeholder; the template is the panel's copy.
+lines were taken from the template's sentences, with a blank of this page's where the template has
+a placeholder, and call a finding by its name (#506); the template is the panel's copy.
 
 This is turn `<2 for the first turn after the review, and so on>` of the review of pull request
 `#<number>`, in `<the repository's path>`, whose answer is `<the answer file's full path>`. The
@@ -236,12 +242,11 @@ commits since are
 read `git diff <the last-read full SHA>..<the tip's full SHA>` and each commit's message. Not
 under review:
 `<each decision of Truls's that the commits record, with where he made it | "nothing">`. Not
-fixed, and why: `<each finding, by its number | "none">`. Read the diff as new diff: against the
-answer's findings, and by each rule a review here reads by.
-`<"Run no check and no revert." | "Run no check, and no revert but these:" and the brief's The
-reverts paragraph, filled for each commit that fixes no finding and changes a script's code>`
-Do not review the change again. Still read-only. Add a section **Turn `<the turn's number>`** at
-the end of the answer file: a line for each finding the commits answer, by its number, `fixed`,
-`not fixed: <what is left>` or `left unfixed, as said`, then each new finding, numbered on, in
-the answer's form. End your turn on at most three lines: how many are fixed, what is left, and
-the file's path.
+fixed, and why: `<each finding, by its name, as B2 | "none">`. Read the diff as new diff: against
+the answer's findings, and by each rule a review here reads by.
+`<"Run no check and no revert." | "Run no check, and no revert but these:" and the brief's The reverts paragraph, filled for each commit that fixes no finding and changes a script's code>`
+Do not review the change again. Still read-only. Add a section **Turn `<the turn's number>`** at the
+end of the answer file: a line for each finding the commits answer, by its name, `fixed`,
+`not fixed: <what is left>` or `left unfixed, as said`, then each new finding, named `B<n>` or
+`P<n>` and numbered on from that review's last, in the answer's form. End your turn on at most three
+lines: how many are fixed, what is left, and the file's path.
