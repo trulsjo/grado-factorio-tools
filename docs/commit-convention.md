@@ -71,6 +71,16 @@ step, is the ticket's.
 Wrap at 72 — with two exemptions the check makes on purpose, both listed under *What the check is
 blind to*.
 
+## One subject, one commit
+
+**Two commits in one range never have the same subject**, character for character: with `-Range`,
+the check refuses the later one and names both by short hash
+([#519](https://github.com/trulsjo/grado-factorio-tools/issues/519)). By that ticket's account, on
+trulsjo/realistic-fusion-refreshed#894 a commit made with `git commit -F .git/COMMIT_EDITMSG`, after
+`pre-commit` had refused the one before it, took the message of the commit before that, as git
+writes that file only after `pre-commit` has run. Two that share a subject on purpose each say what
+they alone do, or are squashed.
+
 ## Invisible characters
 
 **No format character**, a character of Unicode category Cf, as U+FEFF, U+200B to U+200F or
@@ -159,9 +169,13 @@ A gate that overstates its coverage is worse than no gate, so:
 - **A line whose longest single word exceeds the limit passes.** No wrapping makes it fit, and
   flagging it would only teach people to ignore the gate. A bare long URL is the real case.
 - **`fixup!`, `squash!`, `amend!`, `Merge …` and `Revert "…"` subjects skip every rule but
-  two**, because git writes or rewrites them rather than a person. A closing keyword before an
+  three**, because git writes or rewrites them rather than a person. A closing keyword before an
   issue reference is refused in such a message too: it closes the issue all the same. So is a
-  format character, which reaches `main` all the same.
+  format character, which reaches `main` all the same. And so, with `-Range`, is a subject that
+  repeats an earlier one's: two fixups of one commit are refused until they are squashed.
+- **A repeated subject outside one `-Range`.** A message file and a title are checked alone, so the
+  `commit-msg` hook lets a repeat through, and `-Range` does not compare its commits with those
+  before it. Nor is a subject that differs in case, punctuation or emoji taken for a repeat.
 - **An invisible character that is not Cf**, as a no-break space. The tag characters of a
   subdivision flag are allowed: just after U+1F3F4, one to six tag digits or small tag letters,
   then the cancel tag, U+E007F (Truls, 2026-12-07, PR #566's review, I). A tag character anywhere
