@@ -153,7 +153,7 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
   this repository, at its fetched `origin/main`, `<base>` being the pull request's base branch,
   as `refs/remotes/origin/<branch>`. The body holds the list it prints and what each hit means,
   which it does not say. Its header says what it cannot see. A pin in a body comes from that list,
-  or from `git ls-tree` at the cited commit, never from the state page (#520).
+  or `git ls-tree` at the cited commit, never from a page or from memory (#520).
 
   **A predicted break in a consumer is measured, not read** (#502): the greps find where a
   consumer names a script, not whether the change breaks it there. The consumer's form or gate that
