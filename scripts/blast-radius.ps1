@@ -27,8 +27,10 @@
     is not cloned there, or is on a commit without the submodule, is not read, and no line says so:
     the last line counts those read.
 
-    WHAT IT READS. In each, not in its submodules, `git fetch origin refs/heads/main`, then at the
-    commit that gives, documents included, not at what its checkout holds:
+    WHAT IT READS. In each, not in its submodules, `git fetch --porcelain origin refs/heads/main`,
+    then at the commit it prints for main, documents included, not at what its checkout holds, nor
+    at FETCH_HEAD, which another fetch in that checkout may have replaced (#697). The option needs
+    git 2.41 (its release notes); an older git, not run, would fail the fetch:
     - each line holding vendor/grado-factorio-tools/scripts/<script>;
     - each line that ends in vendor/grado-factorio-tools/scripts, with at most a slash, a quote and
       a closing parenthesis after it, as a path held to name a script apart from it does.
@@ -46,7 +48,8 @@
     a -Base git cannot compare; a -Siblings that is no folder, or holds no consumer. Nothing is read
     then. A folder whose .gitmodules git cannot read, or a consumer that git does not take for a
     checkout, as one with a broken .git, or whose fetch fails, as one whose origin has no branch
-    main, or whose pin or lines git cannot read, is named, and the others are still read and listed.
+    main, or whose fetch prints no commit for main, or whose pin or lines git cannot read, is named,
+    and the others are still read and listed.
 
     WHAT IT CANNOT SEE. A script run through the second kind of line, which names none: each such
     line is read by hand for the scripts it reaches. A script named by a variable after the path, as
@@ -180,10 +183,11 @@ function Get-ConsumerItem {
     if ("$($top.Out)") { throw 'git takes it for a folder of the repository around it' }
     $paths = Read-Submodule $Folder
     if ($paths.Code) { throw "its .gitmodules could not be read: $($paths.Err)" }
-    $fetch = Read-Git $Folder @('fetch', '--quiet', '--no-recurse-submodules', 'origin', 'refs/heads/main')
+    $fetch = Read-Git $Folder @('fetch', '--porcelain', '--no-recurse-submodules', 'origin', 'refs/heads/main')
     if ($fetch.Code) { throw "its fetch failed: $($fetch.Err)" }
-    # The fetch's own answer: origin/main may be one an earlier fetch left.
-    $commit = (Read-Git $Folder @('rev-parse', 'FETCH_HEAD')).Out[0]
+    # The fetch's own answer: origin/main may be one an earlier fetch left, and another fetch in
+    # the same checkout may replace the file FETCH_HEAD.
+    $commit = if (($fetch.Out -join "`n") -cmatch '(?m)^. [0-9a-f]+ ([0-9a-f]+) FETCH_HEAD$') { $Matches[1] } else { throw 'its fetch printed no commit for refs/heads/main' }
     $repository = (Read-Git $Folder @('remote', 'get-url', 'origin')).Out[0] -replace '[\\/]+$' -replace '\.git$' -replace '^.*[\\/:]'
     # In the fetched commit's tree: the clone's checkout and its submodule's folder may hold
     # another. The whole tree, as ls-tree fails on a path under GIT_ICASE_PATHSPECS. Here and in
@@ -450,6 +454,46 @@ function Invoke-SelfTest {
         $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $noMain
         & $check 'a consumer whose origin has a tag main and no branch main is not read at the tag' (
             $r.Code -eq 1 -and $r.Lines[0] -match 'trunk was not read, as its fetch failed: .*refs/heads/main') ($r.Lines -join "`n")
+
+        # Another fetch in the clone, of a branch whose lines differ, once the script's own is done.
+        $clash = Join-Path $temp 'clash'
+        New-Item -ItemType Directory -Path $clash -Force | Out-Null
+        $origin = & $consumer $clash 'clash' 'clash' @{ '.gitmodules' = $modules; 'use.md' = "vendor/grado-factorio-tools/scripts/a.ps1`n" }
+        $mainsOwn = "$(git -C $origin rev-parse HEAD)"
+        git -C $origin switch --quiet -c other
+        & $write (Join-Path $origin 'use.md') "moved`nvendor/grado-factorio-tools/scripts/a.ps1`n"
+        $others = & $commit $origin 'other'
+        $r = & {
+            $real = @(Get-Command git -CommandType Application)[0].Source
+            function git {
+                & $real @args
+                if ($args -contains 'fetch') { $code = $LASTEXITCODE; & $real -C $args[1] fetch --quiet origin refs/heads/other; $global:LASTEXITCODE = $code }
+            }
+            Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $clash
+        }
+        $left = "$(git -C (Join-Path $clash 'clash') rev-parse FETCH_HEAD)"
+        & $check 'a fetch of another branch in the clone, right after the script''s own, changes nothing: the commit and the lines are main''s' (
+            $left -ceq $others -and $r.Code -eq 0 -and $r.Lines[0].StartsWith("- clash at ``$($mainsOwn.Substring(0, 12))`` ") -and
+            $r.Lines[1] -ceq '  `use.md:1` names `a.ps1`.') "FETCH_HEAD $left, other $others, main $mainsOwn`n$($r.Lines -join "`n")"
+
+        # A fetch that ends well and prints no line for the ref asked for, though one for
+        # origin/main, which moved.
+        $silent = Join-Path $temp 'silent'
+        New-Item -ItemType Directory -Path $silent -Force | Out-Null
+        $origin = & $consumer $silent 'silent' 'silent' @{ '.gitmodules' = $modules }
+        $null = & $consumer $silent 'spoken' 'spoken' @{ '.gitmodules' = $modules; 'use.md' = "vendor/grado-factorio-tools/scripts/a.ps1`n" }
+        & $write (Join-Path $origin 'later.md') "later`n"
+        $moved = & $commit $origin 'later'
+        $r = & {
+            $real = @(Get-Command git -CommandType Application)[0].Source
+            function git { if ($args -contains 'fetch' -and $args[1] -like '*silent') { & $real @args --no-write-fetch-head } else { & $real @args } }
+            Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $silent
+        }
+        $text = $r.Lines -join "`n"
+        & $check 'a fetch that exits 0 and prints no commit for main is a consumer not read: exit 1, naming it, and the others are listed' (
+            "$(git -C (Join-Path $silent 'silent') rev-parse origin/main)" -ceq $moved -and $r.Code -eq 1 -and
+            $text -match '(?m)silent was not read, as its fetch printed no commit for refs/heads/main$' -and
+            $text -match '(?m)^  `use\.md:1` names `a\.ps1`\.$' -and $r.Lines[-1] -match '^FAILED - blast-radius: 1 of 2 consumer') $text
 
         # A file git cannot read: git grep exits 1, as for no hit, and says so on stderr alone.
         $torn = Join-Path $temp 'torn'
