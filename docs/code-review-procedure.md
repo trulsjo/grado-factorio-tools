@@ -88,14 +88,15 @@ script's header).
    "still" in it does, has each case run on both. A case that cannot be run stands there as "not
    run", with the reason, and the sentence claims no more than was read from the code. A fix made in
    the pull request's body, which has no commit, gives the same there, beside the sentence or under
-   its evidence. On trulsjo/grado-factorio-tools's PR #518 a fix said which spellings of a variable
-   a check had misread, with nothing run; it was wrong, and cost a further fix and another turn of
-   the review. The fix's parent, `626df50`, already held the change, and the code the sentence spoke
-   of was `main`'s, at `4f3f419` (trulsjo/grado-factorio-tools#521). These two lists, the set's
-   members and the cases with what each run showed, are the exceptions to the commit convention's
-   "not a walk through what the diff already shows", and that page's *Body* says so
-   ([`commit-convention.md`](commit-convention.md), trulsjo/grado-factorio-tools#533 and
-   trulsjo/grado-factorio-tools#521).
+   its evidence. **A commit added after the review that fixes no finding gives the same list**,
+   where its diff or its message says what the code did earlier ([Truls, 2027-01-01](https://github.com/trulsjo/grado-factorio-tools/pull/695#issuecomment-8280027875)). On
+   trulsjo/grado-factorio-tools's PR #518 a fix said which spellings of a variable a check had
+   misread, with nothing run; it was wrong, and cost a further fix and another turn of the review.
+   The fix's parent, `626df50`, already held the change, and the code the sentence spoke of was
+   `main`'s, at `4f3f419` (trulsjo/grado-factorio-tools#521). These two lists, the set's members and
+   the cases with what each run showed, are the exceptions to the commit convention's "not a walk
+   through what the diff already shows", and that page's *Body* says so ([`commit-convention.md`](commit-convention.md),
+   trulsjo/grado-factorio-tools#533 and trulsjo/grado-factorio-tools#521).
 9. **Every finding and its outcome is recorded once on the pull request** (row 29). Where a
    second pass runs, a finding it raised that the first pass missed has its class named: as a
    ticket for a check, as a line in a review page, or as "one-off, no rule" (row 30).
