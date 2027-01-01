@@ -267,12 +267,13 @@ under review:
 in the pull request's body: `<each finding's name and the passage to read | "none">`. Edited there,
 fixing no finding: `<each passage to read | "none">`. Not
 fixed, and why: `<each finding's name and the reason, as "B2: it waits on Truls" | "none">`. Read
-the diff as new diff: against the answer's findings, and by each rule a review here reads by.
+the diff, and each passage of the body named here, as new: against the answer's findings, and by
+each rule a review here reads by.
 `<"Run no check and no revert." | "Run no check, and no revert but these:" and the brief's The reverts paragraph, filled for each commit that fixes no finding and changes a script's code>`
 Do not review the change again. Still read-only. Add a section **Turn `<the turn's number>`** at the
-end of the answer file: a line for each finding the commits answer, by its name, `fixed`,
-`not fixed: <what is left>` or `left unfixed, as said`, and one for each passage edited, `right` or
-the finding it gives, then each new finding, named as the answer's
-are, `B<n>` or `P<n>` with the letter in front where they have one, and numbered on from that
-review's last, in the answer's form. End your turn on at most three lines: how many are fixed, what
-is left, and the file's path.
+end of the answer file: a line for each finding the commits or the body's fixes answer, by its name,
+`fixed`, `not fixed: <what is left>` or `left unfixed, as said`, and one for each passage edited,
+`right` or the finding it gives, then each new finding, named as the answer's are, `B<n>` or `P<n>`
+with the letter in front where they have one, and numbered on from that review's last, in the
+answer's form. End your turn on at most three lines: how many are fixed, what is left, and the
+file's path.
