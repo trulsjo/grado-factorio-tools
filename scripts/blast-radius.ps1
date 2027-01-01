@@ -476,6 +476,19 @@ function Invoke-SelfTest {
         & $check 'a plain folder or a file at the submodule''s path is no pin: exit 0' (
             $r.Code -eq 0 -and $r.Lines[0] -cmatch '^- file at .*, with no pin:$' -and $r.Lines[2] -cmatch '^- folder at .*, with no pin:$') ($r.Lines -join "`n")
 
+        # Submodules at paths like the tools', and none at it. Committed with no add -A, which would
+        # stage each as gone: no folder is there, and two would be one on a disk that folds case.
+        $near = Join-Path $temp 'near'
+        New-Item -ItemType Directory -Path $near -Force | Out-Null
+        $origin = & $consumer $near 'near' 'near' @{ '.gitmodules' = $modules }
+        $alike = 'Vendor/Grado-Factorio-Tools', "$SUBMODULE-old", "x/$SUBMODULE"
+        foreach ($path in $alike) { git -C $origin update-index --add --cacheinfo "160000,$mainAt,$path" }
+        git -C $origin commit --quiet -m 'near'
+        $held = @(git -C $origin ls-tree -r --name-only HEAD) -join ' '
+        $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $near
+        & $check 'a submodule at a longer path, a deeper one or one in another case is no pin' (
+            $held -ceq ".gitmodules $($alike -join ' ')" -and $r.Code -eq 0 -and $r.Lines[0] -cmatch '^- near at .*, with no pin:$') "$held`n$($r.Lines -join "`n")"
+
         # git stood in by a function, in a scope of its own: a grep that ends badly, silently.
         $passed = & {
             foreach ($code in -1073741819, 2, 128) {
