@@ -939,10 +939,11 @@ exempt; in a hook or a workflow, each line that begins with `#`. It reads the fi
 git pathspecs from the repository root, `scripts/*.ps1` unless said, as staged: the staged ones,
 or with `-All` every tracked one. A refusal names the `markdown-rewrap.ps1 -Comment` command that
 rewraps each refused file. It also names each help line the next line's first word would fit on,
-with the `-Comment -Fill` command, and does not fail on one (#442): with `-All` by their line
-numbers, and without it by their count, one line a file (#457). The `pre-commit` hook runs it
-on the staged scripts, hooks and workflows, and CI on every tracked one (#640), by a run for each
-kind. For all three in one run, pass them:
+with the `-Comment -Fill` command, and does not fail on one (#442): with `-All` every one, by line
+number, and without it those on a line the staged diff adds or changes, by their count, one line a
+file (#457), with the numbers in the command, as `-Line`, so that it fills only the paragraphs that
+hold them (#505). The `pre-commit` hook runs it on the staged scripts, hooks and workflows, and CI
+on every tracked one (#640), by a run for each kind. For all three in one run, pass them:
 
     pwsh -File scripts/comment-line-check.ps1 -All -Path 'scripts/*.ps1,.githooks/*,.github/workflows/*.yml,.github/workflows/*.yaml'
 
