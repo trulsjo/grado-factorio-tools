@@ -28,7 +28,8 @@ rule on a guard deleted as dead was ruled by Truls's filing of
 recipe that calls git* was ruled by Truls at the triage of
 [#630](https://github.com/trulsjo/grado-factorio-tools/issues/630) on 2026-12-22, and the check of a
 sentence about earlier behaviour, under *Prose*, at the triage of
-[#521](https://github.com/trulsjo/grado-factorio-tools/issues/521) on 2026-12-28, with what a turn after the review does for it on 2027-01-01, recorded in
+[#521](https://github.com/trulsjo/grado-factorio-tools/issues/521) on 2026-12-28,
+with what a turn after the review does for it on 2027-01-01, recorded in
 [a comment on PR #695](https://github.com/trulsjo/grado-factorio-tools/pull/695#issuecomment-8280027875).
 
 ## The threshold sorts the comment, not the report
@@ -71,7 +72,9 @@ keeps its own prose checks beside its link to this page; these are shared.
   case with neither a result nor a "not run" and its reason, and each result the sentence does not
   agree with. The body of trulsjo/grado-factorio-tools's PR #587 said "A command the hook refused
   before is still refused"; a reviewer ran both versions and found a command that `main` refused and
-  the branch let through ([its comment](https://github.com/trulsjo/grado-factorio-tools/pull/587#issuecomment-7648616795), finding A).
+  the branch let through
+  ([its comment](https://github.com/trulsjo/grado-factorio-tools/pull/587#issuecomment-7648616795),
+  finding A).
 - **When the change edits a shared page, read every stub page that links it against it.** The
   stubs are the hits of `git grep -l <the page's file name>`, run in this repository on the
   change and in each sibling at a commit of its `main` cited with its date, whose stubs link

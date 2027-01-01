@@ -36,8 +36,7 @@ tickets the change closes, each with
   before, as the shared rules' *Prose* asks, in a clone outside the repository, made as *The
   reverts* below says, and never in the session's checkout (Truls, 2027-01-01, in
   [a comment on PR #695](https://github.com/trulsjo/grado-factorio-tools/pull/695#issuecomment-8281800158)).
-  The rulings the change writes in,
-  for the prose page's check of a rule no ruling carries:
+  The rulings the change writes in, for the prose page's check of a rule no ruling carries:
   `<each ruling's link, from the tickets and the body | "none">`.
 
 **The check.** `<CI's run <id> passed on this commit: name it and do not run the check again |

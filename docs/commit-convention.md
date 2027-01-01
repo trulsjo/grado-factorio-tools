@@ -62,15 +62,15 @@ A pull request title is a subject line, with one difference: **the scope is requ
 Say what changed and why, and cite the ticket where there is one. *What changed* is the change in
 a sentence, not a walk through what the diff already shows; the *why* is what the diff cannot
 show. Two lists are not such a walk. Step 8 of
-[`code-review-procedure.md`](code-review-procedure.md) asks a commit of any type that fixes a review finding for each of them
-where it applies, and a commit made after a review that fixes none for the second. One that rewrites
-a sentence about a set lists the set's members in its body, each with what the sentence now says of
-it (grado-factorio-tools#533). One whose sentence says what the code did earlier lists each case
-that sentence covers, with the commit of the code from before the change it speaks of and what a run
-there showed, or "not run" and why, and, where the sentence compares two versions, the same for
-the other (grado-factorio-tools#521). A body may cite an earlier pull
-request or the session as its reason, in a sentence, read from the source or marked as an account.
-The account of what happened, step by step, is the ticket's.
+[`code-review-procedure.md`](code-review-procedure.md) asks a commit of any type that fixes a
+review finding for each of them where it applies, and a commit made after a review that fixes none
+for the second. One that rewrites a sentence about a set lists the set's members in its body, each
+with what the sentence now says of it (grado-factorio-tools#533). One whose sentence says what the
+code did earlier lists each case that sentence covers, with the commit of the code from before the
+change it speaks of and what a run there showed, or "not run" and why, and, where the sentence
+compares two versions, the same for the other (grado-factorio-tools#521). A body may cite an earlier
+pull request or the session as its reason, in a sentence, read from the source or marked as an
+account. The account of what happened, step by step, is the ticket's.
 
 Wrap at 72 — with two exemptions the check makes on purpose, both listed under *What the check is
 blind to*.
