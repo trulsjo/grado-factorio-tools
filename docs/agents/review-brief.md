@@ -243,11 +243,12 @@ commits since are
 read `git diff <the last-read full SHA>..<the tip's full SHA>` and each commit's message. Not
 under review:
 `<each decision of Truls's that the commits record, with where he made it | "nothing">`. Not
-fixed, and why: `<each finding, by its name, as B2 | "none">`. Read the diff as new diff: against
-the answer's findings, and by each rule a review here reads by.
+fixed, and why: `<each finding's name and the reason, as "B2: it waits on Truls" | "none">`. Read
+the diff as new diff: against the answer's findings, and by each rule a review here reads by.
 `<"Run no check and no revert." | "Run no check, and no revert but these:" and the brief's The reverts paragraph, filled for each commit that fixes no finding and changes a script's code>`
 Do not review the change again. Still read-only. Add a section **Turn `<the turn's number>`** at the
 end of the answer file: a line for each finding the commits answer, by its name, `fixed`,
-`not fixed: <what is left>` or `left unfixed, as said`, then each new finding, named `B<n>` or
-`P<n>` and numbered on from that review's last, in the answer's form. End your turn on at most three
-lines: how many are fixed, what is left, and the file's path.
+`not fixed: <what is left>` or `left unfixed, as said`, then each new finding, named as the answer's
+are, `B<n>` or `P<n>` with the letter in front where they have one, and numbered on from that
+review's last, in the answer's form. End your turn on at most three lines: how many are fixed, what
+is left, and the file's path.
