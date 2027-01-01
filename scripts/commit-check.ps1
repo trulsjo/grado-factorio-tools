@@ -809,6 +809,9 @@ if ($SelfTest) {
             try { "$(git -C $repo -c user.name=t -c user.email=t@t commit-tree $tree @of -m '📝 docs(repo): say it once')" } finally { Remove-Item Env:GIT_COMMITTER_DATE } }
         $parent = & $dated '2030-01-01T00:00:00Z' @(); $child = & $dated '2020-01-01T00:00:00Z' @('-p', $parent)
         $skewed = & $run @('-Range', "$parent $child")
+        # Two commits neither of which is the other's parent, so the dates alone say which is later.
+        $older = & $dated '2021-01-01T00:00:00Z' @(); $newer = & $dated '2022-01-01T00:00:00Z' @()
+        $apart = foreach ($o in '', '--reverse ') { $r = & $run @('-Range', "$o$newer $older"); if ($r.Code -ne 1 -or $r.Out -notmatch "(?m)^$($newer.Substring(0, 7)) .*\r?\n  - .*in the range, $($older.Substring(0, 7)):") { "$o<newer> <older> exited $($r.Code): $($r.Out.Trim())" } }
         $alone = & $run @($file)
         # Each of these changes what rev-list prints, and none of the ranges after them does.
         $bounded = & $run @('-Range', '--boundary HEAD~1..HEAD')
@@ -841,6 +844,8 @@ if ($SelfTest) {
             "-Range with --reverse exited $($reversed.Code) (want 1, the later, $($hashes[3]), refused and naming $($hashes[0])): $($reversed.Out.Trim())"
         } elseif ($skewed.Code -ne 1 -or $skewed.Out -notmatch "(?m)^$($child.Substring(0, 7)) .*\r?\n  - .*in the range, $($parent.Substring(0, 7)):") {
             "-Range over a parent dated after its child exited $($skewed.Code) (want 1, the child, $($child.Substring(0, 7)), refused): $($skewed.Out.Trim())"
+        } elseif ($apart) {
+            "-Range over two commits with one subject and no parent between them did not refuse the newer, $($newer.Substring(0, 7)): $($apart -join '; ')"
         } elseif ($accents.Code -ne 0 -or $accents.Out -notmatch '2 commit\(s\) in HEAD~2\.\.HEAD, 0 rejected') {
             "-Range with i18n.logOutputEncoding at ISO-8859-1, over two subjects an accent apart, exited $($accents.Code) (want 0): $($accents.Out.Trim())"
         } elseif ($broken.Code -ne 1 -or $broken.Out -notmatch "subject of $("$(git -C $repo rev-parse HEAD)".Substring(0, 7)) ") {
