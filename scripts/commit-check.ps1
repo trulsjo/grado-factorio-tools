@@ -826,7 +826,10 @@ if ($SelfTest) {
         $reverts = & $pair 'Revert "📝 docs(repo): say another thing"'
         # Just outside the exemption: a person's words, which git did not write.
         $unquoted = & $pair 'Revert the other thing'
+        # Each subject git squashes away, twice, in one range: the later of each pair is refused.
+        foreach ($m in 'squash', 'amend') { foreach ($i in 1, 2) { git -C $repo -c user.name=t -c user.email=t@t commit --quiet --allow-empty -m "$m! 📝 docs(repo): say another thing" } }
         $fixups = & $pair 'fixup! 📝 docs(repo): say another thing'
+        $squashed = & $run @('-Range', 'HEAD~6..HEAD')
         $named = "(?m)^$($hashes[3]) 📝 docs\(repo\): say the same thing twice\r?\n  - the subject is the same as an earlier commit's in the range, $($hashes[0]):"
         $wrong = if ($same.Code -ne 1 -or $same.Out -notmatch $named -or $same.Out -notmatch '4 commit\(s\) in HEAD, 1 rejected') {
             "-Range over two commits with one subject exited $($same.Code) (want 1, the later, $($hashes[3]), refused alone and naming $($hashes[0])): $($same.Out.Trim())"
@@ -850,13 +853,15 @@ if ($SelfTest) {
             "-Range over two of git's reverts with one subject exited $($reverts.Code) (want 0): $($reverts.Out.Trim())"
         } elseif ($unquoted.Code -ne 1 -or $unquoted.Out -notmatch 'the same as an earlier commit') {
             "-Range over two subjects 'Revert the other thing' exited $($unquoted.Code) (want 1, the later refused as a repeat): $($unquoted.Out.Trim())"
+        } elseif ($squashed.Code -ne 1 -or $squashed.Out -notmatch '6 commit\(s\) in HEAD~6\.\.HEAD, 3 rejected') {
+            "-Range over two each of squash!, amend! and fixup! exited $($squashed.Code) (want 1, the later of each refused): $($squashed.Out.Trim())"
         } elseif ($fixups.Code -ne 1 -or $fixups.Out -notmatch '2 commit\(s\) in HEAD~2\.\.HEAD, 1 rejected') {
             "-Range over two fixups with one subject exited $($fixups.Code) (want 1, the later refused): $($fixups.Out.Trim())"
         }
     }
     catch { $wrong = "the repeated-subject fixture threw: $($_.Exception.Message)" }
     finally { Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction SilentlyContinue }
-    Write-Host "self-test: -Range refuses a commit whose subject repeats an earlier one's, naming both, a fixup's too, and passes distinct subjects and a repeated merge or revert; a message file is judged alone; an option that changes what git prints is refused -- $($wrong ? 'FAILED' : 'ok')"
+    Write-Host "self-test: -Range refuses a commit whose subject repeats an earlier one's, naming both, a fixup!, squash! or amend! one too, and passes distinct subjects and a repeated merge or revert; a message file is judged alone; an option that changes what git prints is refused -- $($wrong ? 'FAILED' : 'ok')"
     if ($wrong) { $failures.Add($wrong) }
 
     # A MESSAGE FILE SAVED WITH A BYTE-ORDER MARK fails, naming its mark at line 1, column 1: git
