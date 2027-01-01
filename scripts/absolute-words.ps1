@@ -81,13 +81,19 @@ function Get-CommentNumbers([string[]] $Lines) {
 if ($SelfTest) {
     $listed = { param([string] $text) @(Find-Words $text) -join '|' }
     $temp = Join-Path ([IO.Path]::GetTempPath()) "absolute-words-selftest-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
-    New-Item -ItemType Directory -Path $temp -Force | Out-Null
+    $repo = Join-Path $temp 'repo'
+    New-Item -ItemType Directory -Path $repo -Force | Out-Null
+    # An empty global git config, for each git call here and in a process started from here, so that
+    # no hook or setting of the user's global config reaches a fixture (#698).
+    $callerGlobal = $env:GIT_CONFIG_GLOBAL
+    $env:GIT_CONFIG_GLOBAL = Join-Path $temp 'global.gitconfig'
     try {
+        New-Item -ItemType File -Path $env:GIT_CONFIG_GLOBAL | Out-Null
         # One repository and two runs for the cases over a range. The second commit adds a line
         # of each kind, and a line of code and a Co-Authored-By line that hold a word.
-        $git = { git -C $temp -c user.name=selftest -c user.email=selftest@example.invalid -c core.autocrlf=false -c commit.gpgsign=false @args | Out-Null; if ($LASTEXITCODE -ne 0) { throw "git $args failed; the self-test needs git." } }
-        $write = { param([string] $name, [string[]] $lines) $p = Join-Path $temp $name; New-Item -ItemType Directory -Path (Split-Path $p) -Force | Out-Null; Set-Content -LiteralPath $p -Value $lines }
-        $run = { param([string] $range) Push-Location $temp; try { $text = (& pwsh -NoProfile -File $PSCommandPath -Range $range 2>&1 | Out-String) } finally { Pop-Location }; @{ Code = $LASTEXITCODE; Text = $text -replace "`r" } }
+        $git = { git -C $repo -c user.name=selftest -c user.email=selftest@example.invalid -c core.autocrlf=false -c commit.gpgsign=false @args | Out-Null; if ($LASTEXITCODE -ne 0) { throw "git $args failed; the self-test needs git." } }
+        $write = { param([string] $name, [string[]] $lines) $p = Join-Path $repo $name; New-Item -ItemType Directory -Path (Split-Path $p) -Force | Out-Null; Set-Content -LiteralPath $p -Value $lines }
+        $run = { param([string] $range) Push-Location $repo; try { $text = (& pwsh -NoProfile -File $PSCommandPath -Range $range 2>&1 | Out-String) } finally { Pop-Location }; @{ Code = $LASTEXITCODE; Text = $text -replace "`r" } }
         & $git init --quiet
         & $write 'a.md' @('It always stood here.')
         & $git add -A
@@ -99,11 +105,14 @@ if ($SelfTest) {
         & $write '.githooks/pre-commit' @('#!/bin/sh', '# never skipped', 'echo "all of it"')
         & $write 'message.txt' @('add the files', '', 'Nothing else moves.', '', 'Co-Authored-By: All Of Us <all@example.invalid>')
         & $git add -A -- a.md 'my notes.md' scripts .github .githooks
-        & $git commit --quiet -F (Join-Path $temp 'message.txt')
+        & $git commit --quiet -F (Join-Path $repo 'message.txt')
         $out = & $run 'HEAD~1...HEAD'
         $bad = & $run 'no-such-branch...HEAD'
     }
-    finally { Remove-Item -LiteralPath $temp -Recurse -Force }
+    finally {
+        $env:GIT_CONFIG_GLOBAL = $callerGlobal
+        Remove-Item -LiteralPath $temp -Recurse -Force
+    }
     Write-Host ($out.Text.TrimEnd() -replace '(?m)^', '    ')
 
     # A case passes on one output, $true (#419). Any other output fails it, saying

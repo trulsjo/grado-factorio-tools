@@ -296,7 +296,7 @@ if ($SelfTest) {
     # that hands them on are run too (PR #593's review, finding A). Started from a list, not by
     # &: pwsh on Linux expands a [ in an argument it hands a program, as a shell would not.
     # Lines is what the script printed, and Err what reached stderr, a git warning from the
-    # user's own settings among it, kept apart so it is never the last line (finding P).
+    # machine's settings among it, kept apart so it is never the last line (finding P).
     $cli = {
         $start = [Diagnostics.ProcessStartInfo]::new([Environment]::ProcessPath)
         foreach ($a in @('-NoProfile', '-File', $PSCommandPath) + $args) { $start.ArgumentList.Add($a) }
@@ -315,7 +315,12 @@ if ($SelfTest) {
         try { & $cli @args }
         finally { if ($null -eq $had) { Remove-Item Env:GIT_TRACE } else { $env:GIT_TRACE = $had } } }
     $rewrap = [IO.Path]::GetRelativePath($repo, (Join-Path $PSScriptRoot 'markdown-rewrap.ps1')) -replace '\\', '/'
+    # An empty global git config, for each git call here and in a process started from here, so that
+    # no hook or setting of the user's global config reaches a fixture (#698).
+    $callerGlobal = $env:GIT_CONFIG_GLOBAL
+    $env:GIT_CONFIG_GLOBAL = Join-Path $temp 'global.gitconfig'
     try {
+        New-Item -ItemType File -Path $env:GIT_CONFIG_GLOBAL | Out-Null
         & $git init --quiet
         # A case passes on one output, $true (#419). Any other output fails it, saying
         # why: [bool] of two values or more is true whatever they are, so a case that
@@ -791,7 +796,10 @@ if ($SelfTest) {
             if (-not $ok) { $failures++ }
         }
     }
-    finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
+    finally {
+        $env:GIT_CONFIG_GLOBAL = $callerGlobal
+        Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+    }
     Write-Host ''
     if ($failures) { Write-Host "FAILED - self-test: $failures of $($cases.Count) case(s) did not hold."; exit 1 }
     Write-Host "OK - self-test passed: all $($cases.Count) cases."

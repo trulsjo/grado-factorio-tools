@@ -176,7 +176,7 @@ function Find-Avoided {
     }
 }
 
-if ($SelfTest) {
+function Invoke-SelfTest {
     $glossary = "**Measured**:", "Run and written down.", "_Avoid_: confirmed, verified (neither says", "which grade), `"measured`" for anything undated", "", "**Portal entry**:", "A page.", "_Avoid_: portal page, above/below without saying of what"
     $avoided = @(Get-Avoided -Glossary $glossary)
     $find = { param([string] $text) $lines = $text -split "`n"; @(Find-Avoided -Lines $lines -Numbers (1..$lines.Count) -Avoided $avoided | ForEach-Object { "$($_.Line): $($_.Word) ($($_.Term))" }) }
@@ -325,6 +325,22 @@ if ($SelfTest) {
     if ($failures) { Write-Host "FAILED - self-test: $failures of $($cases.Count) case(s) did not hold."; exit 1 }
     Write-Host "OK - self-test passed: all $($cases.Count) cases."
     exit 0
+}
+
+if ($SelfTest) {
+    # An empty global git config, for each git call here and in a process started from here, so that
+    # no hook or setting of the user's global config reaches a fixture (#698).
+    $callerGlobal = $env:GIT_CONFIG_GLOBAL
+    $configFolder = Join-Path ([IO.Path]::GetTempPath()) "glossary-check-selftest-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    $env:GIT_CONFIG_GLOBAL = Join-Path $configFolder 'global.gitconfig'
+    try {
+        New-Item -ItemType File -Path $env:GIT_CONFIG_GLOBAL -Force | Out-Null
+        Invoke-SelfTest
+    }
+    finally {
+        $env:GIT_CONFIG_GLOBAL = $callerGlobal
+        Remove-Item -LiteralPath $configFolder -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
 
 if ($Range -and $Range -notmatch '\.\.+[^.]') { throw '-Range needs both ends, as origin/main...HEAD: the files are read at its end.' }

@@ -441,7 +441,13 @@ if ($SelfTest) {
     }
     $write = { param($path, [string[]] $text) New-Item -ItemType Directory -Path (Split-Path $path) -Force | Out-Null; Set-Content -LiteralPath $path -Value $text }
     $commit = { param($repo, [string[]] $msg) git -C $repo add -A; git -C $repo commit --quiet @($msg | ForEach-Object { '-m', $_ }); git -C $repo rev-parse HEAD }
+    # An empty global git config, for each git call here and in a process started from here, so that
+    # no hook or setting of the user's global config reaches a fixture (#698). One case names a
+    # config of its own.
+    $callerGlobal = $env:GIT_CONFIG_GLOBAL
+    $env:GIT_CONFIG_GLOBAL = Join-Path $temp 'global.gitconfig'
     try {
+        New-Item -ItemType File -Path $env:GIT_CONFIG_GLOBAL -Force | Out-Null
         foreach ($r in $toolsRepo, $sib) {
             New-Item -ItemType Directory -Path $r -Force | Out-Null
             git -C $r init --quiet -b main; if ($LASTEXITCODE) { throw 'git init failed; the self-test needs git.' }
@@ -793,7 +799,10 @@ if ($SelfTest) {
         & $check 'run from a sibling with an empty -Ref: exit 1, naming it, and -Out not written' (
             $LASTEXITCODE -eq 1 -and $said -match 'FAILED - pin-measure: -Ref is empty' -and -not (Test-Path -LiteralPath $out5)) "$LASTEXITCODE $said"
     }
-    finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
+    finally {
+        $env:GIT_CONFIG_GLOBAL = $callerGlobal
+        Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+    }
     Write-Host ''
     if ($failures) { Write-Host "FAILED - self-test: $failures of $n case(s) did not hold."; exit 1 }
     Write-Host "OK - self-test passed: all $n cases."

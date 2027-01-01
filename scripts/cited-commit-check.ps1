@@ -142,6 +142,10 @@ function Invoke-SelfTest {
     # Not ASCII, so the run through pwsh holds the root read in UTF-8.
     $repo = Join-Path $temp 'repø'
     New-Item -ItemType Directory -Path (Join-Path $repo 'docs'), (Join-Path $temp 'shallow') -Force | Out-Null
+    # An empty global git config, for each git call here and in a process started from here, so that
+    # no hook or setting of the user's global config reaches a fixture (#698).
+    $env:GIT_CONFIG_GLOBAL = Join-Path $temp 'global.gitconfig'
+    New-Item -ItemType File -Path $env:GIT_CONFIG_GLOBAL | Out-Null
     $git = { git -C $repo -c user.name=selftest -c user.email=selftest@example.invalid -c core.autocrlf=false -c commit.gpgsign=false @args
         if ($LASTEXITCODE) { throw "git $args failed; the self-test needs git." } }
     $file = { param($name, [string[]] $text) Set-Content -LiteralPath (Join-Path $repo $name) -Value $text }
@@ -277,7 +281,10 @@ function Invoke-SelfTest {
 
 $cleared = Clear-GitEnvironment
 try {
-    if ($SelfTest) { Invoke-SelfTest }
+    if ($SelfTest) {
+        $callerGlobal = $env:GIT_CONFIG_GLOBAL
+        try { Invoke-SelfTest } finally { $env:GIT_CONFIG_GLOBAL = $callerGlobal }
+    }
     $end = Invoke-CitedCommitCheck -Path $Path -Exempt $Exempt -Main $Main
     $end.Lines | ForEach-Object { Write-Host $_ }
     exit $end.Code

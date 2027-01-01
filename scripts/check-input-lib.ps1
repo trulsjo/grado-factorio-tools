@@ -113,7 +113,12 @@ if ($MyInvocation.InvocationName -ne '.' -and $args -contains '-SelfTest') {
         $was = [Console]::OutputEncoding; [Console]::OutputEncoding = [Text.Encoding]::Latin1
         try { & $call } finally { [Console]::OutputEncoding = $was } }
     $get = { param([hashtable] $more = @{}) Get-CheckInput -Name 'demo' -Root $repo @more }
+    # An empty global git config, for each git call here and in a process started from here, so that
+    # no hook or setting of the user's global config reaches a fixture (#698).
+    $callerGlobal = $env:GIT_CONFIG_GLOBAL
+    $env:GIT_CONFIG_GLOBAL = Join-Path $temp 'global.gitconfig'
     try {
+        New-Item -ItemType File -Path $env:GIT_CONFIG_GLOBAL | Out-Null
         & $git init --quiet
         New-Item -ItemType Directory -Path (Join-Path $repo 'docs/deep') -Force | Out-Null
         & $file 'docs/a.md'; & $file 'docs/b.md'; & $file 'docs/c.ps1'; & $file 'top.md'; & $file 'docs/deep/d.md'
@@ -219,7 +224,10 @@ if ($MyInvocation.InvocationName -ne '.' -and $args -contains '-SelfTest') {
         }
         finally { $env:GIT_CEILING_DIRECTORIES = $was }
     }
-    finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
+    finally {
+        $env:GIT_CONFIG_GLOBAL = $callerGlobal
+        Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+    }
     Write-Host ''
     if ($failures) { Write-Host "FAILED - self-test: $failures of $($cases.Count) case(s) did not hold."; exit 1 }
     Write-Host "OK - self-test passed: all $($cases.Count) cases."
