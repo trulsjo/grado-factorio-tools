@@ -554,7 +554,8 @@ function Invoke-SelfTest {
         $fetched = "$(git -C $clone rev-parse FETCH_HEAD)"
         git -C $clone replace $fetched $bare
         # Without the replacement the run reads the same, so the case asks that one stands.
-        $held = "$(git -C $clone replace -l)" -ceq $fetched -and -not "$(git -C $clone ls-tree $fetched)"
+        # An ls-tree that fails prints nothing here either, so its exit code is asked.
+        $held = "$(git -C $clone replace -l)" -ceq $fetched -and -not "$(git -C $clone ls-tree $fetched)" -and $LASTEXITCODE -eq 0
         $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $full
         & $check 'a commit the clone replaces is read as its origin has it, its pin and its lines' (
             $held -and $r.Code -eq 0 -and $r.Lines[0] -cmatch ", pinned at ``$($pin.Substring(0, 12))``:$" -and $r.Lines[1] -ceq '  `use.md:1` names `a.ps1`.') ($r.Lines -join "`n")
