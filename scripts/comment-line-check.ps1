@@ -172,18 +172,18 @@ function Invoke-CommentLineCheck {
         # Reported, never failed (Truls, triage of #442): a help line the next line's first
         # word would fit on. A script's help only, not its # lines or another file's.
         $short = @(foreach ($f in $files | Where-Object { $_ -like '*.ps1' }) {
-                $under = @(Get-ShortHelpLine -Lines ([IO.File]::ReadAllLines((Join-Path $scratch $f))) -Limit $Limit)
                 # In a commit, only the lines it changes: the rest is older text (#505). Where git
                 # cannot read them, as with HEAD's copy gone, that is reported and fails nothing.
-                if ($under -and -not $All) {
+                if (-not $All) {
                     try {
-                        $blob = Get-StagedBlob -Root $Root -File $f
                         # The blob's own lines, which the diff numbers: a smudge filter can give
                         # the copy written out others. U+FEFF is a byte-order mark's.
-                        $text = @(git -C $Root cat-file blob $blob.Now)
+                        $text = @(git -C $Root cat-file blob ":0:./$f")
                         if ($LASTEXITCODE) { throw "git could not read the staged copy of $f." }
                         if ($text) { $text[0] = $text[0].TrimStart([char] 0xFEFF) }
                         $under = @(if ($text) { Get-ShortHelpLine -Lines $text -Limit $Limit })
+                        if (-not $under) { continue }
+                        $blob = Get-StagedBlob -Root $Root -File $f
                         # Each line of a new file is the commit's.
                         if ($blob.Was) {
                             $staged = @(Get-StagedLine -Root $Root -File $f -Blob $blob)
@@ -199,6 +199,7 @@ function Invoke-CommentLineCheck {
                     if ($under) { @{ File = $f; Lines = $under; Moved = -not $onDisk } }
                     continue
                 }
+                $under = @(Get-ShortHelpLine -Lines ([IO.File]::ReadAllLines((Join-Path $scratch $f))) -Limit $Limit)
                 if ($under) { @{ File = $f; Lines = $under } }
             })
     }
@@ -452,6 +453,25 @@ if ($SelfTest) {
                     & $git rm --quiet -f scripts/h.ps1 }
                 $got.Lines | ForEach-Object { Write-Host "    $_" }
                 $got.Code -eq 0 -and $got.Lines.Count -eq 2 -and $got.Lines[0] -clike 'scripts/h.ps1: 1 short help line, line 3 as staged, *No command is given*' }
+            'staged, a short line a smudge filter takes out of the copy written out is named, and one it puts there is not (#505)' = {
+                $attributes = Join-Path $repo '.git/info/attributes'
+                New-Item -ItemType Directory -Path (Split-Path $attributes) -Force | Out-Null
+                Set-Content -LiteralPath $attributes -Value '*.ps1 filter=word'
+                & $git config filter.word.clean 'cat -'; & $git config filter.word.smudge 'sed -e s/One/Seventeen/ -e s/Eighteen/Two/'
+                try {
+                    & $file 'scripts/h.ps1' '<#', '.SYNOPSIS', '    One two three four five six', '    seven eight', '#>'
+                    & $git add -A; $out = & $run -Limit 40
+                    & $file 'scripts/h.ps1' '<#', '.SYNOPSIS', '    Eighteen two three four five six', '    seven eight', '#>'
+                    & $git add -A; $in = & $run -Limit 40; $read = & $run -Limit 40 -All
+                }
+                finally {
+                    Remove-Item -LiteralPath $attributes; & $git config --remove-section filter.word
+                    & $git rm --quiet -f scripts/h.ps1 }
+                $out.Lines + $in.Lines + $read.Lines | ForEach-Object { Write-Host "    $_" }
+                # -All reads the copy written out, so its line shows that the filter did run.
+                $out.Lines.Count -eq 3 -and $out.Lines[1] -clike "* -Path 'scripts/h.ps1' -Line '3'" -and
+                    ($in.Lines -join '|') -ceq 'OK - comment-line check, as staged: 1 file(s) read, no comment line over 40.' -and
+                    $read.Lines[0] -clike '*line 3; not a failure*' }
             'git''s line that a file has no newline at its end is not counted: the lines after it keep their numbers (#505)' = {
                 # Git prints it before the new lines, the short one the first of them. $file makes
                 # the folder.
