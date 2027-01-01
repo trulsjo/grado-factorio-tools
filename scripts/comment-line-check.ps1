@@ -320,6 +320,8 @@ if ($SelfTest) {
         # A case that leaks a value, judged by the loop's own line, which must fail it:
         # so a loop put back to [bool] of the whole output fails the run (#419).
         $leakCase = 'the loop fails a case giving $null and then $false (#419); ok here means it was failed'
+        # A case that throws with a file committed, for the one after it to find gone.
+        $throwCase = 'the loop fails a case that throws (#505); ok here means it was failed'
         $cases = [ordered]@{
             $leakCase = { $null; $false }
             'a case passes on one $true; two values, a string or none fail it, and say so (#419)' = {
@@ -330,6 +332,12 @@ if ($SelfTest) {
                 $all = & $run -All; $none = & $run
                 $all.Code -eq 1 -and $all.Lines[-1] -eq 'FAILED - comment-line check: no tracked file for scripts/*.ps1, so nothing was read.' -and
                     $none.Code -eq 0 -and $none.Lines[-1] -eq 'OK - comment-line check: no file for scripts/*.ps1 is staged, so none was read.' }
+            $throwCase = { & $file 'scripts/thrown.ps1' "# $long"; & $git add -A; & $git commit --quiet -m thrown; throw 'on purpose, for the case after' }
+            'the case after one that throws finds the scratch repository empty (#505)' = {
+                $got = & $run -All
+                $got.Lines | ForEach-Object { Write-Host "    $_" }
+                $got.Lines[-1] -ceq 'FAILED - comment-line check: no tracked file for scripts/*.ps1, so nothing was read.' -and
+                    -not (Test-Path -LiteralPath (Join-Path $repo 'scripts/thrown.ps1')) }
             'a hook''s or a workflow''s # line over the limit is named; a shebang, code, an address and a line at the limit are not' = {
                 $got = @(Get-LongHashLine -Limit 100 -Lines @(
                         "#!/bin/sh $long", "# $long", "echo $long", "      # $long", "        run: pwsh $long",
@@ -730,8 +738,14 @@ if ($SelfTest) {
         $failures = 0; $n = 0
         foreach ($name in $cases.Keys) {
             $n++
-            $ok = try { & $judgeCase $cases[$name] } catch { Write-Host "    threw: $($_.Exception.Message)"; $false }
-            if ($name -ceq $leakCase) { $ok = -not $ok }
+            $ok = try { & $judgeCase $cases[$name] }
+            catch {
+                Write-Host "    threw: $($_.Exception.Message)"
+                # What the case left would fail the next one too (PR #691's review, finding I).
+                & $git rm -r -f --quiet --ignore-unmatch .; & $git clean -ffdxq; & $git commit --quiet --allow-empty -m emptied
+                $false
+            }
+            if ($name -cin $leakCase, $throwCase) { $ok = -not $ok }
             Write-Host ("self-test {0}/{1}: {2} -- {3}" -f $n, $cases.Count, $name, $(if ($ok) { 'ok' } else { 'FAILED' }))
             if (-not $ok) { $failures++ }
         }
