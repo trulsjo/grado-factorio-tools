@@ -492,7 +492,7 @@ function Test-CommitMessage([string[]] $raw, [string[]] $listed = $SCOPES, [bool
 # A gate that cannot fail is a gate that has stopped reading. Each rejected case names the rule it
 # must trip on, so a rewrite that still fails but for the WRONG reason is caught too -- which is
 # the failure this kind of table usually misses.
-if ($SelfTest) {
+function Invoke-SelfTest {
     $trailer = "Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>"
     $long    = 'x' * 80
 
@@ -686,7 +686,7 @@ if ($SelfTest) {
         Set-Content -LiteralPath $file -Encoding utf8 -Value @('🐛 fix(repo): run as a hook', '', '#626 is kept.',
             ('; ' + ('instruction ' * 7).Trim()))
         $hook = { Push-Location $repo; try { $out = & pwsh -NoProfile -File $PSCommandPath $file 2>&1 | Out-String; @{ Code = $LASTEXITCODE; Out = $out } } finally { Pop-Location } }
-        # `#` set in the repository, not left unset, so a user-wide `;` cannot reach this half.
+        # `#` set in the repository, not left unset, so a system-wide `;` cannot reach this half.
         git -C $repo config core.commentChar '#'
         $hash = & $hook
         git -C $repo config core.commentChar ';'
@@ -953,6 +953,22 @@ if ($SelfTest) {
     Write-Host 'Every rejected case was rejected for the reason it names, and every legal message passed.'
     Write-Host "OK - self-test passed: all $checks cases."
     exit 0
+}
+
+if ($SelfTest) {
+    # An empty global git config, for each git call here and in a process started from here, so that
+    # no hook or setting of the user's global config reaches a fixture (#698).
+    $callerGlobal = $env:GIT_CONFIG_GLOBAL
+    $configFolder = Join-Path ([IO.Path]::GetTempPath()) "commit-check-selftest-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    $env:GIT_CONFIG_GLOBAL = Join-Path $configFolder 'global.gitconfig'
+    try {
+        New-Item -ItemType File -Path $env:GIT_CONFIG_GLOBAL -Force | Out-Null
+        Invoke-SelfTest
+    }
+    finally {
+        $env:GIT_CONFIG_GLOBAL = $callerGlobal
+        Remove-Item -LiteralPath $configFolder -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
 
 # ----------------------------------------------------------------------------------------- range

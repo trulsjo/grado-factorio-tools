@@ -390,7 +390,12 @@ if ($SelfTest) {
         if (-not $Ok) { $script:failures++; if ($Said) { Write-Host "    $Said" } }
     }
     $verdict = { param($r) if (-not $r) { 'through' } elseif ($r.ContainsKey('Refuse')) { 'refused' } else { 'unchecked' } }
+    # An empty global git config, for each git call here and in a process started from here, so that
+    # no hook or setting of the user's global config reaches a fixture (#698).
+    $callerGlobal = $env:GIT_CONFIG_GLOBAL
+    $env:GIT_CONFIG_GLOBAL = Join-Path $temp 'global.gitconfig'
     try {
+        New-Item -ItemType File -Path $env:GIT_CONFIG_GLOBAL | Out-Null
         foreach ($r in $repo, $clean) {
             git -C $r init --quiet; if ($LASTEXITCODE) { throw 'git init failed; the self-test needs git.' }
             git -C $r config user.email self-test@example.com; git -C $r config user.name self-test
@@ -1139,7 +1144,10 @@ Get-Content -Raw -LiteralPath '$callFile' | pwsh -NoProfile -File '$PSCommandPat
         $none = try { Get-HookWiring -Event PreToolUse -Script (Split-Path $PSCommandPath -Leaf) -Path $fixture } catch { @{ Entries = 'threw'; Command = $_.Exception.Message } }
         & $check 'the wiring is read from the command that names this script, not from the first entry or its first command; a file with no PreToolUse entry wires none' ($second.Entries -and $second.Entries[0].matcher -ceq 'Bash|PowerShell' -and $second.Command -ceq $form -and -not $none.Entries -and -not $none.Command) "named: $($second.Command) | none: $($none.Entries) $($none.Command)"
     }
-    finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
+    finally {
+        $env:GIT_CONFIG_GLOBAL = $callerGlobal
+        Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+    }
     Write-Host ''
     if ($failures) { Write-Host "FAILED - self-test: $failures of $n case(s) did not hold."; exit 1 }
     Write-Host "OK - self-test passed: all $n cases."

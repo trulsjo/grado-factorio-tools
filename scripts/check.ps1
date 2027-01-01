@@ -270,9 +270,11 @@
     record, which are no step's. Off Windows the line says the count was not read, as it does, with
     the error, where Windows makes no job or will not put the step in one. A count is of that step
     alone: what ran beside it changes its time, not its count. It is of the git config the run
-    reads, though: a self-test that commits in a fixture repository, which has no hooks folder of
-    its own, runs the hooks a global core.hooksPath names, and each is counted. One `git init`,
-    `add` and `commit` in a pwsh counted 24 processes with such a config read and 5 with
+    reads, though. A self-test here that commits in a fixture repository, which has no hooks folder
+    of its own, either gives git a global config of its own or turns hooks off for its commits, so
+    the commit hooks a global core.hooksPath names do not run and are not counted (#698). One that
+    does the second alone still runs a post-checkout hook named there, and that is counted. One
+    `git init`, `add` and `commit` in a pwsh counted 24 processes with such hooks named and 5 with
     GIT_CONFIG_GLOBAL=/dev/null, three runs each on 2026-12-02 (review of grado-factorio-tools#546).
 
 .PARAMETER SkipIfPassed
@@ -1047,7 +1049,12 @@ if ($SelfTest) {
     $repo = Join-Path $temp 'repo'; $outside = Join-Path $temp 'outside'; $rec = Join-Path $temp 'check-passed'
     New-Item -ItemType Directory -Path $repo, $outside -Force | Out-Null
     $file = { param($name, $text) Set-Content -LiteralPath (Join-Path $repo $name) -Value $text }
+    # An empty global git config, for each git call here and in a process started from here, so that
+    # no hook or setting of the user's global config reaches a fixture (#698).
+    $callerGlobal = $env:GIT_CONFIG_GLOBAL
+    $env:GIT_CONFIG_GLOBAL = Join-Path $temp 'global.gitconfig'
     try {
+        New-Item -ItemType File -Path $env:GIT_CONFIG_GLOBAL | Out-Null
         git -C $repo init --quiet; if ($LASTEXITCODE) { throw 'git init failed; the self-test needs git.' }
         & $file '.gitignore' 'ignored.txt'; & $file 'a.txt' 'one'
         git -C $repo add -A
@@ -1771,7 +1778,10 @@ if ($SelfTest) {
             if (-not $ok) { $failures++ }
         }
     }
-    finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
+    finally {
+        $env:GIT_CONFIG_GLOBAL = $callerGlobal
+        Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+    }
     Write-Host ''
     if ($failures) { Write-Host "FAILED - self-test: $failures of $($cases.Count) case(s) did not hold."; exit 1 }
     Write-Host "OK - self-test passed: all $($cases.Count) cases."
