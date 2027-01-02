@@ -184,7 +184,11 @@ function Get-ConsumerItem {
     $paths = Read-Submodule $Folder
     if ($paths.Code) { throw "its .gitmodules could not be read: $($paths.Err)" }
     $fetch = Read-Git $Folder @('fetch', '--porcelain', '--no-recurse-submodules', 'origin', 'refs/heads/main')
-    if ($fetch.Code) { throw "its fetch failed: $($fetch.Err)" }
+    if ($fetch.Code) {
+        # With --porcelain git prints an update it refuses on stdout, as "! <old> <new> <ref>".
+        $why = @($fetch.Err) + @($fetch.Out -cmatch '^! ') -ne '' -join ' '
+        throw "its fetch failed: git exited $($fetch.Code). $why".TrimEnd()
+    }
     # The fetch's own answer: origin/main may be one an earlier fetch left, and another fetch in
     # the same checkout may replace the file FETCH_HEAD.
     $commit = if (($fetch.Out -join "`n") -cmatch '(?m)^. [0-9a-f]+ ([0-9a-f]+) FETCH_HEAD$') { $Matches[1] } else { throw 'its fetch printed no commit for refs/heads/main' }
@@ -454,6 +458,20 @@ function Invoke-SelfTest {
         $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $noMain
         & $check 'a consumer whose origin has a tag main and no branch main is not read at the tag' (
             $r.Code -eq 1 -and $r.Lines[0] -match 'trunk was not read, as its fetch failed: .*refs/heads/main') ($r.Lines -join "`n")
+
+        # A main its origin rewrote, in a clone whose refspec has no leading +, so git refuses to
+        # move origin/main: it exits 1 with the reason on stdout, among its other lines there.
+        $rewritten = Join-Path $temp 'rewritten'
+        New-Item -ItemType Directory -Path $rewritten -Force | Out-Null
+        $origin = & $consumer $rewritten 'rewritten' 'rewritten' @{ '.gitmodules' = $modules }
+        $clone = Join-Path $rewritten 'rewritten'
+        git -C $clone config remote.origin.fetch 'refs/heads/*:refs/remotes/origin/*'
+        $was = "$(git -C $clone rev-parse origin/main)"
+        git -C $origin commit --quiet --amend -m 'rewritten'
+        $now = "$(git -C $origin rev-parse HEAD)"
+        $r = Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $rewritten
+        & $check 'a consumer whose main git refuses to move is named with git''s exit code and the line that refuses it, and no other line of git''s' (
+            $was -cne $now -and $r.Code -eq 1 -and $r.Lines[0] -cmatch "rewritten was not read, as its fetch failed: git exited 1\. ! $was $now refs/remotes/origin/main$") "was $was, now $now`n$($r.Lines -join "`n")"
 
         # Another fetch in the clone, of a branch whose lines differ, once the script's own is done.
         $clash = Join-Path $temp 'clash'
