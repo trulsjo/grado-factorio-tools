@@ -190,8 +190,8 @@ function Get-ConsumerItem {
         throw "its fetch failed: git exited $($fetch.Code). $why".TrimEnd()
     }
     # The fetch's own answer: origin/main may be one an earlier fetch left, and another fetch in
-    # the same checkout may replace the file FETCH_HEAD.
-    $commit = if (($fetch.Out -join "`n") -cmatch '(?m)^. [0-9a-f]+ ([0-9a-f]+) FETCH_HEAD$') { $Matches[1] } else { throw 'its fetch printed no commit for refs/heads/main' }
+    # the same checkout may replace the file FETCH_HEAD. Git puts * in front of a ref it fetched.
+    $commit = if (($fetch.Out -join "`n") -cmatch '(?m)^\* [0-9a-f]+ ([0-9a-f]+) FETCH_HEAD$') { $Matches[1] } else { throw 'its fetch printed no commit for refs/heads/main' }
     $repository = (Read-Git $Folder @('remote', 'get-url', 'origin')).Out[0] -replace '[\\/]+$' -replace '\.git$' -replace '^.*[\\/:]'
     # In the fetched commit's tree: the clone's checkout and its submodule's folder may hold
     # another. The whole tree, as ls-tree fails on a path under GIT_ICASE_PATHSPECS. Here and in
@@ -512,6 +512,18 @@ function Invoke-SelfTest {
             "$(git -C (Join-Path $silent 'silent') rev-parse origin/main)" -ceq $moved -and $r.Code -eq 1 -and
             $text -match '(?m)silent was not read, as its fetch printed no commit for refs/heads/main$' -and
             $text -match '(?m)^  `use\.md:1` names `a\.ps1`\.$' -and $r.Lines[-1] -match '^FAILED - blast-radius: 1 of 2 consumer') $text
+
+        # The same line with each other flag git's manual gives a fetched ref, put there by a
+        # stand-in, as no run of git printed one.
+        $taken = foreach ($flag in ' ', '+', '-', 't', '!', '=') {
+            $r = & {
+                $real = @(Get-Command git -CommandType Application)[0].Source
+                function git { if ($args -contains 'fetch') { @(& $real @args) -creplace '^\*(?= .* FETCH_HEAD$)', $flag } else { & $real @args } }
+                Invoke-BlastRadius -Repo $tools -Named 'a.ps1' -Siblings $clash
+            }
+            if ($r.Code -ne 1 -or $r.Lines[0] -notmatch 'clash was not read, as its fetch printed no commit for refs/heads/main$') { "'$flag': $($r.Lines -join ' / ')" }
+        }
+        & $check 'a line for main that does not say the commit was fetched, by its flag, gives no commit: exit 1, naming the consumer' (-not $taken) ($taken -join "`n")
 
         # A file git cannot read: git grep exits 1, as for no hit, and says so on stderr alone.
         $torn = Join-Path $temp 'torn'
