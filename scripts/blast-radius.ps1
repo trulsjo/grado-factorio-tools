@@ -190,7 +190,8 @@ function Get-ConsumerItem {
         throw "its fetch failed: git exited $($fetch.Code). $why".TrimEnd()
     }
     # The fetch's own answer: origin/main may be one an earlier fetch left, and another fetch in
-    # the same checkout may replace the file FETCH_HEAD. Git puts * in front of a ref it fetched.
+    # the same checkout may replace the file FETCH_HEAD. Git 2.56.1 printed this line, with *, its
+    # flag for a new ref; its manual, which lists the flags, names no such line.
     $commit = if (($fetch.Out -join "`n") -cmatch '(?m)^\* [0-9a-f]+ ([0-9a-f]+) FETCH_HEAD$') { $Matches[1] } else { throw 'its fetch printed no commit for refs/heads/main' }
     $repository = (Read-Git $Folder @('remote', 'get-url', 'origin')).Out[0] -replace '[\\/]+$' -replace '\.git$' -replace '^.*[\\/:]'
     # In the fetched commit's tree: the clone's checkout and its submodule's folder may hold
@@ -513,8 +514,8 @@ function Invoke-SelfTest {
             $text -match '(?m)silent was not read, as its fetch printed no commit for refs/heads/main$' -and
             $text -match '(?m)^  `use\.md:1` names `a\.ps1`\.$' -and $r.Lines[-1] -match '^FAILED - blast-radius: 1 of 2 consumer') $text
 
-        # The same line with each other flag git's manual gives a fetched ref, put there by a
-        # stand-in, as no run of git printed one.
+        # The same line with each other status flag git's manual lists, put there by a stand-in, as
+        # no run of git printed one.
         $taken = foreach ($flag in ' ', '+', '-', 't', '!', '=') {
             $r = & {
                 $real = @(Get-Command git -CommandType Application)[0].Source
@@ -523,7 +524,7 @@ function Invoke-SelfTest {
             }
             if ($r.Code -ne 1 -or $r.Lines[0] -notmatch 'clash was not read, as its fetch printed no commit for refs/heads/main$') { "'$flag': $($r.Lines -join ' / ')" }
         }
-        & $check 'a line for main that does not say the commit was fetched, by its flag, gives no commit: exit 1, naming the consumer' (-not $taken) ($taken -join "`n")
+        & $check 'a line for main with another flag than * gives no commit: exit 1, naming the consumer' (-not $taken) ($taken -join "`n")
 
         # A file git cannot read: git grep exits 1, as for no hit, and says so on stderr alone.
         $torn = Join-Path $temp 'torn'
