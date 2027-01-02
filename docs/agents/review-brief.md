@@ -245,12 +245,13 @@ skill's page; the [panel](review-panel.md) names the reviewers. Each case:
   command sends "Run no check and no revert.", which the prose lane takes.
 - **An edit to the body that fixes no finding:** an `--agent` for each panel reviewer of the change,
   and for each `--ask "<agent>:<n>: <the passage of the body to read>, which is new: is each
-  sentence right, by the runs the body gives? Number each new finding from <m> on"`. `<n>` is the
-  number after the highest its answer holds, an answered question's among them, or 1 where it holds
-  none, as `--ask` needs one; a further question to the same reviewer takes the next number. `<m>`,
-  the same in each question, is the number after the last question's. Without that sentence the
-  reviewer can give a new finding a question's number (#699). With an `--ask`, the range may hold no
-  commit.
+  sentence right, by the runs the body gives? Number this turn's new findings from <m> on, and a
+  later turn's from the number after the highest your answer then holds, an answered question's
+  among them"`. `<n>` is the number after the highest its answer holds, an answered question's
+  among them, or 1 where it holds none, as `--ask` needs one; a further question to the same
+  reviewer takes the next number. `<m>`, the same in each question, is the number after the last
+  question's. Without that sentence the reviewer can give a new finding a question's number
+  (#699). With an `--ask`, the range may hold no commit.
 
 **To a lane outside the panel, the session sends the lines below and fills their blanks** (Truls,
 2026-11-14, #458): a first-pass lane the session started, whose answer is in the scratch folder
