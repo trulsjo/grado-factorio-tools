@@ -1057,10 +1057,6 @@ function Invoke-SelfTest {
     $temp = Join-Path ([IO.Path]::GetTempPath()) "revert-run-selftest-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     $repo = Join-Path $temp 'copy'
     New-Item -ItemType Directory -Path $repo -Force | Out-Null
-    # An empty global git config, for each git call here and in a process started from here, so that
-    # no hook or setting of the user's global config reaches a fixture (#698).
-    $env:GIT_CONFIG_GLOBAL = Join-Path $temp 'global.gitconfig'
-    New-Item -ItemType File -Path $env:GIT_CONFIG_GLOBAL | Out-Null
     $git = { git -C $repo -c user.name=selftest -c user.email=selftest@example.invalid -c commit.gpgsign=false @args; if ($LASTEXITCODE) { throw "git $args failed; the self-test needs git." } }
     # A self-test stub: it fails when $a is reverted, passes whatever else changes, and with -Mode
     # throws before its summary line, leaves a file behind, runs past any time limit a case sets
@@ -2450,12 +2446,26 @@ function Invoke-SelfTest {
     exit 0
 }
 
-$cleared = Clear-GitEnvironment
+# An empty global git config for the self-test, for each git call from here on and in a process
+# started from here, so that no hook or setting of the user's global config reaches a fixture
+# (#698). Clear-GitEnvironment calls git, so it comes after.
+$callerGlobal = $env:GIT_CONFIG_GLOBAL
+$configFolder = Join-Path ([IO.Path]::GetTempPath()) "revert-run-config-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
 try {
     if ($SelfTest) {
-        $callerGlobal = $env:GIT_CONFIG_GLOBAL
-        try { Invoke-SelfTest } finally { $env:GIT_CONFIG_GLOBAL = $callerGlobal }
+        $env:GIT_CONFIG_GLOBAL = Join-Path $configFolder 'global.gitconfig'
+        New-Item -ItemType File -Path $env:GIT_CONFIG_GLOBAL -Force | Out-Null
     }
-    exit (Invoke-Main -Copy $Copy -List $List -Defaults $Defaults -Conditions $Conditions -Base $Base -TimeoutSeconds $TimeoutSeconds -Head $(if ($PSBoundParameters.ContainsKey('Head')) { $Head } else { $null }) -Parallel:$Parallel -ThrottleLimit $ThrottleLimit)
+    $cleared = Clear-GitEnvironment
+    try {
+        if ($SelfTest) { Invoke-SelfTest }
+        exit (Invoke-Main -Copy $Copy -List $List -Defaults $Defaults -Conditions $Conditions -Base $Base -TimeoutSeconds $TimeoutSeconds -Head $(if ($PSBoundParameters.ContainsKey('Head')) { $Head } else { $null }) -Parallel:$Parallel -ThrottleLimit $ThrottleLimit)
+    }
+    finally { Restore-GitEnvironment $cleared }
 }
-finally { Restore-GitEnvironment $cleared }
+finally {
+    if ($SelfTest) {
+        $env:GIT_CONFIG_GLOBAL = $callerGlobal
+        Remove-Item -LiteralPath $configFolder -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
